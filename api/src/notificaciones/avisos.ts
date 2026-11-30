@@ -15,6 +15,7 @@ export const TIPOS_NOTIFICACION = [
   'whatsapp_desconectado',
   'cupo_chats',
   'aviso_pago_no_enviado',
+  'plantilla_no_entregada',
 ] as const;
 
 export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number];
@@ -189,7 +190,7 @@ export function avisoPagoSinAvisar(
   const que = {
     plantilla:
       'Pasaron más de 24 horas desde su último mensaje y la plantilla de WhatsApp no está lista para usarse. ' +
-      'Revisala en Vinculación. El pago está registrado.',
+      'Revisala en Plantillas. El pago está registrado.',
     cobro_meta:
       'Meta no lo entregó por un problema con el medio de pago de tu cuenta de WhatsApp Business. ' +
       'Revisalo en el Administrador de WhatsApp. El pago está registrado.',
@@ -202,8 +203,22 @@ export function avisoPagoSinAvisar(
     tipo: 'aviso_pago_no_enviado',
     titulo: causa === 'incierto' ? 'No sabemos si el cliente recibió el aviso de pago' : 'El cliente no recibió el aviso de pago',
     cuerpo: que,
-    enlace: causa === 'plantilla' ? '/vincular/oficial' : `/ventas?venta=${ventaId}`,
+    enlace: causa === 'plantilla' ? '/plantillas' : `/ventas?venta=${ventaId}`,
     clave: `aviso-pago:${ventaId}`,
+  };
+}
+
+/** Una plantilla que el dueño mandó desde un chat y Meta no entregó. Sin datos del cliente. */
+export function avisoPlantillaSinEntregar(clave: string, cobroDeMeta: boolean): Aviso {
+  return {
+    tipo: 'plantilla_no_entregada',
+    titulo: 'No se entregó una plantilla',
+    cuerpo: cobroDeMeta
+      ? 'Meta no la entregó por un problema con el medio de pago de tu cuenta de WhatsApp Business. ' +
+        'Revisalo en el Administrador de WhatsApp. La sacamos del chat.'
+      : 'WhatsApp no pudo entregarle al cliente una plantilla que mandaste. La sacamos del chat.',
+    enlace: '/inicio',
+    clave: `plantilla:${clave}`,
   };
 }
 

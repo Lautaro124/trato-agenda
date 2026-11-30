@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { VentasService } from '../comercio/ventas.service.js';
 import type { RegistroPerformanceService } from '../performance/registro.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import type { EnviosPlantilla } from '../whatsapp/cloud/envios-plantilla.service.js';
 import type { WhatsappService } from '../whatsapp/whatsapp.service.js';
 import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../../test/base-de-prueba.js';
 import { ChatsService } from './chats.service.js';
@@ -21,6 +22,10 @@ function crearWhatsapp() {
     enviarDesdePanel: vi.fn().mockResolvedValue(true),
     telefonoDeLid: vi.fn().mockResolvedValue(null),
   };
+}
+
+function crearPlantillas() {
+  return { ventana: vi.fn().mockResolvedValue(null), previo: vi.fn().mockResolvedValue(null), enviar: vi.fn() };
 }
 
 const registro = { avanzarPorVenta: vi.fn().mockResolvedValue(undefined) } as unknown as RegistroPerformanceService;
@@ -44,12 +49,13 @@ describe.skipIf(!hayBaseDePrueba)('ChatsService (Postgres)', () => {
     };
   }
 
-  function servicio(whatsapp = crearWhatsapp(), ventas = crearVentas()) {
+  function servicio(whatsapp = crearWhatsapp(), ventas = crearVentas(), plantillas = crearPlantillas()) {
     return new ChatsService(
       prisma,
       whatsapp as unknown as WhatsappService,
       ventas as unknown as VentasService,
       registro,
+      plantillas as unknown as EnviosPlantilla,
     );
   }
 

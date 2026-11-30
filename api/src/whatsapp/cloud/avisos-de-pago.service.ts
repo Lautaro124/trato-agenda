@@ -1,13 +1,16 @@
-import { createHash } from 'node:crypto';
-import { BadGatewayException, ConflictException, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { formatearMonto } from '../../comercio/catalogo.rules.js';
+import { detalleDeRenglones } from '../../comercio/ventas.rules.js';
 import { avisoPagoSinAvisar } from '../../notificaciones/avisos.js';
 import { NotificacionesService, type AvisoDePago } from '../../notificaciones/notificaciones.service.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { CanalesWhatsapp, type EstadoCanal } from '../proveedor/canales.service.js';
 import { WhatsappService } from '../whatsapp.service.js';
-import { CloudProveedor, SinDestinatario, type SesionCloud } from './cloud.proveedor.js';
-import { ErrorDeGraph } from './graph.client.js';
-import { mensajeDePlantilla, motivoDeCodigo, type EstadoPlantilla, type MotivoAviso } from './plantilla-pago.js';
+import { CloudProveedor, type SesionCloud } from './cloud.proveedor.js';
+import { despachar, EnviosEnCurso, huella } from './despacho.js';
+import { motivoDeCodigo, nombreParaPlantilla, type MotivoAviso } from './plantilla-pago.js';
+import { armarMensaje, clavesDe } from './plantillas.rules.js';
+import { PlantillasWhatsapp } from './plantillas.service.js';
 import type { EstadoDeEnvio } from './webhook.js';
 
 /** Un aviso "enviando" más viejo que esto al arrancar quedó de un proceso anterior. */
@@ -18,14 +21,6 @@ type Medio = 'texto' | 'plantilla';
 type Resultado =
   | { estado: 'aceptado'; medio: Medio; idExterno: string; texto: string }
   | { estado: 'no_enviado' | 'incierto'; medio: Medio | null; motivo: MotivoAviso };
-
-/** Lo que ve el dueño de su plantilla de aviso de pago. */
-export type ConfiguracionAvisoDePago = { activo: boolean; plantilla: EstadoPlantilla };
-
-/** El id de un mensaje puede llevar el número del cliente: se guarda sólo su huella. */
-function huella(idExterno: string): string {
-  return createHash('sha256').update(idExterno).digest('hex');
-}
 
 function claveDelMensaje(ventaId: string): string {
   return `aviso-pago:${ventaId}`;
@@ -46,8 +41,9 @@ function causaDe(motivo: MotivoAviso): Parameters<typeof avisoPagoSinAvisar>[1] 
 /**
  * El aviso de pago aprobado al cliente. Por Baileys sale como siempre. Por la
  * API oficial, dentro de la ventana de 24 h va el texto de siempre (o el
- * propio del dueño); afuera, la plantilla, sólo si el dueño la activó y Meta
- * la tiene aprobada, de utilidad, en el idioma y con el texto esperados.
+ * propio del dueño); afuera, la plantilla que el dueño activó (la de Trato o
+ * una propia), sólo si Meta la tiene aprobada, de utilidad, en el idioma y con
+ * el texto esperados.
  *
  * Meta no ofrece una clave de idempotencia documentada, así que la fila de
  * `AvisoPago` se crea antes de llamarla y nunca se reintenta: ante la duda
@@ -56,14 +52,14 @@ function causaDe(motivo: MotivoAviso): Parameters<typeof avisoPagoSinAvisar>[1] 
 @Injectable()
 export class AvisosDePago implements OnModuleInit {
   private readonly logger = new Logger(AvisosDePago.name);
-  /** Envíos en curso por cuenta: un estado del webhook puede llegar antes que la respuesta de Meta. */
-  private readonly enCurso = new Map<string, Set<Promise<unknown>>>();
+  private readonly enCurso = new EnviosEnCurso();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly canales: CanalesWhatsapp,
     private readonly whatsapp: WhatsappService,
     private readonly cloud: CloudProveedor,
+    private readonly plantillas: PlantillasWhatsapp,
     private readonly notificaciones: NotificacionesService,
   ) {}
 
@@ -87,15 +83,7 @@ export class AvisosDePago implements OnModuleInit {
     if (canal.proveedor !== 'cloud') {
       return this.whatsapp.enviarAlCliente(aviso.userId, aviso.remoteJid, aviso.texto);
     }
-    const tarea = this.enviarPorCloud(canal, aviso);
-    const deLaCuenta = this.enCurso.get(aviso.userId) ?? new Set<Promise<unknown>>();
-    this.enCurso.set(aviso.userId, deLaCuenta.add(tarea));
-    try {
-      return await tarea;
-    } finally {
-      deLaCuenta.delete(tarea);
-      if (deLaCuenta.size === 0) this.enCurso.delete(aviso.userId);
-    }
+    return this.enCurso.seguir(aviso.userId, this.enviarPorCloud(canal, aviso));
   }
 
   private async enviarPorCloud(canal: EstadoCanal, aviso: AvisoDePago): Promise<boolean> {
@@ -135,19 +123,45 @@ export class AvisosDePago implements OnModuleInit {
       if (libre.estado !== 'no_enviado' || libre.motivo !== 'ventana_cerrada') return libre;
     }
 
-    const cuenta = await this.prisma.cuentaWhatsappCloud.findUnique({
-      where: { userId },
-      select: { avisosPorPlantilla: true },
-    });
-    if (!cuenta?.avisosPorPlantilla) return noEnviado('plantilla_sin_activar');
-    const mensaje = mensajeDePlantilla(aviso);
-    if (!mensaje) return noEnviado('sin_importe');
-    const estado = await this.estadoPlantilla(sesion);
+    const plantilla = await this.plantillas.paraPago(userId, sesion);
+    if (!plantilla) return noEnviado('plantilla_sin_activar');
+    const { totalCentavos } = aviso;
+    if (totalCentavos === null || !Number.isSafeInteger(totalCentavos) || totalCentavos <= 0) return noEnviado('sin_importe');
+    const mensaje = armarMensaje(plantilla, await this.valoresDe(aviso, totalCentavos, clavesDe(plantilla.texto)));
+    if (!mensaje) return noEnviado('sin_datos');
+    const estado = await this.plantillas.estado(sesion, plantilla);
     if (estado !== 'aprobada') return noEnviado(`plantilla_${estado}`);
     return this.despachar(canal, sesion, aviso, 'plantilla', { plantilla: mensaje.template }, mensaje.texto);
   }
 
-  /** La única llamada que manda algo. No lanza: separa lo que seguro no salió de lo que no se sabe. */
+  /** Los valores de la plantilla. Lo del pedido sale siempre de la base; lo que no se usa no se lee. */
+  private async valoresDe(
+    { userId, ventaId, nombreCliente, moneda }: AvisoDePago,
+    totalCentavos: number,
+    claves: string[],
+  ): Promise<Map<string, string>> {
+    const valores = new Map([
+      ['nombre', nombreParaPlantilla(nombreCliente)],
+      ['total', formatearMonto(totalCentavos, moneda)],
+    ]);
+    if (claves.includes('negocio')) valores.set('negocio', await this.plantillas.negocio(userId));
+    if (claves.includes('detalle')) {
+      const items = await this.prisma.itemVenta.findMany({
+        where: { ventaId, venta: { userId } },
+        orderBy: { id: 'asc' },
+      });
+      valores.set('detalle', detalleDeRenglones(items, moneda));
+    }
+    if (claves.some((clave) => !valores.has(clave))) {
+      for (const { clave, tipo, valor } of (await this.plantillas.variables(userId)).values()) {
+        // La de "escribir al enviar" no tiene valor: lo guardado es sólo el ejemplo para Meta.
+        if (tipo === 'fija' && !valores.has(clave)) valores.set(clave, valor);
+      }
+    }
+    return valores;
+  }
+
+  /** La única llamada que manda algo. No lanza. */
   private async despachar(
     canal: EstadoCanal,
     sesion: SesionCloud,
@@ -156,33 +170,9 @@ export class AvisosDePago implements OnModuleInit {
     contenido: Parameters<SesionCloud['enviarConId']>[1],
     texto: string,
   ): Promise<Resultado> {
-    // Mientras se consultaba pudieron pausar, desconectar o cambiar de número.
-    if (!sesion.vigente() || !this.canales.vigente(aviso.userId, 'cloud', canal.generacion)) {
-      return noEnviado('canal_cambiado');
-    }
-    try {
-      const idExterno = await sesion.enviarConId(aviso.remoteJid, contenido);
-      // Un 200 sin id no dice si salió.
-      return idExterno
-        ? { estado: 'aceptado', medio, idExterno, texto }
-        : { estado: 'incierto', medio, motivo: 'sin_respuesta' };
-    } catch (error) {
-      if (error instanceof SinDestinatario) return noEnviado('sin_numero');
-      // Sólo un 4xx es un rechazo. Un 5xx, un corte o un plazo vencido pudieron salir igual.
-      if (error instanceof ErrorDeGraph && error.estado >= 400 && error.estado < 500) {
-        return noEnviado(error.tokenInvalido ? 'volver_a_vincular' : motivoDeCodigo(error.codigo), medio);
-      }
-      return { estado: 'incierto', medio, motivo: 'sin_respuesta' };
-    }
-  }
-
-  private async estadoPlantilla(sesion: SesionCloud): Promise<EstadoPlantilla> {
-    return sesion.estadoPlantillaPago().catch((error: unknown) => {
-      this.logger.warn(
-        `No se pudo consultar la plantilla de pago de ${sesion.userId}: ${error instanceof ErrorDeGraph ? error.message : (error as Error).name}`,
-      );
-      return 'sin_verificar' as const;
-    });
+    const resultado = await despachar(this.canales, canal, sesion, aviso.remoteJid, contenido);
+    if (resultado.estado === 'aceptado') return { ...resultado, medio, texto };
+    return { estado: resultado.estado, motivo: resultado.motivo, medio: resultado.llamado ? medio : null };
   }
 
   /** Deja el resultado en la base, en los logs (sólo códigos e ids propios) y en el panel del dueño. */
@@ -224,7 +214,7 @@ export class AvisosDePago implements OnModuleInit {
    * mensajes no coinciden con ninguna huella.
    */
   async registrarEstado(userId: string, evento: EstadoDeEnvio): Promise<void> {
-    await Promise.allSettled(this.enCurso.get(userId) ?? []);
+    await this.enCurso.esperar(userId);
     const idExternoHash = huella(evento.id);
     const motivo = evento.estado === 'fallido' ? motivoDeCodigo(evento.codigo) : null;
     const { count } = await this.prisma.avisoPago.updateMany({
@@ -251,46 +241,5 @@ export class AvisosDePago implements OnModuleInit {
     for (const { ventaId, userId } of abandonados) {
       await this.cerrar(userId, ventaId, { estado: 'incierto', medio: null, motivo: 'reinicio' });
     }
-  }
-
-  // ─── Panel ──────────────────────────────────────────────────────────────────
-
-  async configuracion(userId: string): Promise<ConfiguracionAvisoDePago> {
-    const sesion = this.sesionDe(userId);
-    const [cuenta, plantilla] = await Promise.all([
-      this.prisma.cuentaWhatsappCloud.findUnique({ where: { userId }, select: { avisosPorPlantilla: true } }),
-      this.estadoPlantilla(sesion),
-    ]);
-    return { activo: cuenta?.avisosPorPlantilla ?? false, plantilla };
-  }
-
-  /** El dueño acepta (o deja de aceptar) que Meta le cobre los avisos fuera de la ventana. */
-  async activar(userId: string, activo: boolean): Promise<{ activo: boolean }> {
-    const { wabaId } = this.sesionDe(userId);
-    const { count } = await this.prisma.cuentaWhatsappCloud.updateMany({
-      where: { userId, wabaId },
-      data: { avisosPorPlantilla: activo },
-    });
-    if (count === 0) throw new ConflictException('Tu WhatsApp cambió: actualizá la página y probá de nuevo.');
-    return { activo };
-  }
-
-  /** Crea la plantilla en la WABA del dueño si todavía no existe. No activa el envío. */
-  async preparar(userId: string): Promise<{ plantilla: EstadoPlantilla }> {
-    try {
-      return { plantilla: await this.cloud.prepararPlantillaPago(this.sesionDe(userId)) };
-    } catch (error) {
-      if (error instanceof ConflictException) throw error;
-      this.logger.warn(
-        `No se pudo preparar la plantilla de pago de ${userId}: ${error instanceof ErrorDeGraph ? error.message : (error as Error).name}`,
-      );
-      throw new BadGatewayException('Meta no pudo preparar la plantilla. Probá de nuevo en unos minutos.');
-    }
-  }
-
-  private sesionDe(userId: string): SesionCloud {
-    const sesion = this.cloud.sesionVinculada(userId);
-    if (!sesion) throw new ConflictException('Conectá tu WhatsApp Business con la API oficial primero.');
-    return sesion;
   }
 }

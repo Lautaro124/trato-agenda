@@ -257,14 +257,14 @@ describe('la plantilla de pago', () => {
   it('reutiliza la que ya existe, esté como esté', async () => {
     const { cloud, graph } = await conectado();
     graph.buscarPlantilla.mockResolvedValue({ ...EXISTENTE, estado: 'REJECTED' });
-    expect(await cloud.prepararPlantillaPago(cloud.sesionVinculada('user-1')!)).toBe('rechazada');
+    expect(await cloud.prepararPlantilla(cloud.sesionVinculada('user-1')!, PLANTILLA_PAGO)).toBe('rechazada');
     expect(graph.crearPlantilla).not.toHaveBeenCalled();
   });
 
   it('dos pedidos juntos la crean una sola vez', async () => {
     const { cloud, graph } = await conectado();
     const sesion = cloud.sesionVinculada('user-1')!;
-    expect(await Promise.all([cloud.prepararPlantillaPago(sesion), cloud.prepararPlantillaPago(sesion)])).toEqual([
+    expect(await Promise.all([cloud.prepararPlantilla(sesion, PLANTILLA_PAGO), cloud.prepararPlantilla(sesion, PLANTILLA_PAGO)])).toEqual([
       'pendiente',
       'pendiente',
     ]);
@@ -275,12 +275,12 @@ describe('la plantilla de pago', () => {
     const { cloud, graph } = await conectado();
     const sesion = cloud.sesionVinculada('user-1')!;
     graph.buscarPlantilla.mockRejectedValueOnce(new Error('corte'));
-    await expect(cloud.prepararPlantillaPago(sesion)).rejects.toThrow();
+    await expect(cloud.prepararPlantilla(sesion, PLANTILLA_PAGO)).rejects.toThrow();
     expect(graph.crearPlantilla).not.toHaveBeenCalled();
 
     graph.buscarPlantilla.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...EXISTENTE, estado: 'PENDING' });
     graph.crearPlantilla.mockRejectedValue(new Error('vencido'));
-    expect(await cloud.prepararPlantillaPago(sesion)).toBe('pendiente');
+    expect(await cloud.prepararPlantilla(sesion, PLANTILLA_PAGO)).toBe('pendiente');
     expect(graph.crearPlantilla).toHaveBeenCalledTimes(1);
   });
 
@@ -301,7 +301,7 @@ describe('la plantilla de pago', () => {
   it('un token rechazado al consultarla pide volver a conectar', async () => {
     const { cloud, graph, receptor } = await conectado();
     graph.buscarPlantilla.mockRejectedValue(new ErrorDeGraph(401, 190, 'la consulta'));
-    await expect(cloud.sesionVinculada('user-1')!.estadoPlantillaPago()).rejects.toThrow();
+    await expect(cloud.sesionVinculada('user-1')!.estadoPlantilla(PLANTILLA_PAGO)).rejects.toThrow();
     expect(receptor.fallo).toHaveBeenCalledWith('user-1', 'cloud', 'volver_a_vincular');
   });
 
@@ -313,11 +313,11 @@ describe('la plantilla de pago', () => {
 
     const [primera, misma, otra] = vi
       .mocked(prisma.cuentaWhatsappCloud.upsert)
-      .mock.calls.map(([args]) => args.update as { avisosPorPlantilla?: boolean; numeroDesde: Date });
-    expect(primera!.avisosPorPlantilla).toBe(false);
-    expect(misma).not.toHaveProperty('avisosPorPlantilla');
+      .mock.calls.map(([args]) => args.update as { plantillaPago?: string | null; numeroDesde: Date });
+    expect(primera!.plantillaPago).toBeNull();
+    expect(misma).not.toHaveProperty('plantillaPago');
     expect(misma!.numeroDesde).toBe(primera!.numeroDesde);
-    expect(otra!.avisosPorPlantilla).toBe(false);
+    expect(otra!.plantillaPago).toBeNull();
     expect(otra!.numeroDesde).not.toBe(primera!.numeroDesde);
   });
 });

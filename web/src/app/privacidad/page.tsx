@@ -123,7 +123,10 @@ export default function PrivacidadPage() {
             y el permiso que nos das para atenderlo, cifrado. Podés quitarlo cuando quieras desde Trato o
             desde la configuración de tu cuenta de Meta. También guardamos cuándo te escribió por última
             vez cada cliente, para saber si Meta permite mandarle un mensaje libre, y el resultado de
-            cada aviso de pago, sin su nombre, su número ni el texto.
+            cada aviso de pago, sin su nombre, su número ni el texto. Guardamos las plantillas que
+            escribís y los valores y ejemplos de sus variables: no pongas ahí datos de tus clientes. De
+            cada plantilla que mandás desde un chat guardamos el resultado, sin esos datos; el mensaje
+            queda en la conversación.
           </p>
           <p>
             <Fuerte>Si atendés un chat vos.</Fuerte> En la pantalla Chats de tu panel ves el texto de
@@ -397,9 +400,11 @@ export default function PrivacidadPage() {
             <Punto>
               <Fuerte>WhatsApp (Meta)</Fuerte>: los mensajes entre tus clientes y tu asistente viajan
               por la API oficial de WhatsApp Business (Cloud API), con el permiso que le das a Trato
-              desde tu cuenta de Meta. Si activás la plantilla del aviso de pago, cuando pasaron más de
-              24 horas desde el último mensaje de tu cliente le mandamos a Meta su número, su primer
-              nombre (si lo tenemos) y el importe para completarla.
+              desde tu cuenta de Meta. Cuando mandás una plantilla a revisión, Meta recibe el texto y
+              los ejemplos de sus variables. Cuando se envía (desde un chat, o con un pago aprobado si lo
+              activás), recibe el número del cliente y los datos que use la plantilla: su primer nombre
+              (si lo tenemos), el nombre de tu negocio, el total y el detalle del pedido, y los valores
+              que escribiste.
             </Punto>
             <Punto>
               <Fuerte>Mercado Pago</Fuerte>: el cobro de la suscripción y, si lo conectás, el de tus
@@ -447,6 +452,11 @@ export default function PrivacidadPage() {
             <Punto>
               <Fuerte>Resultado de los avisos de pago y hora del último mensaje:</Fuerte> el resultado
               se conserva con el pedido, y la hora, con la conversación.
+            </Punto>
+            <Punto>
+              <Fuerte>Plantillas de WhatsApp:</Fuerte> las plantillas y sus variables se conservan hasta
+              que las borrás o eliminás tu cuenta. Las que mandaste a revisión siguen en tu cuenta de
+              Meta. El resultado de cada envío se conserva con la conversación.
             </Punto>
             <Punto>
               <Fuerte>Anuncios:</Fuerte> los datos de cada anuncio desde el que te escribieron se

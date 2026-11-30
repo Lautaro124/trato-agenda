@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { cn } from "@/lib/cn";
 import { ETIQUETAS_VARIABLE, insertarVariable, variablesUsadas } from "@/lib/mensajes";
 
@@ -25,16 +25,26 @@ export function Icono({ d, className }: { d: string[]; className?: string }) {
   );
 }
 
+/** Datos con un título propio en la barra. `vacio` es lo que se ve si no hay ninguno. */
+export type GrupoDeDatos = { titulo: string; datos: { clave: string; etiqueta: string }[]; vacio?: string };
+
+/** Inserta un dato donde está el cursor, desde afuera de la barra. */
+export type InsertarDato = (variable: string) => void;
+
 /**
  * Caja de texto con una barra de datos arriba: cada botón inserta `{dato}`
  * donde está el cursor. El dato ya usado se marca, y el obligatorio que falta
- * se resalta.
+ * se resalta. Los datos van en una fila (`variables`) o en grupos con título
+ * (`grupos`).
  */
 export function TextoConDatos({
   id,
   valor,
   onCambio,
-  variables,
+  variables = [],
+  grupos,
+  accion,
+  insertarRef,
   obligatorias = [],
   filas = 5,
   maxLength,
@@ -45,7 +55,11 @@ export function TextoConDatos({
   id: string;
   valor: string;
   onCambio: (texto: string) => void;
-  variables: readonly string[];
+  variables?: readonly string[];
+  grupos?: readonly GrupoDeDatos[];
+  /** Un botón más al final de la barra. */
+  accion?: ReactNode;
+  insertarRef?: Ref<InsertarDato>;
   obligatorias?: readonly string[];
   filas?: number;
   maxLength?: number;
@@ -78,6 +92,37 @@ export function TextoConDatos({
     onCambio(resultado.texto);
   };
 
+  useImperativeHandle(insertarRef, () => insertar);
+
+  const boton = (variable: string, etiqueta: string | undefined) => {
+    const usada = usadas.includes(variable);
+    const falta = obligatorias.includes(variable) && !usada;
+    return (
+      <button
+        key={variable}
+        type="button"
+        title={`Inserta {${variable}} donde está el cursor`}
+        // Sin esto el textarea pierde el foco y con él la selección.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => insertar(variable)}
+        className={cn(
+          "inline-flex min-h-11 flex-none items-center gap-1.5 rounded-full border px-3 text-[13px] font-bold transition-colors",
+          usada
+            ? "border-[#b5e3c6] bg-success-subtle text-success-text"
+            : falta
+              ? "border-primary bg-card text-ink hover:bg-primary-subtle"
+              : "border-line-strong bg-card text-ink hover:bg-sunken",
+        )}
+      >
+        <Icono d={usada ? ["M20 6 9 17l-5-5"] : ["M12 5v14", "M5 12h14"]} />
+        {etiqueta}
+        {falta && (
+          <span className="rounded-full bg-primary px-1.5 py-px text-[11px] font-bold text-primary-on">obligatorio</span>
+        )}
+      </button>
+    );
+  };
+
   return (
     <div
       className={cn(
@@ -88,39 +133,31 @@ export function TextoConDatos({
       <div
         role="toolbar"
         aria-label="Insertar datos en el mensaje"
-        className="flex items-center gap-1.5 overflow-x-auto border-b border-line bg-page px-2.5 py-2 md:flex-wrap"
+        className={cn(
+          "border-b border-line bg-page px-2.5 py-2",
+          grupos ? "flex flex-col gap-3 py-3" : "flex items-center gap-1.5 overflow-x-auto md:flex-wrap",
+        )}
       >
-        <span className="mr-1 flex-none text-[13px] font-bold text-ink-secondary">Insertar:</span>
-        {variables.map((variable) => {
-          const usada = usadas.includes(variable);
-          const falta = obligatorias.includes(variable) && !usada;
-          return (
-            <button
-              key={variable}
-              type="button"
-              title={`Inserta {${variable}} donde está el cursor`}
-              // Sin esto el textarea pierde el foco y con él la selección.
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => insertar(variable)}
-              className={cn(
-                "inline-flex min-h-11 flex-none items-center gap-1.5 rounded-full border px-3 text-[13px] font-bold transition-colors",
-                usada
-                  ? "border-[#b5e3c6] bg-success-subtle text-success-text"
-                  : falta
-                    ? "border-primary bg-card text-ink hover:bg-primary-subtle"
-                    : "border-line-strong bg-card text-ink hover:bg-sunken",
+        {grupos ? (
+          grupos.map(({ titulo, datos, vacio }) => (
+            <div key={titulo} role="group" aria-label={titulo} className="flex min-w-0 flex-col gap-1.5">
+              <span className="text-[13px] font-bold text-ink-secondary">{titulo}</span>
+              {datos.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {datos.map(({ clave, etiqueta }) => boton(clave, etiqueta))}
+                </div>
+              ) : (
+                <span className="text-[13px] text-ink-secondary">{vacio}</span>
               )}
-            >
-              <Icono d={usada ? ["M20 6 9 17l-5-5"] : ["M12 5v14", "M5 12h14"]} />
-              {ETIQUETAS_VARIABLE[variable]}
-              {falta && (
-                <span className="rounded-full bg-primary px-1.5 py-px text-[11px] font-bold text-primary-on">
-                  obligatorio
-                </span>
-              )}
-            </button>
-          );
-        })}
+            </div>
+          ))
+        ) : (
+          <>
+            <span className="mr-1 flex-none text-[13px] font-bold text-ink-secondary">Insertar:</span>
+            {variables.map((variable) => boton(variable, ETIQUETAS_VARIABLE[variable]))}
+          </>
+        )}
+        {accion}
       </div>
       <textarea
         ref={textarea}

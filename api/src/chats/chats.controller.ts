@@ -8,6 +8,7 @@ import {
   CambiarAtencionDto,
   CambiarTratoDto,
   EnviarMensajeDto,
+  EnviarPlantillaDto,
   type CambioDeAtencion,
   type ChatResumen,
   type DetalleChat,
@@ -69,5 +70,11 @@ export class ChatsController {
   @Post(':id/mensajes')
   enviar(@CurrentUser() user: User, @Param('id') id: string, @Body() dto: EnviarMensajeDto): Promise<MensajeChat> {
     return this.chats.enviar(user.id, id, dto);
+  }
+
+  /** Una plantilla aprobada por Meta: lo único que sale pasadas 24 h desde el último mensaje del cliente. */
+  @Post(':id/plantillas')
+  enviarPlantilla(@CurrentUser() user: User, @Param('id') id: string, @Body() dto: EnviarPlantillaDto): Promise<MensajeChat> {
+    return this.chats.enviarPlantilla(user.id, id, dto);
   }
 }

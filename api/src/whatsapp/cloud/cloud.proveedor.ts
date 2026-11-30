@@ -24,7 +24,16 @@ import type {
 } from '../proveedor/proveedor.js';
 import type { WhatsappStatus } from '../whatsapp.types.js';
 import { ErrorDeGraph, GraphClient } from './graph.client.js';
-import { definicionDePlantilla, estadoDePlantilla, PLANTILLA_PAGO, ventanaAbierta, type EstadoPlantilla } from './plantilla-pago.js';
+import {
+  definicionDePlantilla,
+  estadoDePlantilla,
+  IDIOMA_PLANTILLAS,
+  PLANTILLA_PAGO,
+  ventanaAbierta,
+  type EstadoPlantilla,
+  type PlantillaDeMeta,
+  type PlantillaEnviable,
+} from './plantilla-pago.js';
 import { esIdDeMeta, type ContenidoCloud, type EstadoDeEnvio, type EventoCloud } from './webhook.js';
 
 /** Ids de lo que mandó Trato que se recuerdan por cuenta, para reconocer su eco. */
@@ -73,9 +82,9 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
   private readonly porNumero = new Map<string, CuentaCloud>();
   private readonly sesiones = new WeakMap<CuentaCloud, SesionCloud>();
   private readonly altasEnCurso = new Set<string>();
-  /** Plantillas que se están creando, por WABA: dos pedidos juntos comparten el mismo. */
+  /** Plantillas que se están creando, por WABA y nombre: dos pedidos juntos comparten el mismo. */
   private readonly preparando = new Map<string, Promise<EstadoPlantilla>>();
-  private oyenteDeEstados: ((userId: string, estado: EstadoDeEnvio) => void) | undefined;
+  private readonly oyentesDeEstados: ((userId: string, estado: EstadoDeEnvio) => void)[] = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -129,7 +138,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
 
   /** Quién se entera de si lo que Meta aceptó llegó o falló. No tiene que lanzar. */
   escucharEstados(oyente: (userId: string, estado: EstadoDeEnvio) => void): void {
-    this.oyenteDeEstados = oyente;
+    this.oyentesDeEstados.push(oyente);
   }
 
   sesionVinculada(userId: string): SesionCloud | null {
@@ -137,12 +146,13 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
     return cuenta ? this.sesionDe(cuenta) : null;
   }
 
-  /** Busca la plantilla del aviso de pago en la WABA de la sesión y la crea sólo si no existe. */
-  prepararPlantillaPago(sesion: SesionCloud): Promise<EstadoPlantilla> {
-    const enCurso = this.preparando.get(sesion.wabaId);
+  /** Busca la plantilla en la WABA de la sesión y la crea sólo si no existe. */
+  prepararPlantilla(sesion: SesionCloud, plantilla: PlantillaEnviable): Promise<EstadoPlantilla> {
+    const clave = `${sesion.wabaId}\n${plantilla.nombre}`;
+    const enCurso = this.preparando.get(clave);
     if (enCurso) return enCurso;
-    const tarea = sesion.prepararPlantillaPago().finally(() => this.preparando.delete(sesion.wabaId));
-    this.preparando.set(sesion.wabaId, tarea);
+    const tarea = sesion.prepararPlantilla(plantilla).finally(() => this.preparando.delete(clave));
+    this.preparando.set(clave, tarea);
     return tarea;
   }
 
@@ -233,7 +243,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
       coexistencia: alta.coexistencia,
       numeroDesde,
       // Otra WABA es otra facturación: hay que volver a aceptarlo.
-      ...(previa?.wabaId === alta.wabaId ? {} : { avisosPorPlantilla: false }),
+      ...(previa?.wabaId === alta.wabaId ? {} : { plantillaPago: null }),
     };
     try {
       await this.prisma.$transaction([
@@ -261,7 +271,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
     this.receptor?.fallo(userId, this.id, null);
     // Sin esperarla y sin frenar el alta: si falla, el dueño la prepara desde el panel.
     if (yaConectada === 0 && this.config.get('META_PLANTILLA_PAGO_AUTOMATICA', { infer: true })) {
-      void this.prepararPlantillaPago(this.sesionDe(cuenta)).catch((error: unknown) =>
+      void this.prepararPlantilla(this.sesionDe(cuenta), PLANTILLA_PAGO).catch((error: unknown) =>
         this.logger.warn(`No se pudo preparar la plantilla de pago de ${userId}: ${resumen(error)}`),
       );
     }
@@ -321,7 +331,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
       const cuenta = this.porNumero.get(evento.phoneNumberId);
       if (!cuenta) continue;
       if (evento.tipo === 'estado') {
-        this.oyenteDeEstados?.(cuenta.userId, evento);
+        for (const oyente of this.oyentesDeEstados) oyente(cuenta.userId, evento);
         continue;
       }
       const entrante = await this.aEntrante(cuenta, evento).catch((error: unknown) => {
@@ -503,26 +513,36 @@ export class SesionCloud implements SesionCanal {
     return ventanaAbierta(mensaje?.createdAt.getTime() ?? null, ahora);
   }
 
-  /** Cómo está ahora en Meta la plantilla del aviso de pago. Se consulta siempre: cambia sola. */
-  async estadoPlantillaPago(): Promise<EstadoPlantilla> {
+  /** Cómo está ahora en Meta una plantilla. Se consulta siempre: cambia sola. */
+  async estadoPlantilla({ nombre, cuerpo }: Pick<PlantillaEnviable, 'nombre' | 'cuerpo'>): Promise<EstadoPlantilla> {
     const { wabaId, token } = this.cuenta;
     return estadoDePlantilla(
-      await this.conToken(() => this.graph.buscarPlantilla(wabaId, token, PLANTILLA_PAGO.nombre, PLANTILLA_PAGO.idioma)),
+      await this.conToken(() => this.graph.buscarPlantilla(wabaId, token, nombre, IDIOMA_PLANTILLAS)),
+      cuerpo,
     );
   }
 
-  /** La crea sólo si no existe. Usar `CloudProveedor.prepararPlantillaPago`, que evita hacerlo dos veces a la vez. */
-  async prepararPlantillaPago(): Promise<EstadoPlantilla> {
-    const actual = await this.estadoPlantillaPago();
+  /** Todas las de la WABA, por nombre. */
+  async plantillas(): Promise<Map<string, PlantillaDeMeta>> {
+    const { wabaId, token } = this.cuenta;
+    return this.conToken(() => this.graph.listarPlantillas(wabaId, token, IDIOMA_PLANTILLAS));
+  }
+
+  /** La crea sólo si no existe. Usar `CloudProveedor.prepararPlantilla`, que evita hacerlo dos veces a la vez. */
+  async prepararPlantilla(plantilla: PlantillaEnviable): Promise<EstadoPlantilla> {
+    const actual = await this.estadoPlantilla(plantilla);
     if (actual !== 'no_existe') return actual;
     const { wabaId, token } = this.cuenta;
-    const definicion = definicionDePlantilla();
+    const definicion = definicionDePlantilla(plantilla);
     try {
       const creada = await this.conToken(() => this.graph.crearPlantilla(wabaId, token, definicion));
-      return estadoDePlantilla({ ...creada, formato: definicion.parameter_format, componentes: definicion.components });
+      return estadoDePlantilla(
+        { ...creada, formato: definicion.parameter_format, componentes: definicion.components },
+        plantilla.cuerpo,
+      );
     } catch (error) {
       // Pudo crearse igual (venció el plazo) o la creó otro: se mira una vez, nunca se repite la creación.
-      const despues = await this.estadoPlantillaPago().catch(() => 'no_existe' as const);
+      const despues = await this.estadoPlantilla(plantilla).catch(() => 'no_existe' as const);
       if (despues !== 'no_existe') return despues;
       throw error;
     }

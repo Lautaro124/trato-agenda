@@ -138,14 +138,33 @@ export class GraphClient {
   /**
    * La plantilla con ese nombre y ese idioma exactos, o null si la WABA no la
    * tiene. La referencia de Meta no documenta un filtro por nombre, así que se
-   * recorre la lista y se compara acá. Se pagina con el cursor, nunca con la
-   * URL `next` (puede traer el token).
+   * recorre la lista y se compara acá.
    */
   async buscarPlantilla(wabaId: string, token: string, nombre: string, idioma: string): Promise<PlantillaDeMeta | null> {
+    for await (const { nombre: suNombre, idioma: suIdioma, ...plantilla } of this.recorrerPlantillas(wabaId, token)) {
+      if (suNombre === nombre && suIdioma === idioma) return plantilla;
+    }
+    return null;
+  }
+
+  /** Las plantillas de la WABA en ese idioma, por nombre. */
+  async listarPlantillas(wabaId: string, token: string, idioma: string): Promise<Map<string, PlantillaDeMeta>> {
+    const plantillas = new Map<string, PlantillaDeMeta>();
+    for await (const { nombre, idioma: suIdioma, ...plantilla } of this.recorrerPlantillas(wabaId, token)) {
+      if (suIdioma === idioma) plantillas.set(nombre, plantilla);
+    }
+    return plantillas;
+  }
+
+  /** Se pagina con el cursor, nunca con la URL `next` (puede traer el token). */
+  private async *recorrerPlantillas(
+    wabaId: string,
+    token: string,
+  ): AsyncGenerator<PlantillaDeMeta & { nombre: string; idioma: string }> {
     let despues: string | null = null;
     for (let pagina = 0; pagina < MAX_PAGINAS_PLANTILLAS; pagina++) {
       const consulta = new URLSearchParams({
-        fields: 'name,language,status,category,parameter_format,components',
+        fields: 'name,language,status,category,parameter_format,components,rejected_reason',
         limit: String(PLANTILLAS_POR_PAGINA),
         ...(despues ? { after: despues } : {}),
       });
@@ -157,15 +176,18 @@ export class GraphClient {
       // Una respuesta rara no es "no existe": darla por ausente sería inventar.
       if (!Array.isArray(respuesta?.data)) throw new ErrorDeGraph(502, null, 'la consulta de plantillas');
       for (const fila of respuesta.data as (Record<string, unknown> | null)[]) {
-        if (fila?.name !== nombre || fila.language !== idioma) continue;
-        return {
+        if (typeof fila?.name !== 'string' || typeof fila.language !== 'string') continue;
+        yield {
+          nombre: fila.name,
+          idioma: fila.language,
           estado: typeof fila.status === 'string' ? fila.status : '',
           categoria: typeof fila.category === 'string' ? fila.category : '',
           formato: typeof fila.parameter_format === 'string' ? fila.parameter_format : null,
           componentes: Array.isArray(fila.components) ? fila.components : [],
+          rechazo: typeof fila.rejected_reason === 'string' ? fila.rejected_reason : null,
         };
       }
-      if (!respuesta.paging?.next) return null;
+      if (!respuesta.paging?.next) return;
       const cursor: unknown = respuesta.paging.cursors?.after;
       if (typeof cursor !== 'string' || !cursor || cursor === despues) break;
       despues = cursor;

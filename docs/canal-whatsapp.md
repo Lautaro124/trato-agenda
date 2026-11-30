@@ -105,12 +105,12 @@ uso, para borrar.
 API oficial:
 
 1. **Con la ventana abierta** va el texto de siempre, o el propio del dueño.
-2. **Con la ventana cerrada** va la plantilla, sólo si el dueño la activó
-   (`CuentaWhatsappCloud.avisosPorPlantilla`, apagado por defecto) y Meta la tiene lista.
+2. **Con la ventana cerrada** va la plantilla que activó el dueño en `/plantillas`, si Meta la tiene
+   lista: la de Trato o una propia (`CuentaWhatsappCloud.plantillaPago`, null por defecto).
 3. **Si no se puede mandar**, no sale nada y el dueño recibe el aviso `aviso_pago_no_enviado`, sin datos
    del cliente.
 
-**La plantilla** está en `cloud/plantilla-pago.ts` y tiene que coincidir con la de cada WABA:
+**La plantilla de Trato** está en `cloud/plantilla-pago.ts` y tiene que coincidir con la de cada WABA:
 
 | Campo | Valor |
 | --- | --- |
@@ -137,8 +137,8 @@ crear; la que ya existe nunca se edita ni se reemplaza.
 - Cuentas que se conectan por primera vez: se crea sola con `META_PLANTILLA_PAGO_AUTOMATICA=true`
   (apagada por defecto). Si falla, la conexión sigue igual. Una cuenta que desconectó su número y lo
   vuelve a conectar cuenta como nueva.
-- Cuentas ya conectadas: "Preparar plantilla" en `/vincular/oficial` (cuentas de ventas). También se
-  puede crear a mano en el Administrador de WhatsApp. Arrancar la API nunca crea plantillas.
+- Cuentas ya conectadas: "Preparar plantilla" en `/plantillas`. También se puede crear a mano en el
+  Administrador de WhatsApp. Arrancar la API nunca crea plantillas.
 
 **Ventana.** Sale de `Conversation.ultimoEntranteCloudAt`, la hora de Meta del último mensaje del
 cliente. Sólo avanza y nunca es futura. No cuentan los ecos del dueño, los mensajes de sistema, los de
@@ -182,13 +182,57 @@ Fuentes: [plantillas](https://developers.facebook.com/documentation/business-mes
 [errores](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes) y
 [estados de envío](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status).
 
+### Plantillas propias y envío desde un chat
+
+`/plantillas` es para cuentas de ventas con la API oficial (`cloud/plantillas.service.ts`; las reglas,
+en `plantillas.rules.ts`, con copia en `web/src/lib/plantillas.ts`). Las de Trato están en el código; las
+del dueño, en `PlantillaWhatsapp`.
+
+**Variables.** En Trato van por nombre (`{nombre}`) y a Meta, numeradas: cada aparición es un parámetro.
+
+| Tipo | Con qué se completa |
+| --- | --- |
+| De Trato | Nombre del cliente y negocio; en el aviso de pago, también total y detalle del pedido |
+| Propia, `fija` | El valor guardado. Cambiarlo no requiere otra revisión: va como parámetro |
+| Propia, `enviar` | Lo que escribe el dueño en cada envío. Lo guardado es el ejemplo para Meta y nunca se manda; no se admite en las que salen solas |
+
+Los valores son datos: van en una línea, con tope de largo, y nunca se vuelven a leer como texto con
+variables. El texto no puede empezar ni terminar con una variable. Que no haya dos juntas es una regla de
+Trato.
+
+**Revisión.** Al mandarla se guardan el nombre en Meta (nuevo cada vez) y la WABA **antes** de llamarla, y
+desde ahí el texto no cambia. Si Meta responde 4xx, vuelve a borrador; ante la duda queda con ese nombre y
+se consulta. El estado se le pregunta a Meta cada vez. Sólo se puede cambiar lo que está en borrador, fue
+rechazado, cambió de categoría o ya no está en la WABA; al guardarlo vuelve a borrador y se apaga su envío
+automático. La versión anterior queda en Meta, igual que al eliminarla en Trato. Con otra WABA, las
+propias vuelven a ser borradores.
+
+**Aviso de pago.** Es el único envío automático con plantilla y hay una sola activa, que tiene que estar
+aprobada. El recordatorio de pago no la necesita: la reserva del link dura 30 minutos, así que sale con la
+ventana abierta.
+
+**Desde un chat.** Con la ventana cerrada, el chat que atiende el dueño ofrece "Mandar plantilla" en lugar
+del texto libre (`GET /chats/:id` devuelve `ventana`; si no se puede saber, no se frena). Se manda con
+`POST /chats/:id/plantillas` (`EnviosPlantilla`), sólo si es manual y está aprobada. `EnvioPlantilla` se
+crea antes de llamar a Meta y guarda la llave de la web: si seguro no salió, se borra y se puede reintentar;
+ante la duda queda `incierto` y no se repite. No guarda teléfono, texto ni valores. Si el webhook avisa que
+no llegó, el mensaje se saca del chat y el dueño recibe `plantilla_no_entregada`.
+
+Fuentes (consultadas el 30/11/2026): las de arriba,
+[administración](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-management),
+[componentes](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components) y
+[revisión](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-review).
+Meta también rechaza un texto con demasiadas variables, pero no publica la proporción: si pasa, el dueño ve
+un aviso para agregar palabras.
+
 ### Límites
 
 - La Cloud API no puede escribirle al propio número: el código de acceso por WhatsApp no sale para
   esas cuentas (la recuperación por email es LAU-109).
 - Fuera de la ventana de 24 h desde el último mensaje del cliente, Meta rechaza los mensajes libres.
-  Sólo el aviso de pago aprobado tiene plantilla (ver abajo): el recordatorio de pago y lo que el
-  dueño escribe desde Chats no salen.
+  Ahí sólo salen el aviso de pago y lo que el dueño mande desde un chat, con una plantilla aprobada.
+- Las plantillas son sólo para ventas y de utilidad, sin encabezado, pie ni botones. No hay plantillas
+  para turnos ni para promociones.
 - No se importa el historial ni los contactos de Coexistence, y no se informa la duración de los
   audios (los topes los aplica la descarga).
 - Antes de onboardear comercios reales hacen falta App Review (acceso avanzado a

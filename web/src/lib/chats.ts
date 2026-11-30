@@ -120,9 +120,14 @@ export type ListaChats = {
   cuenta: { todos: number; asistente: number; humana: number };
 };
 
-export type DetalleChat = { chat: ChatResumen; mensajes: MensajeChat[] };
+export type DetalleChat = {
+  chat: ChatResumen;
+  mensajes: MensajeChat[];
+  /** Por la API oficial: "cerrada" si pasaron 24 h y hace falta una plantilla. null si no aplica. */
+  ventana: "abierta" | "cerrada" | null;
+};
 
-async function json<T>(res: Response): Promise<T> {
+export async function respuestaJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const cuerpo = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
     const mensaje = Array.isArray(cuerpo?.message) ? cuerpo.message[0] : cuerpo?.message;
@@ -131,24 +136,24 @@ async function json<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-function postar<T>(ruta: string, cuerpo: unknown): Promise<T> {
+export function postarJson<T>(ruta: string, cuerpo: unknown): Promise<T> {
   return apiFetch(ruta, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(cuerpo),
-  }).then((res) => json<T>(res));
+  }).then((res) => respuestaJson<T>(res));
 }
 
 export function listarChats(): Promise<ListaChats> {
-  return apiFetch("/chats").then((res) => json<ListaChats>(res));
+  return apiFetch("/chats").then((res) => respuestaJson<ListaChats>(res));
 }
 
 export function obtenerChat(id: string): Promise<DetalleChat> {
-  return apiFetch(`/chats/${encodeURIComponent(id)}`).then((res) => json<DetalleChat>(res));
+  return apiFetch(`/chats/${encodeURIComponent(id)}`).then((res) => respuestaJson<DetalleChat>(res));
 }
 
 export function tomarControl(id: string): Promise<{ chat: ChatResumen; contesta: boolean }> {
-  return postar(`/chats/${encodeURIComponent(id)}/atencion`, { humana: true });
+  return postarJson(`/chats/${encodeURIComponent(id)}/atencion`, { humana: true });
 }
 
 /**
@@ -161,7 +166,7 @@ export function devolverAlBot(
   opciones: { contestar: boolean; nota?: string },
 ): Promise<{ chat: ChatResumen; contesta: boolean }> {
   const nota = opciones.contestar ? opciones.nota?.trim() : undefined;
-  return postar(`/chats/${encodeURIComponent(id)}/atencion`, {
+  return postarJson(`/chats/${encodeURIComponent(id)}/atencion`, {
     humana: false,
     contestar: opciones.contestar,
     ...(nota ? { nota } : {}),
@@ -169,20 +174,20 @@ export function devolverAlBot(
 }
 
 export function obtenerIndicadores(): Promise<IndicadoresChats> {
-  return apiFetch("/chats/indicadores").then((res) => json<IndicadoresChats>(res));
+  return apiFetch("/chats/indicadores").then((res) => respuestaJson<IndicadoresChats>(res));
 }
 
 export function obtenerFicha(id: string): Promise<FichaChat> {
-  return apiFetch(`/chats/${encodeURIComponent(id)}/ficha`).then((res) => json<FichaChat>(res));
+  return apiFetch(`/chats/${encodeURIComponent(id)}/ficha`).then((res) => respuestaJson<FichaChat>(res));
 }
 
 export function cambiarTrato(id: string, cambio: CambioDeTrato): Promise<ChatResumen> {
-  return postar(`/chats/${encodeURIComponent(id)}/trato`, cambio);
+  return postarJson(`/chats/${encodeURIComponent(id)}/trato`, cambio);
 }
 
 /** `clave` evita mandarlo dos veces si se reintenta: la misma clave para el mismo mensaje. */
 export function enviarMensaje(id: string, texto: string, clave: string): Promise<MensajeChat> {
-  return postar(`/chats/${encodeURIComponent(id)}/mensajes`, { texto, clave });
+  return postarJson(`/chats/${encodeURIComponent(id)}/mensajes`, { texto, clave });
 }
 
 // --- Cómo se muestra ------------------------------------------------------------------

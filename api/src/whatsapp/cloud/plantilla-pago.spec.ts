@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   definicionDePlantilla,
-  estadoDePlantilla,
-  mensajeDePlantilla,
+  estadoDePlantilla as estadoConCuerpo,
   motivoDeCodigo,
   nombreParaPlantilla,
   PLANTILLA_PAGO,
@@ -10,6 +9,8 @@ import {
   VENTANA_MS,
   type PlantillaDeMeta,
 } from './plantilla-pago.js';
+
+const estadoDePlantilla = (plantilla: PlantillaDeMeta | null) => estadoConCuerpo(plantilla, PLANTILLA_PAGO.cuerpo);
 
 const APROBADA: PlantillaDeMeta = {
   estado: 'APPROVED',
@@ -59,36 +60,8 @@ describe('estadoDePlantilla', () => {
   });
 
   it('la que crea Trato es la que después reconoce', () => {
-    const { parameter_format: formato, components: componentes, category: categoria } = definicionDePlantilla();
+    const { parameter_format: formato, components: componentes, category: categoria } = definicionDePlantilla(PLANTILLA_PAGO);
     expect(estadoDePlantilla({ estado: 'APPROVED', categoria, formato, componentes })).toBe('aprobada');
-  });
-});
-
-describe('mensajeDePlantilla', () => {
-  it('arma los parámetros en orden, con el monto de la base, y el texto que lee el cliente', () => {
-    expect(mensajeDePlantilla({ nombreCliente: ' Juan Pérez ', totalCentavos: 4_500_050, moneda: 'ARS' })).toEqual({
-      template: {
-        name: 'payment_received',
-        language: { code: 'es_AR' },
-        components: [
-          {
-            type: 'body',
-            parameters: [
-              { type: 'text', text: 'Juan' },
-              { type: 'text', text: '$ 45.000,50' },
-            ],
-          },
-        ],
-      },
-      texto: 'Hola, Juan. Tu pago de $ 45.000,50 fue aprobado.\nGracias por tu compra.',
-    });
-    expect(mensajeDePlantilla({ nombreCliente: null, totalCentavos: 2_000, moneda: 'USD' })?.texto).toContain(
-      'Hola, cliente. Tu pago de US$ 20 fue',
-    );
-  });
-
-  it.each([null, 0, -100, 10.5, Number.NaN])('sin un importe válido (%s) no arma nada', (totalCentavos) => {
-    expect(mensajeDePlantilla({ nombreCliente: 'Ana', totalCentavos, moneda: 'ARS' })).toBeNull();
   });
 });
 

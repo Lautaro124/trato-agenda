@@ -1,4 +1,4 @@
-import { BadGatewayException, ConflictException, Logger } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AvisoDePago, NotificacionesService } from '../../notificaciones/notificaciones.service.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
@@ -7,6 +7,8 @@ import type { WhatsappService } from '../whatsapp.service.js';
 import { AvisosDePago } from './avisos-de-pago.service.js';
 import { SinDestinatario, type CloudProveedor } from './cloud.proveedor.js';
 import { ErrorDeGraph } from './graph.client.js';
+import { PLANTILLAS_DE_TRATO, type VariablePropia } from './plantillas.rules.js';
+import { PlantillasWhatsapp, type PlantillaParaEnviar } from './plantillas.service.js';
 import type { EstadoDeEnvio } from './webhook.js';
 
 const TELEFONO = '5491122334455';
@@ -48,10 +50,7 @@ function crear() {
       ),
       findMany: vi.fn().mockResolvedValue([]),
     },
-    cuentaWhatsappCloud: {
-      findUnique: vi.fn().mockResolvedValue({ avisosPorPlantilla: true }),
-      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-    },
+    itemVenta: { findMany: vi.fn().mockResolvedValue([]) },
     conversation: { findUnique: vi.fn().mockResolvedValue({ id: 'conv-1' }) },
     message: { create: vi.fn().mockResolvedValue({}), deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
   };
@@ -63,23 +62,31 @@ function crear() {
     wabaId: '111',
     vigente: vi.fn().mockReturnValue(true),
     ventanaAbierta: vi.fn().mockResolvedValue(false),
-    estadoPlantillaPago: vi.fn().mockResolvedValue('aprobada'),
+    estadoPlantilla: vi.fn().mockResolvedValue('aprobada'),
     enviarConId: vi.fn().mockResolvedValue('wamid.1'),
   };
   const cloud = {
     sesionVinculada: vi.fn().mockReturnValue(sesion),
     escucharEstados: vi.fn(),
-    prepararPlantillaPago: vi.fn().mockResolvedValue('pendiente'),
+    prepararPlantilla: vi.fn(),
   };
   const notificaciones = { usarCanalDePago: vi.fn(), avisar: vi.fn().mockResolvedValue(null) };
+  // La consulta a Meta es la de verdad; lo que sale de la base, no.
+  const plantillas = new PlantillasWhatsapp(prisma as unknown as PrismaService, cloud as unknown as CloudProveedor);
+  const paraPago = vi
+    .spyOn(plantillas, 'paraPago')
+    .mockResolvedValue(PLANTILLAS_DE_TRATO[0] as PlantillaParaEnviar | null);
+  vi.spyOn(plantillas, 'negocio').mockResolvedValue('Almacén Sur');
+  const variables = vi.spyOn(plantillas, 'variables').mockResolvedValue(new Map<string, VariablePropia>());
   const servicio = new AvisosDePago(
     prisma as unknown as PrismaService,
     canales as unknown as CanalesWhatsapp,
     whatsapp as unknown as WhatsappService,
     cloud as unknown as CloudProveedor,
+    plantillas,
     notificaciones as unknown as NotificacionesService,
   );
-  return { servicio, filas, prisma, canal, canales, whatsapp, sesion, cloud, notificaciones };
+  return { servicio, filas, prisma, canal, canales, whatsapp, sesion, cloud, notificaciones, paraPago, variables };
 }
 
 function estado(extra: Partial<EstadoDeEnvio> = {}): EstadoDeEnvio {
@@ -115,7 +122,7 @@ describe('AvisosDePago.enviar', () => {
     expect(await servicio.enviar(AVISO)).toBe(true);
 
     expect(sesion.enviarConId).toHaveBeenCalledExactlyOnceWith(AVISO.remoteJid, { texto: AVISO.texto });
-    expect(sesion.estadoPlantillaPago).not.toHaveBeenCalled();
+    expect(sesion.estadoPlantilla).not.toHaveBeenCalled();
     expect(filas.get('venta-1')).toMatchObject({ estado: 'aceptado', medio: 'texto' });
     expect(prisma.message.create).toHaveBeenCalledWith({
       data: {
@@ -146,7 +153,7 @@ describe('AvisosDePago.enviar', () => {
     'con la plantilla %s no manda nada, lo registra y le avisa al dueño',
     async (plantilla) => {
       const { servicio, sesion, filas, prisma, notificaciones } = crear();
-      sesion.estadoPlantillaPago.mockResolvedValue(plantilla);
+      sesion.estadoPlantilla.mockResolvedValue(plantilla);
       expect(await servicio.enviar(AVISO)).toBe(false);
 
       expect(sesion.enviarConId).not.toHaveBeenCalled();
@@ -154,23 +161,55 @@ describe('AvisosDePago.enviar', () => {
       expect(filas.get('venta-1')).toMatchObject({ estado: 'no_enviado', motivo: `plantilla_${plantilla}` });
       expect(notificaciones.avisar).toHaveBeenCalledExactlyOnceWith(
         'user-1',
-        expect.objectContaining({ tipo: 'aviso_pago_no_enviado', enlace: '/vincular/oficial' }),
+        expect.objectContaining({ tipo: 'aviso_pago_no_enviado', enlace: '/plantillas' }),
       );
     },
   );
 
   it('si el dueño no la activó, ni consulta la plantilla', async () => {
-    const { servicio, sesion, filas, prisma } = crear();
-    prisma.cuentaWhatsappCloud.findUnique.mockResolvedValue({ avisosPorPlantilla: false });
+    const { servicio, sesion, filas, paraPago } = crear();
+    paraPago.mockResolvedValue(null);
     expect(await servicio.enviar(AVISO)).toBe(false);
-    expect(sesion.estadoPlantillaPago).not.toHaveBeenCalled();
+    expect(sesion.estadoPlantilla).not.toHaveBeenCalled();
     expect(sesion.enviarConId).not.toHaveBeenCalled();
     expect(filas.get('venta-1')).toMatchObject({ motivo: 'plantilla_sin_activar' });
   });
 
+  it('con una propia completa los datos del pedido, el negocio y los valores fijos', async () => {
+    const { servicio, sesion, prisma, paraPago, variables } = crear();
+    paraPago.mockResolvedValue({
+      nombre: 'Mi aviso',
+      envio: 'pago',
+      nombreMeta: 'trato_mi_aviso_1',
+      texto: 'Hola, {nombre}. {negocio} recibió {total} por {detalle}. Retiralo en {direccion}. ¡Gracias!',
+    });
+    prisma.itemVenta.findMany.mockResolvedValue([{ cantidad: 2, nombreProducto: 'Yerba', subtotalCentavos: 1_600_000 }]);
+    variables.mockResolvedValue(
+      new Map([['direccion', { clave: 'direccion', etiqueta: 'Dirección', tipo: 'fija', valor: 'San Martín 450' }]]),
+    );
+    expect(await servicio.enviar(AVISO)).toBe(true);
+    expect(prisma.itemVenta.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { ventaId: 'venta-1', venta: { userId: 'user-1' } } }),
+    );
+    const guardado = prisma.message.create.mock.calls[0]![0] as { data: { content: { content: string } } };
+    expect(guardado.data.content.content.replace(/\s/g, ' ')).toBe(
+      'Hola, Juan. Almacén Sur recibió $ 16.000 por 2 × Yerba ($ 16.000). Retiralo en San Martín 450. ¡Gracias!',
+    );
+    expect(sesion.enviarConId.mock.calls[0]![1].plantilla.name).toBe('trato_mi_aviso_1');
+  });
+
+  it('nunca manda el ejemplo de una variable que se escribe al enviar', async () => {
+    const { servicio, sesion, filas, paraPago, variables } = crear();
+    paraPago.mockResolvedValue({ nombre: 'x', envio: 'pago', nombreMeta: 'x', texto: 'Te esperamos {dia} en el local.' });
+    variables.mockResolvedValue(new Map([['dia', { clave: 'dia', etiqueta: 'Día', tipo: 'enviar', valor: 'el jueves' }]]));
+    expect(await servicio.enviar(AVISO)).toBe(false);
+    expect(sesion.enviarConId).not.toHaveBeenCalled();
+    expect(filas.get('venta-1')).toMatchObject({ estado: 'no_enviado', motivo: 'sin_datos' });
+  });
+
   it('si no se puede consultar la plantilla o falta el importe, no la manda', async () => {
     const sinMeta = crear();
-    sinMeta.sesion.estadoPlantillaPago.mockRejectedValue(new Error(`falló con ${TELEFONO}`));
+    sinMeta.sesion.estadoPlantilla.mockRejectedValue(new Error(`falló con ${TELEFONO}`));
     expect(await sinMeta.servicio.enviar(AVISO)).toBe(false);
     expect(sinMeta.filas.get('venta-1')).toMatchObject({ motivo: 'plantilla_sin_verificar' });
 
@@ -351,45 +390,6 @@ describe('AvisosDePago.onModuleInit', () => {
     expect(notificaciones.usarCanalDePago).toHaveBeenCalled();
     expect(cloud.escucharEstados).toHaveBeenCalled();
     // Arrancar nunca crea plantillas en Meta.
-    expect(cloud.prepararPlantillaPago).not.toHaveBeenCalled();
-  });
-});
-
-describe('el panel', () => {
-  it('muestra el estado, y si Meta no contesta no lo inventa', async () => {
-    const { servicio, sesion } = crear();
-    expect(await servicio.configuracion('user-1')).toEqual({ activo: true, plantilla: 'aprobada' });
-    sesion.estadoPlantillaPago.mockRejectedValue(new ErrorDeGraph(500, null, 'la consulta'));
-    expect(await servicio.configuracion('user-1')).toEqual({ activo: true, plantilla: 'sin_verificar' });
-  });
-
-  it('activa sólo la cuenta y la WABA conectadas', async () => {
-    const { servicio, prisma } = crear();
-    expect(await servicio.activar('user-1', true)).toEqual({ activo: true });
-    expect(prisma.cuentaWhatsappCloud.updateMany).toHaveBeenCalledWith({
-      where: { userId: 'user-1', wabaId: '111' },
-      data: { avisosPorPlantilla: true },
-    });
-    prisma.cuentaWhatsappCloud.updateMany.mockResolvedValue({ count: 0 });
-    await expect(servicio.activar('user-1', true)).rejects.toBeInstanceOf(ConflictException);
-  });
-
-  it('preparar no activa el envío, y un error de Meta sale sin detalle', async () => {
-    const { servicio, cloud, prisma } = crear();
-    expect(await servicio.preparar('user-1')).toEqual({ plantilla: 'pendiente' });
-    expect(prisma.cuentaWhatsappCloud.updateMany).not.toHaveBeenCalled();
-
-    cloud.prepararPlantillaPago.mockRejectedValue(new ErrorDeGraph(400, 100, 'la creación'));
-    const error = await servicio.preparar('user-1').catch((e: unknown) => e as Error);
-    expect(error).toBeInstanceOf(BadGatewayException);
-    expect((error as Error).message).not.toContain('100');
-  });
-
-  it('sin la API oficial conectada responde 409', async () => {
-    const { servicio, cloud } = crear();
-    cloud.sesionVinculada.mockReturnValue(null);
-    await expect(servicio.configuracion('user-1')).rejects.toBeInstanceOf(ConflictException);
-    await expect(servicio.activar('user-1', true)).rejects.toBeInstanceOf(ConflictException);
-    await expect(servicio.preparar('user-1')).rejects.toBeInstanceOf(ConflictException);
+    expect(cloud.prepararPlantilla).not.toHaveBeenCalled();
   });
 });

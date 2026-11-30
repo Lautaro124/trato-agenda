@@ -11,7 +11,10 @@ import { AvisosDePago } from './cloud/avisos-de-pago.service.js';
 import { BaileysProveedor } from './baileys/baileys.proveedor.js';
 import { CloudController, CloudWebhookController } from './cloud/cloud.controller.js';
 import { CloudProveedor } from './cloud/cloud.proveedor.js';
+import { EnviosPlantilla } from './cloud/envios-plantilla.service.js';
 import { GraphClient } from './cloud/graph.client.js';
+import { PlantillasController } from './cloud/plantillas.controller.js';
+import { PlantillasWhatsapp } from './cloud/plantillas.service.js';
 import { CanalesWhatsapp } from './proveedor/canales.service.js';
 import { WhatsappController } from './whatsapp.controller.js';
 import { TranscripcionClient } from './transcripcion.client.js';
@@ -29,9 +32,9 @@ import { WhatsappService } from './whatsapp.service.js';
     // Las fotos de productos que manda el asistente de ventas.
     ComercioModule,
   ],
-  // Exportado para la baja de cuenta, que necesita cerrar la conexión del comercio.
-  exports: [WhatsappService],
-  controllers: [WhatsappController, AsistenteController, CloudController, CloudWebhookController],
+  // WhatsappService, para la baja de cuenta (cierra la conexión); EnviosPlantilla, para Chats.
+  exports: [WhatsappService, EnviosPlantilla],
+  controllers: [WhatsappController, AsistenteController, CloudController, CloudWebhookController, PlantillasController],
   providers: [
     WhatsappService,
     BaileysProveedor,
@@ -40,6 +43,8 @@ import { WhatsappService } from './whatsapp.service.js';
     CanalesWhatsapp,
     AvisosPorWhatsapp,
     AvisosDePago,
+    PlantillasWhatsapp,
+    EnviosPlantilla,
     TranscripcionClient,
   ],
 })

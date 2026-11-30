@@ -5,6 +5,7 @@ import { Conversacion } from "@/components/chats/Conversacion";
 import { DevolverDialog } from "@/components/chats/DevolverDialog";
 import { Indicadores, type AtajoIndicador } from "@/components/chats/Indicadores";
 import { ListaChats, type Filtro } from "@/components/chats/ListaChats";
+import { MandarPlantillaDialog } from "@/components/chats/MandarPlantillaDialog";
 import { PanelLateralVenta } from "@/components/chats/PanelLateralVenta";
 import { PanelVenta } from "@/components/chats/PanelVenta";
 import { useAvisos } from "@/components/ui/Avisos";
@@ -26,6 +27,7 @@ import {
   type FichaChat,
   type IndicadoresChats,
   type ListaChats as Lista,
+  type MensajeChat,
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useMediaQuery } from "@/lib/pantalla";
@@ -88,6 +90,7 @@ export function BandejaChats({
   const [trabajando, setTrabajando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [devolviendo, setDevolviendo] = useState(false);
+  const [conPlantillas, setConPlantillas] = useState(false);
   // Una llave por mensaje: si el envío falla y se reintenta, la API no lo manda dos veces.
   const clave = useRef<string | null>(null);
   const seleccionadoRef = useRef<string | null>(null);
@@ -131,6 +134,7 @@ export function BandejaChats({
       setDetalle(null);
       setFicha(null);
       setErrorFicha(false);
+      setConPlantillas(false);
       clave.current = null;
       if (id) {
         void cargarDetalle(id);
@@ -228,6 +232,13 @@ export function BandejaChats({
     else void devolver({ contestar: false });
   };
 
+  const agregarMensaje = (chatId: string, mensaje: MensajeChat) =>
+    setDetalle((previo) =>
+      previo && previo.chat.id === chatId && !previo.mensajes.some((m) => m.id === mensaje.id)
+        ? { ...previo, mensajes: [...previo.mensajes, mensaje] }
+        : previo,
+    );
+
   const enviar = async (texto: string): Promise<boolean> => {
     if (!detalle) return false;
     clave.current ??= crypto.randomUUID();
@@ -235,11 +246,7 @@ export function BandejaChats({
     try {
       const mensaje = await enviarMensaje(detalle.chat.id, texto, clave.current);
       clave.current = null;
-      setDetalle((previo) =>
-        previo && previo.chat.id === detalle.chat.id && !previo.mensajes.some((m) => m.id === mensaje.id)
-          ? { ...previo, mensajes: [...previo.mensajes, mensaje] }
-          : previo,
-      );
+      agregarMensaje(detalle.chat.id, mensaje);
       void cargarDetalle(detalle.chat.id);
       void cargarLista();
       return true;
@@ -345,6 +352,7 @@ export function BandejaChats({
                 onTomar={() => void tomar()}
                 onDevolver={pedirDevolucion}
                 onEnviar={enviar}
+                onPlantilla={ventas ? () => setConPlantillas(true) : undefined}
                 panel={panel}
               />
             ) : (
@@ -368,6 +376,20 @@ export function BandejaChats({
           trabajando={trabajando}
           onConfirmar={(opciones) => void devolver(opciones)}
           onCancelar={() => setDevolviendo(false)}
+        />
+      )}
+
+      {conPlantillas && detalle && (
+        <MandarPlantillaDialog
+          chat={detalle.chat}
+          onMandada={(mensaje) => {
+            setConPlantillas(false);
+            agregarMensaje(detalle.chat.id, mensaje);
+            avisar("Plantilla enviada a WhatsApp. Si no se entrega, te avisamos.", "exito");
+            void cargarDetalle(detalle.chat.id);
+            void cargarLista();
+          }}
+          onCancelar={() => setConPlantillas(false)}
         />
       )}
     </div>

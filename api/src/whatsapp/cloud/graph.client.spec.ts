@@ -33,7 +33,13 @@ describe('GraphClient.buscarPlantilla', () => {
     });
     responder({ data: [fila({ status: 'PAUSED' })] });
 
-    expect(await buscar()).toEqual({ estado: 'PAUSED', categoria: 'UTILITY', formato: null, componentes: [] });
+    expect(await buscar()).toEqual({
+      estado: 'PAUSED',
+      categoria: 'UTILITY',
+      formato: null,
+      componentes: [],
+      rechazo: null,
+    });
 
     const urls = fetchFalso.mock.calls.map(([url]) => new URL(url));
     expect(urls.map((url) => url.origin + url.pathname)).toEqual([
@@ -92,5 +98,24 @@ describe('GraphClient.crearPlantilla', () => {
   it('sin estado en la respuesta, falla', async () => {
     responder({ id: '1' });
     await expect(graph.crearPlantilla('111', 'TOKEN', {})).rejects.toThrow('creación de la plantilla');
+  });
+});
+
+describe('GraphClient.listarPlantillas', () => {
+  it('junta las de todas las páginas en ese idioma, con el motivo de rechazo', async () => {
+    responder({
+      data: [fila(), fila({ name: 'otra', language: 'en' })],
+      paging: { cursors: { after: 'x' }, next: 'n' },
+    });
+    responder({ data: [fila({ name: 'tercera', status: 'REJECTED', rejected_reason: 'PROMOTIONAL' }), { name: 5 }] });
+    const plantillas = await graph.listarPlantillas('111', 'TOKEN', 'es_AR');
+    expect([...plantillas.keys()]).toEqual(['payment_received', 'tercera']);
+    expect(plantillas.get('tercera')).toMatchObject({ estado: 'REJECTED', rechazo: 'PROMOTIONAL' });
+  });
+
+  it('si falla una página no devuelve una lista incompleta', async () => {
+    responder({ data: [fila()], paging: { cursors: { after: 'x' }, next: 'n' } });
+    responder({ error: { code: 1 } }, 500);
+    await expect(graph.listarPlantillas('111', 'TOKEN', 'es_AR')).rejects.toThrow('consulta de plantillas');
   });
 });
