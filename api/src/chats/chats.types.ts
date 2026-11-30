@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -59,7 +60,12 @@ export type ListaChats = {
 
 export type MensajeChat = MensajePublico & { id: string };
 
-export type DetalleChat = { chat: ChatResumen; mensajes: MensajeChat[] };
+export type DetalleChat = {
+  chat: ChatResumen;
+  mensajes: MensajeChat[];
+  /** Por la API oficial: si se le puede escribir libremente o hace falta una plantilla. null si no aplica. */
+  ventana: 'abierta' | 'cerrada' | null;
+};
 
 /** Resultado de cambiar quién contesta: el chat y si el asistente va a contestar lo pendiente. */
 export type CambioDeAtencion = { chat: ChatResumen; contesta: boolean };
@@ -87,6 +93,19 @@ export class EnviarMensajeDto {
   texto!: string;
 
   /** Llave de idempotencia que genera la web: reintentar con la misma no manda el mensaje dos veces. */
+  @IsUUID()
+  clave!: string;
+}
+
+export class EnviarPlantillaDto {
+  @IsString()
+  @Length(1, 64)
+  plantillaId!: string;
+
+  /** Lo que escribió el dueño, por clave de variable. Cada valor se valida al armar el mensaje. */
+  @IsObject()
+  valores!: Record<string, unknown>;
+
   @IsUUID()
   clave!: string;
 }

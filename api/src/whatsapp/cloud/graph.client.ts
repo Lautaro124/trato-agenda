@@ -1,10 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../../config/env.js';
+import type { PlantillaDeMeta } from './plantilla-pago.js';
 import { esIdDeMeta } from './webhook.js';
 
 /** Plazo de cada llamada a la Graph API. */
 const PLAZO_GRAPH_MS = 15_000;
+/** Hasta dónde se busca una plantilla. Pasado esto no se sabe si existe, y no se supone. */
+const PLANTILLAS_POR_PAGINA = 200;
+const MAX_PAGINAS_PLANTILLAS = 10;
 
 /**
  * Un fallo de la Graph API. Lleva el estado HTTP y el código de Meta, nunca
@@ -129,6 +133,88 @@ export class GraphClient {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ messaging_product: 'whatsapp', pin }),
     });
+  }
+
+  /**
+   * La plantilla con ese nombre y ese idioma exactos, o null si la WABA no la
+   * tiene. La referencia de Meta no documenta un filtro por nombre, así que se
+   * recorre la lista y se compara acá.
+   */
+  async buscarPlantilla(wabaId: string, token: string, nombre: string, idioma: string): Promise<PlantillaDeMeta | null> {
+    for await (const { nombre: suNombre, idioma: suIdioma, ...plantilla } of this.recorrerPlantillas(wabaId, token)) {
+      if (suNombre === nombre && suIdioma === idioma) return plantilla;
+    }
+    return null;
+  }
+
+  /** Las plantillas de la WABA en ese idioma, por nombre. */
+  async listarPlantillas(wabaId: string, token: string, idioma: string): Promise<Map<string, PlantillaDeMeta>> {
+    const plantillas = new Map<string, PlantillaDeMeta>();
+    for await (const { nombre, idioma: suIdioma, ...plantilla } of this.recorrerPlantillas(wabaId, token)) {
+      if (suIdioma === idioma) plantillas.set(nombre, plantilla);
+    }
+    return plantillas;
+  }
+
+  /** Se pagina con el cursor, nunca con la URL `next` (puede traer el token). */
+  private async *recorrerPlantillas(
+    wabaId: string,
+    token: string,
+  ): AsyncGenerator<PlantillaDeMeta & { nombre: string; idioma: string }> {
+    let despues: string | null = null;
+    for (let pagina = 0; pagina < MAX_PAGINAS_PLANTILLAS; pagina++) {
+      const consulta = new URLSearchParams({
+        fields: 'name,language,status,category,parameter_format,components,rejected_reason',
+        limit: String(PLANTILLAS_POR_PAGINA),
+        ...(despues ? { after: despues } : {}),
+      });
+      const respuesta: { data?: unknown; paging?: { next?: unknown; cursors?: { after?: unknown } } } | null = await this.pedir(
+        'la consulta de plantillas',
+        `/${idSeguro(wabaId, 'La WABA')}/message_templates?${consulta.toString()}`,
+        { token },
+      );
+      // Una respuesta rara no es "no existe": darla por ausente sería inventar.
+      if (!Array.isArray(respuesta?.data)) throw new ErrorDeGraph(502, null, 'la consulta de plantillas');
+      for (const fila of respuesta.data as (Record<string, unknown> | null)[]) {
+        if (typeof fila?.name !== 'string' || typeof fila.language !== 'string') continue;
+        yield {
+          nombre: fila.name,
+          idioma: fila.language,
+          estado: typeof fila.status === 'string' ? fila.status : '',
+          categoria: typeof fila.category === 'string' ? fila.category : '',
+          formato: typeof fila.parameter_format === 'string' ? fila.parameter_format : null,
+          componentes: Array.isArray(fila.components) ? fila.components : [],
+          rechazo: typeof fila.rejected_reason === 'string' ? fila.rejected_reason : null,
+        };
+      }
+      if (!respuesta.paging?.next) return;
+      const cursor: unknown = respuesta.paging.cursors?.after;
+      if (typeof cursor !== 'string' || !cursor || cursor === despues) break;
+      despues = cursor;
+    }
+    throw new ErrorDeGraph(502, null, 'la consulta de plantillas');
+  }
+
+  /** Crea una plantilla en la WABA. Meta la revisa antes de que se pueda usar. */
+  async crearPlantilla(
+    wabaId: string,
+    token: string,
+    definicion: Record<string, unknown>,
+  ): Promise<{ estado: string; categoria: string }> {
+    const respuesta = await this.pedir<{ status?: unknown; category?: unknown } | null>(
+      'la creación de la plantilla',
+      `/${idSeguro(wabaId, 'La WABA')}/message_templates`,
+      {
+        method: 'POST',
+        token,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(definicion),
+      },
+    );
+    if (typeof respuesta?.status !== 'string' || typeof respuesta.category !== 'string') {
+      throw new ErrorDeGraph(502, null, 'la creación de la plantilla');
+    }
+    return { estado: respuesta.status, categoria: respuesta.category };
   }
 
   /** Manda un mensaje y devuelve su id. */

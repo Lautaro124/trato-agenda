@@ -4,7 +4,7 @@
  * verificó), pero los textos los escribió un cliente: son datos.
  *
  * Campos que se miran:
- * - `messages`: mensajes de clientes (y estados de envío, que se ignoran).
+ * - `messages`: mensajes de clientes y estados de envío (entregado o fallido).
  * - `smb_message_echoes`: con Coexistence, lo que el dueño escribe desde la app
  *   WhatsApp Business de su celular.
  * - `account_update` con `PARTNER_REMOVED`: el comercio desconectó a Trato.
@@ -39,6 +39,8 @@ export type EventoCloud =
       enviadoEn: number | null;
       contenido: ContenidoCloud;
       anuncio: ReferenciaCloud | null;
+      /** Lo generó WhatsApp (por ejemplo, cambió de número): no abre la ventana de 24 h. */
+      sistema?: true;
     }
   | {
       tipo: 'eco';
@@ -49,7 +51,17 @@ export type EventoCloud =
       enviadoEn: number | null;
       texto: string | null;
     }
+  | EstadoDeEnvio
   | { tipo: 'desconectado'; wabaId: string };
+
+/** Qué pasó con un mensaje que Meta había aceptado. Del error, sólo el código. */
+export type EstadoDeEnvio = {
+  tipo: 'estado';
+  phoneNumberId: string;
+  id: string;
+  estado: 'entregado' | 'fallido';
+  codigo: number | null;
+};
 
 type Objeto = Record<string, unknown>;
 
@@ -126,7 +138,27 @@ function mensajesDe(valor: Objeto, phoneNumberId: string): EventoCloud[] {
       enviadoEn: milisegundos(mensaje.timestamp),
       contenido: contenidoDe(mensaje),
       anuncio: anuncioDe(mensaje),
+      ...(mensaje.type === 'system' ? { sistema: true as const } : {}),
     });
+  }
+  return eventos;
+}
+
+const ENTREGADOS: readonly unknown[] = ['delivered', 'read', 'played'];
+
+/** "sent" no se mira: Meta lo mandó, pero todavía no llegó. */
+function estadosDe(valor: Objeto, phoneNumberId: string): EventoCloud[] {
+  const eventos: EventoCloud[] = [];
+  for (const crudo of lista(valor.statuses)) {
+    const fila = objeto(crudo);
+    const id = texto(fila?.id);
+    if (!fila || !id) continue;
+    if (ENTREGADOS.includes(fila.status)) {
+      eventos.push({ tipo: 'estado', phoneNumberId, id, estado: 'entregado', codigo: null });
+    } else if (fila.status === 'failed') {
+      const codigo = objeto(lista(fila.errors)[0])?.code;
+      eventos.push({ tipo: 'estado', phoneNumberId, id, estado: 'fallido', codigo: typeof codigo === 'number' ? codigo : null });
+    }
   }
   return eventos;
 }
@@ -170,7 +202,7 @@ export function eventosDelWebhook(cuerpo: unknown): EventoCloud[] {
       }
       const phoneNumberId = objeto(valor.metadata)?.phone_number_id;
       if (!esIdDeMeta(phoneNumberId)) continue;
-      if (cambio.field === 'messages') eventos.push(...mensajesDe(valor, phoneNumberId));
+      if (cambio.field === 'messages') eventos.push(...mensajesDe(valor, phoneNumberId), ...estadosDe(valor, phoneNumberId));
       else if (cambio.field === 'smb_message_echoes') eventos.push(...ecosDe(valor, phoneNumberId));
     }
   }

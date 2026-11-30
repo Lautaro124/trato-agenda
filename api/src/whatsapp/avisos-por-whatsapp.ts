@@ -4,7 +4,8 @@ import { WhatsappService } from './whatsapp.service.js';
 
 /**
  * Enchufa WhatsApp como canal de los avisos: el chat propio para los del
- * dueño y el chat del cliente para los mensajes del negocio a él. Vive
+ * dueño y el chat del cliente para los mensajes del negocio a él (el de
+ * pago aprobado lo enchufa `AvisosDePago`, que puede usar una plantilla). Vive
  * acá y no en NotificacionesModule para no cerrar el ciclo de dependencias
  * (WhatsApp → conversación → comercio → avisos).
  */

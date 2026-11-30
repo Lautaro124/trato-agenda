@@ -83,6 +83,7 @@ export function Conversacion({
   onTomar,
   onDevolver,
   onEnviar,
+  onPlantilla,
   panel,
 }: Readonly<{
   detalle: DetalleChat;
@@ -94,10 +95,12 @@ export function Conversacion({
   onDevolver: () => void;
   /** Devuelve true si salió, para limpiar lo escrito. */
   onEnviar: (texto: string) => Promise<boolean>;
+  /** Abre las plantillas de WhatsApp. Sólo en cuentas que las tienen. */
+  onPlantilla?: () => void;
   /** Los datos de la venta: en pantallas angostas se pliegan arriba de los mensajes. */
   panel?: ReactNode;
 }>) {
-  const { chat, mensajes } = detalle;
+  const { chat, mensajes, ventana } = detalle;
   const nombre = nombreDe(chat);
   const contexto = contextoDe(chat);
   const etiqueta = etiquetaDeVenta(chat);
@@ -237,7 +240,21 @@ export function Conversacion({
       </div>
 
       <div className="border-t border-line px-2.5 py-2 md:px-4">
-        {esVos ? (
+        {esVos && ventana === "cerrada" ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="flex-1 basis-56 text-[13px] text-ink-secondary">
+              Pasaron más de 24 horas desde su último mensaje.{" "}
+              {onPlantilla
+                ? "Hasta que te responda, WhatsApp sólo permite mandarle una plantilla."
+                : "WhatsApp no permite escribirle hasta que te responda."}
+            </p>
+            {onPlantilla && (
+              <Button className="min-h-11" onClick={onPlantilla}>
+                Mandar plantilla
+              </Button>
+            )}
+          </div>
+        ) : esVos ? (
           <form
             className="flex items-end gap-2.5"
             onSubmit={(e) => {

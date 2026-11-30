@@ -21,6 +21,7 @@ import { RegistroPerformanceService } from '../performance/registro.service.js';
 import { esConversacionDePrueba, PREFIJO_JID_DE_PRUEBA } from '../conversation/conversation.service.js';
 import { Prisma, type Conversation, type Message } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { EnviosPlantilla } from '../whatsapp/cloud/envios-plantilla.service.js';
 import { WhatsappService } from '../whatsapp/whatsapp.service.js';
 import { devolverChat, limpiarNota, tomarChat, type AtencionChat } from './atencion.js';
 import type {
@@ -30,6 +31,7 @@ import type {
   ChatResumen,
   DetalleChat,
   EnviarMensajeDto,
+  EnviarPlantillaDto,
   FichaChat,
   IndicadoresChats,
   ListaChats,
@@ -89,6 +91,7 @@ export class ChatsService {
     private readonly whatsapp: WhatsappService,
     private readonly ventas: VentasService,
     private readonly registro: RegistroPerformanceService,
+    private readonly plantillas: EnviosPlantilla,
   ) {}
 
   async listar(userId: string, ahora: Date = new Date()): Promise<ListaChats> {
@@ -118,8 +121,11 @@ export class ChatsService {
     const mensajes = filas
       .reverse()
       .flatMap((mensaje): MensajeChat[] => aMensajesPublicos([mensaje]).map((publico) => ({ id: mensaje.id, ...publico })));
-    const [chat] = await this.resumir(userId, [fila], ahora);
-    return { chat: chat!, mensajes };
+    const [[chat], ventana] = await Promise.all([
+      this.resumir(userId, [fila], ahora),
+      this.plantillas.ventana(userId, fila.remoteJid),
+    ]);
+    return { chat: chat!, mensajes, ventana };
   }
 
   /**
@@ -197,6 +203,24 @@ export class ChatsService {
       throw new ConflictException('No se pudo mandar: revisá que tu WhatsApp siga vinculado y probá de nuevo.');
     }
     return { id: guardado.id, ...aMensajesPublicos([guardado])[0]! };
+  }
+
+  /**
+   * Una plantilla de WhatsApp desde el panel. Como `enviar`: pasa el chat al
+   * dueño, y con la misma llave no sale dos veces.
+   */
+  async enviarPlantilla(userId: string, conversationId: string, dto: EnviarPlantillaDto): Promise<MensajeChat> {
+    const fila = await this.delDueno(userId, conversationId);
+    let mensaje = await this.plantillas.previo(fila, dto.clave);
+    if (!mensaje) {
+      if (!this.envios.permitir(userId)) {
+        throw new HttpException('Mandaste muchos mensajes seguidos. Esperá un minuto.', HttpStatus.TOO_MANY_REQUESTS);
+      }
+      mensaje = await this.plantillas.enviar(userId, fila, dto, async () => {
+        if (await tomarChat(this.prisma, userId, conversationId, new Date())) this.whatsapp.interrumpir(userId, fila.remoteJid);
+      });
+    }
+    return { id: mensaje.id, ...aMensajesPublicos([mensaje])[0]! };
   }
 
   /**

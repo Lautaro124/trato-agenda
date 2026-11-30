@@ -41,7 +41,7 @@ describe.skipIf(!hayBaseDePrueba)('pedidos y ventas (Postgres real)', () => {
     obtenerPago: vi.fn(),
   };
   const cuentas = { tokenDe: vi.fn(), desconectar: vi.fn() };
-  const notificaciones = { avisar: vi.fn(), avisarAlCliente: vi.fn() };
+  const notificaciones = { avisar: vi.fn(), avisarAlCliente: vi.fn(), avisarPagoAlCliente: vi.fn() };
   const suscripcion = { asistenteActivo: vi.fn() };
   const horario = { puedeEscribir: vi.fn() };
   const avisosDeTipo = (tipo: string) =>
@@ -430,25 +430,31 @@ describe.skipIf(!hayBaseDePrueba)('pedidos y ventas (Postgres real)', () => {
       await ventas.procesarPago('900', venta.id);
       await ventas.procesarPago('900', venta.id);
 
-      expect(notificaciones.avisarAlCliente).toHaveBeenCalledTimes(1);
-      expect(notificaciones.avisarAlCliente).toHaveBeenCalledWith(
-        dueno.id,
-        JID,
-        '¡Listo, Juan! Tu pago de $ 45.000,50 fue aprobado. Te escribimos por acá para coordinar la entrega.',
-      );
+      expect(notificaciones.avisarPagoAlCliente).toHaveBeenCalledTimes(1);
+      expect(notificaciones.avisarPagoAlCliente).toHaveBeenCalledWith({
+        userId: dueno.id,
+        ventaId: venta.id,
+        remoteJid: JID,
+        texto: '¡Listo, Juan! Tu pago de $ 45.000,50 fue aprobado. Te escribimos por acá para coordinar la entrega.',
+        nombreCliente: venta.nombreCliente,
+        totalCentavos: 4_500_050,
+        moneda: 'ARS',
+      });
     });
 
     it('la conciliación también le avisa', async () => {
       const venta = await pedidoMp();
       mp.buscarPagos.mockResolvedValue([pagoDe(venta.id, 901)]);
       await ventas.conciliar();
-      expect(notificaciones.avisarAlCliente).toHaveBeenCalledTimes(1);
+      expect(notificaciones.avisarPagoAlCliente).toHaveBeenCalledTimes(1);
     });
 
     it('cuando el dueño lo marca pagado a mano, también', async () => {
       const venta = await pedido([{ productoId: termo, cantidad: 1 }], { conversationId });
       await ventas.marcarPagadaPorElDueno(dueno.id, venta.id);
-      expect(notificaciones.avisarAlCliente).toHaveBeenCalledWith(dueno.id, JID, expect.stringContaining('fue aprobado'));
+      expect(notificaciones.avisarPagoAlCliente).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: dueno.id, remoteJid: JID, texto: expect.stringContaining('fue aprobado') }),
+      );
     });
 
     it('un pedido del banco de pruebas o sin conversación no le escribe a nadie', async () => {
@@ -459,11 +465,11 @@ describe.skipIf(!hayBaseDePrueba)('pedidos y ventas (Postgres real)', () => {
       const sinChat = await pedido([{ productoId: termo, cantidad: 1 }]);
       await ventas.marcarPagadaPorElDueno(dueno.id, sinChat.id);
 
-      expect(notificaciones.avisarAlCliente).not.toHaveBeenCalled();
+      expect(notificaciones.avisarPagoAlCliente).not.toHaveBeenCalled();
     });
 
     it('si el aviso falla, la venta igual queda pagada', async () => {
-      notificaciones.avisarAlCliente.mockRejectedValue(new Error('socket caído'));
+      notificaciones.avisarPagoAlCliente.mockRejectedValue(new Error('socket caído'));
       const venta = await pedidoMp();
       mp.obtenerPago.mockResolvedValue(pagoDe(venta.id, 903));
       expect(await ventas.procesarPago('903', venta.id)).toMatchObject({ nueva: true, venta: { estado: 'pagada' } });

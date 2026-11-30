@@ -70,6 +70,10 @@ model User {
 
   whatsappSession       WhatsappSession?
   canalWhatsapp         CanalWhatsapp?
+  avisosPago            AvisoPago[]
+  plantillasWhatsapp    PlantillaWhatsapp[]
+  variablesPlantilla    VariablePlantilla[]
+  enviosPlantilla       EnvioPlantilla[]
   whatsappCloud         CuentaWhatsappCloud?
   agent                 Agent?
   conversaciones        Conversation[]
@@ -261,9 +265,10 @@ model Conversation {
   /// y reusado en los siguientes para no volver a pedirlo.
   nombreCliente String?
 
-  messages Message[]
-  turnos   Turno[]
-  ventas   Venta[]
+  messages        Message[]
+  turnos          Turno[]
+  enviosPlantilla EnvioPlantilla[]
+  ventas          Venta[]
 
   etapaChat        EtapaChat?
   interesProductos InteresProducto[]
@@ -288,6 +293,10 @@ model Conversation {
   /// panel. Vale mientras no haya un pedido más nuevo; reglas en
   /// src/chats/trato.rules.ts.
   tratoCanceladoAt DateTime?
+
+  /// Último mensaje del cliente por la API oficial (hora de Meta): de acá
+  /// sale la ventana de 24 h para textos libres. Null = ninguno registrado.
+  ultimoEntranteCloudAt DateTime?
 
   /// Cuándo se guardó el último mensaje del chat: ordena la lista de Chats.
   /// Lo mantiene un trigger de la base sobre "Message" (migración
@@ -695,8 +704,9 @@ model Venta {
   /// producto, contexto }]. Misma retención que el nombre.
   notas      Json?
 
-  items   ItemVenta[]
-  eventos EventoVenta[]
+  items     ItemVenta[]
+  eventos   EventoVenta[]
+  avisoPago AvisoPago?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1195,6 +1205,115 @@ model CuentaWhatsappCloud {
   /// El número sigue en la app WhatsApp Business del celular (Coexistence).
   coexistencia Boolean @default(false)
 
+  /// Desde cuándo se usa este número: lo que el cliente escribió antes fue a
+  /// otro (o por Baileys) y no abre la ventana de 24 h de éste.
+  numeroDesde DateTime @default(now())
+
+  /// La plantilla que el dueño activó para el aviso de pago fuera de la
+  /// ventana de 24 h (Meta la cobra): "trato-pago" o el id de una
+  /// PlantillaWhatsapp. Null = apagado. Vale para esta WABA: con otra, vuelve a null.
+  plantillaPago String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/// El aviso de pago aprobado de una venta por la API oficial. Una fila por
+/// venta, creada antes de llamar a Meta: es lo que impide mandarlo dos veces.
+/// Sin teléfono, nombre, texto ni errores del proveedor.
+model AvisoPago {
+  ventaId String @id
+  venta   Venta  @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "enviando" | "aceptado" (Meta lo tomó, todavía no es entregado) |
+  /// "entregado" | "fallido" | "no_enviado" | "incierto" (no se sabe si salió:
+  /// no se reintenta)
+  estado String  @default("enviando")
+  /// "texto" | "plantilla"; null si no se llegó a mandar.
+  medio  String?
+  /// Un código de cloud/plantilla-pago.ts, nunca el mensaje de Meta.
+  motivo String?
+
+  /// SHA-256 del id del mensaje, para los estados del webhook. El id no se
+  /// guarda: puede llevar adentro el número del cliente.
+  idExternoHash String? @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([estado])
+}
+
+/// Una plantilla de WhatsApp que escribió el dueño. Las de Trato están en el
+/// código (whatsapp/cloud/plantillas.rules.ts). El estado no se guarda: se le
+/// pregunta a Meta, que puede cambiarlo sola.
+model PlantillaWhatsapp {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Sólo lo ve el dueño.
+  nombre String
+  /// "manual" (desde un chat) | "pago" (cuando se aprueba un pago)
+  envio  String @default("manual")
+  /// Con las variables entre llaves ({nombre}). Mandada a revisión no cambia:
+  /// Meta aprueba este texto.
+  texto  String
+
+  /// Con qué nombre y en qué WABA se mandó a revisión. Null = borrador. Cada
+  /// envío a revisión usa un nombre nuevo.
+  nombreMeta String? @unique
+  wabaId     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+/// Una variable propia del dueño para sus plantillas.
+model VariablePlantilla {
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Cómo va en el texto, sin llaves: "punto_de_retiro".
+  clave    String
+  etiqueta String
+  /// "fija": siempre va `valor`. "enviar": el dueño la escribe en cada envío, y
+  /// `valor` es sólo el ejemplo que Meta pide para revisar.
+  tipo     String
+  valor    String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, clave])
+}
+
+/// Una plantilla que el dueño mandó desde un chat. Se crea antes de llamar a
+/// Meta: es lo que impide mandarla dos veces. Sin teléfono, texto ni valores.
+model EnvioPlantilla {
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /// La llave de idempotencia que genera la web.
+  clave          String
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "enviando" | "aceptado" | "entregado" | "fallido" | "incierto". Si seguro
+  /// no salió, la fila se borra y se puede reintentar.
+  estado        String  @default("enviando")
+  /// Un código de cloud/plantilla-pago.ts, nunca el mensaje de Meta.
+  motivo        String?
+  /// SHA-256 del id del mensaje, como en AvisoPago.
+  idExternoHash String? @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([conversationId, clave])
+  @@index([userId])
 }

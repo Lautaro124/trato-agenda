@@ -24,7 +24,17 @@ import type {
 } from '../proveedor/proveedor.js';
 import type { WhatsappStatus } from '../whatsapp.types.js';
 import { ErrorDeGraph, GraphClient } from './graph.client.js';
-import { esIdDeMeta, type ContenidoCloud, type EventoCloud } from './webhook.js';
+import {
+  definicionDePlantilla,
+  estadoDePlantilla,
+  IDIOMA_PLANTILLAS,
+  PLANTILLA_PAGO,
+  ventanaAbierta,
+  type EstadoPlantilla,
+  type PlantillaDeMeta,
+  type PlantillaEnviable,
+} from './plantilla-pago.js';
+import { esIdDeMeta, type ContenidoCloud, type EstadoDeEnvio, type EventoCloud } from './webhook.js';
 
 /** Ids de lo que mandó Trato que se recuerdan por cuenta, para reconocer su eco. */
 const MAX_ENVIADOS_RECORDADOS = 500;
@@ -50,7 +60,11 @@ type CuentaCloud = {
   telefono: string;
   token: string;
   coexistencia: boolean;
+  numeroDesde: Date;
 };
+
+/** El chat no tiene un número al que escribirle: no se llegó a llamar a Meta. */
+export class SinDestinatario extends Error {}
 
 /**
  * La API oficial de WhatsApp (Cloud API), con el número conectado por
@@ -68,6 +82,9 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
   private readonly porNumero = new Map<string, CuentaCloud>();
   private readonly sesiones = new WeakMap<CuentaCloud, SesionCloud>();
   private readonly altasEnCurso = new Set<string>();
+  /** Plantillas que se están creando, por WABA y nombre: dos pedidos juntos comparten el mismo. */
+  private readonly preparando = new Map<string, Promise<EstadoPlantilla>>();
+  private readonly oyentesDeEstados: ((userId: string, estado: EstadoDeEnvio) => void)[] = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -119,9 +136,24 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
     this.receptor = receptor;
   }
 
-  sesionVinculada(userId: string): SesionCanal | null {
+  /** Quién se entera de si lo que Meta aceptó llegó o falló. No tiene que lanzar. */
+  escucharEstados(oyente: (userId: string, estado: EstadoDeEnvio) => void): void {
+    this.oyentesDeEstados.push(oyente);
+  }
+
+  sesionVinculada(userId: string): SesionCloud | null {
     const cuenta = this.porUsuario.get(userId);
     return cuenta ? this.sesionDe(cuenta) : null;
+  }
+
+  /** Busca la plantilla en la WABA de la sesión y la crea sólo si no existe. */
+  prepararPlantilla(sesion: SesionCloud, plantilla: PlantillaEnviable): Promise<EstadoPlantilla> {
+    const clave = `${sesion.wabaId}\n${plantilla.nombre}`;
+    const enCurso = this.preparando.get(clave);
+    if (enCurso) return enCurso;
+    const tarea = sesion.prepararPlantilla(plantilla).finally(() => this.preparando.delete(clave));
+    this.preparando.set(clave, tarea);
+    return tarea;
   }
 
   private sesionDe(cuenta: CuentaCloud): SesionCloud {
@@ -179,9 +211,10 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
     const telefono = idDeWhatsapp(numero?.telefono);
     if (!numero || !telefono) throw new BadRequestException('Ese número no está en tu cuenta de WhatsApp Business.');
 
-    const [dueno, ocupado] = await Promise.all([
+    const [dueno, ocupado, yaConectada] = await Promise.all([
       this.prisma.user.findUnique({ where: { phoneNumber: telefono }, select: { id: true } }),
       this.prisma.cuentaWhatsappCloud.findUnique({ where: { phoneNumberId: alta.phoneNumberId }, select: { userId: true } }),
+      this.prisma.cuentaWhatsappCloud.count({ where: { userId } }),
     ]);
     if ((dueno && dueno.id !== userId) || (ocupado && ocupado.userId !== userId)) {
       throw new ConflictException({ message: 'Ese WhatsApp ya es la cuenta de otra persona en Trato.', motivo: 'numero_en_uso' });
@@ -199,12 +232,18 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
       );
     }
 
+    // Si sigue el mismo número, la ventana de 24 h y lo que aceptó el dueño siguen valiendo.
+    const previa = this.porUsuario.get(userId);
+    const numeroDesde = previa?.phoneNumberId === alta.phoneNumberId ? previa.numeroDesde : new Date();
     const datos = {
       wabaId: alta.wabaId,
       phoneNumberId: alta.phoneNumberId,
       telefono,
       tokenCifrado: encryptToken(token, this.clave()),
       coexistencia: alta.coexistencia,
+      numeroDesde,
+      // Otra WABA es otra facturación: hay que volver a aceptarlo.
+      ...(previa?.wabaId === alta.wabaId ? {} : { plantillaPago: null }),
     };
     try {
       await this.prisma.$transaction([
@@ -219,8 +258,23 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
       throw error;
     }
     this.receptor?.sesionCerrada(userId);
-    this.recordar({ userId, wabaId: alta.wabaId, phoneNumberId: alta.phoneNumberId, telefono, token, coexistencia: alta.coexistencia });
+    const cuenta: CuentaCloud = {
+      userId,
+      wabaId: alta.wabaId,
+      phoneNumberId: alta.phoneNumberId,
+      telefono,
+      token,
+      coexistencia: alta.coexistencia,
+      numeroDesde,
+    };
+    this.recordar(cuenta);
     this.receptor?.fallo(userId, this.id, null);
+    // Sin esperarla y sin frenar el alta: si falla, el dueño la prepara desde el panel.
+    if (yaConectada === 0 && this.config.get('META_PLANTILLA_PAGO_AUTOMATICA', { infer: true })) {
+      void this.prepararPlantilla(this.sesionDe(cuenta), PLANTILLA_PAGO).catch((error: unknown) =>
+        this.logger.warn(`No se pudo preparar la plantilla de pago de ${userId}: ${resumen(error)}`),
+      );
+    }
     return this.status(userId);
   }
 
@@ -276,6 +330,10 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
       }
       const cuenta = this.porNumero.get(evento.phoneNumberId);
       if (!cuenta) continue;
+      if (evento.tipo === 'estado') {
+        for (const oyente of this.oyentesDeEstados) oyente(cuenta.userId, evento);
+        continue;
+      }
       const entrante = await this.aEntrante(cuenta, evento).catch((error: unknown) => {
         this.logger.warn(`No se pudo leer un mensaje de la API oficial de ${cuenta.userId}: ${(error as Error).name}`);
         return null;
@@ -306,7 +364,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
     }
   }
 
-  private async aEntrante(cuenta: CuentaCloud, evento: Exclude<EventoCloud, { tipo: 'desconectado' }>): Promise<EntranteCanal | null> {
+  private async aEntrante(cuenta: CuentaCloud, evento: Exclude<EventoCloud, { tipo: 'desconectado' | 'estado' }>): Promise<EntranteCanal | null> {
     const deMi = evento.tipo === 'eco';
     const resolucion = await resolverChat(this.prisma, cuenta.userId, deMi ? evento.para : evento.de);
     if (resolucion.tipo === 'ambiguo' || resolucion.tipo === 'invalido') {
@@ -317,7 +375,10 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
     // Un chat LID de antes no trae el número en el JID: se guarda aparte, como hace Baileys.
     const telefono = resolucion.chat.endsWith('@lid') ? waId : null;
     const sesion = this.sesionDe(cuenta);
-    if (!deMi) sesion.recibido(resolucion.chat, evento.id);
+    if (evento.tipo === 'mensaje') {
+      sesion.recibido(resolucion.chat, evento.id);
+      if (!evento.sistema) await sesion.abrirVentana(resolucion.chat, evento.enviadoEn);
+    }
     return {
       sesion,
       chat: resolucion.chat,
@@ -364,14 +425,21 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
   }
 }
 
+/** Un error sin datos personales: los de Graph traen sólo códigos; del resto, el tipo. */
+function resumen(error: unknown): string {
+  return error instanceof ErrorDeGraph ? error.message : error instanceof Error ? error.name : 'error desconocido';
+}
+
 /** Un número de la API oficial visto como `SesionCanal`: uno por conexión. */
-class SesionCloud implements SesionCanal {
+export class SesionCloud implements SesionCanal {
   readonly proveedor = 'cloud' as const;
   private readonly logger = new Logger('SesionCloud');
   private readonly enviados = new Set<string>();
   /** El último mensaje de cada chat: el "escribiendo…" de la Cloud API va atado a uno. */
   private readonly ultimoRecibido = new Map<string, string>();
   private readonly escribiendoDesde = new Map<string, number>();
+  /** Último mensaje de cada chat: cubre al cliente nuevo, que todavía no tiene conversación. */
+  private readonly ultimoEntrante = new Map<string, number>();
 
   constructor(
     private readonly cuenta: CuentaCloud,
@@ -384,8 +452,109 @@ class SesionCloud implements SesionCanal {
     return this.cuenta.userId;
   }
 
+  get wabaId(): string {
+    return this.cuenta.wabaId;
+  }
+
   vigente(): boolean {
     return this.duenio.vigente(this.cuenta);
+  }
+
+  /**
+   * El cliente escribió: se anota la hora de Meta (nunca una futura). Sólo
+   * avanza: un webhook viejo o repetido no reabre ni achica la ventana.
+   */
+  async abrirVentana(chat: string, enviadoEn: number | null): Promise<void> {
+    const ahora = Date.now();
+    const momento = Math.min(enviadoEn ?? ahora, ahora);
+    const ultimo = Math.max(momento, this.ultimoEntrante.get(chat) ?? 0);
+    this.ultimoEntrante.delete(chat);
+    this.ultimoEntrante.set(chat, ultimo);
+    if (this.ultimoEntrante.size > MAX_ENVIADOS_RECORDADOS) {
+      this.ultimoEntrante.delete(this.ultimoEntrante.keys().next().value!);
+    }
+    const fecha = new Date(momento);
+    await this.prisma.conversation
+      .updateMany({
+        where: {
+          userId: this.userId,
+          remoteJid: chat,
+          OR: [{ ultimoEntranteCloudAt: null }, { ultimoEntranteCloudAt: { lt: fecha } }],
+        },
+        data: { ultimoEntranteCloudAt: fecha },
+      })
+      // Que no se pueda anotar no frena la atención del mensaje.
+      .catch((error: unknown) => this.logger.warn(`No se pudo anotar la ventana de un chat de ${this.userId}: ${resumen(error)}`));
+  }
+
+  /**
+   * Si se le puede mandar un texto libre a este chat. Cuenta sólo lo que el
+   * cliente le escribió a este número por la API oficial. Sin esa marca
+   * (cuentas de antes, o un cliente nuevo tras un reinicio) se usa el último
+   * mensaje suyo guardado desde que se conectó el número.
+   */
+  async ventanaAbierta(chat: string, ahora = Date.now()): Promise<boolean> {
+    const enMemoria = this.ultimoEntrante.get(chat) ?? null;
+    if (ventanaAbierta(enMemoria, ahora)) return true;
+    const { numeroDesde } = this.cuenta;
+    const conversacion = await this.prisma.conversation.findUnique({
+      where: { userId_remoteJid: { userId: this.userId, remoteJid: chat } },
+      select: { id: true, ultimoEntranteCloudAt: true },
+    });
+    if (!conversacion) return false;
+    const { ultimoEntranteCloudAt: anotado } = conversacion;
+    if (anotado) return anotado >= numeroDesde && ventanaAbierta(anotado.getTime(), ahora);
+    if (enMemoria !== null) return false;
+    const mensaje = await this.prisma.message.findFirst({
+      where: { conversationId: conversacion.id, role: 'user', createdAt: { gte: numeroDesde } },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    return ventanaAbierta(mensaje?.createdAt.getTime() ?? null, ahora);
+  }
+
+  /** Cómo está ahora en Meta una plantilla. Se consulta siempre: cambia sola. */
+  async estadoPlantilla({ nombre, cuerpo }: Pick<PlantillaEnviable, 'nombre' | 'cuerpo'>): Promise<EstadoPlantilla> {
+    const { wabaId, token } = this.cuenta;
+    return estadoDePlantilla(
+      await this.conToken(() => this.graph.buscarPlantilla(wabaId, token, nombre, IDIOMA_PLANTILLAS)),
+      cuerpo,
+    );
+  }
+
+  /** Todas las de la WABA, por nombre. */
+  async plantillas(): Promise<Map<string, PlantillaDeMeta>> {
+    const { wabaId, token } = this.cuenta;
+    return this.conToken(() => this.graph.listarPlantillas(wabaId, token, IDIOMA_PLANTILLAS));
+  }
+
+  /** La crea sólo si no existe. Usar `CloudProveedor.prepararPlantilla`, que evita hacerlo dos veces a la vez. */
+  async prepararPlantilla(plantilla: PlantillaEnviable): Promise<EstadoPlantilla> {
+    const actual = await this.estadoPlantilla(plantilla);
+    if (actual !== 'no_existe') return actual;
+    const { wabaId, token } = this.cuenta;
+    const definicion = definicionDePlantilla(plantilla);
+    try {
+      const creada = await this.conToken(() => this.graph.crearPlantilla(wabaId, token, definicion));
+      return estadoDePlantilla(
+        { ...creada, formato: definicion.parameter_format, componentes: definicion.components },
+        plantilla.cuerpo,
+      );
+    } catch (error) {
+      // Pudo crearse igual (venció el plazo) o la creó otro: se mira una vez, nunca se repite la creación.
+      const despues = await this.estadoPlantilla(plantilla).catch(() => 'no_existe' as const);
+      if (despues !== 'no_existe') return despues;
+      throw error;
+    }
+  }
+
+  private async conToken<T>(llamada: () => Promise<T>): Promise<T> {
+    try {
+      return await llamada();
+    } catch (error) {
+      if (error instanceof ErrorDeGraph && error.tokenInvalido) this.duenio.tokenRechazado(this.cuenta);
+      throw error;
+    }
   }
 
   recibido(chat: string, idExterno: string): void {
@@ -410,32 +579,45 @@ class SesionCloud implements SesionCanal {
       const id = idDeWhatsapp(conversacion?.telefono);
       if (id) return id;
     }
-    throw new Error('El chat no tiene un número al que mandar por la API oficial.');
+    throw new SinDestinatario('El chat no tiene un número al que mandar por la API oficial.');
   }
 
   async enviar(chat: string, contenido: ContenidoSaliente): Promise<void> {
+    await this.enviarConId(chat, contenido);
+  }
+
+  /**
+   * Como `enviar`, y además acepta una plantilla. Devuelve el id que le puso
+   * Meta, para seguirlo: que lo acepte no quiere decir que haya llegado.
+   */
+  async enviarConId(
+    chat: string,
+    contenido: ContenidoSaliente | { plantilla: Record<string, unknown> },
+  ): Promise<string | null> {
     const para = await this.destinatario(chat);
     const { phoneNumberId, token } = this.cuenta;
-    try {
-      const mensaje =
-        'texto' in contenido
-          ? { recipient_type: 'individual', to: para, type: 'text', text: { body: contenido.texto, preview_url: false } }
-          : {
-              recipient_type: 'individual',
-              to: para,
-              type: 'image',
-              image: {
-                id: await this.graph.subirImagen(phoneNumberId, token, contenido.imagen),
-                ...(contenido.leyenda ? { caption: contenido.leyenda } : {}),
-              },
-            };
-      const id = await this.graph.enviar(phoneNumberId, token, mensaje);
+    return this.conToken(async () => {
+      const id = await this.graph.enviar(phoneNumberId, token, {
+        recipient_type: 'individual',
+        to: para,
+        ...(await this.cuerpoDe(contenido)),
+      });
       if (id) this.recordarEnviado(id);
       this.escribiendoDesde.delete(chat);
-    } catch (error) {
-      if (error instanceof ErrorDeGraph && error.tokenInvalido) this.duenio.tokenRechazado(this.cuenta);
-      throw error;
-    }
+      return id;
+    });
+  }
+
+  private async cuerpoDe(contenido: ContenidoSaliente | { plantilla: Record<string, unknown> }): Promise<Record<string, unknown>> {
+    if ('plantilla' in contenido) return { type: 'template', template: contenido.plantilla };
+    if ('texto' in contenido) return { type: 'text', text: { body: contenido.texto, preview_url: false } };
+    return {
+      type: 'image',
+      image: {
+        id: await this.graph.subirImagen(this.cuenta.phoneNumberId, this.cuenta.token, contenido.imagen),
+        ...(contenido.leyenda ? { caption: contenido.leyenda } : {}),
+      },
+    };
   }
 
   private recordarEnviado(id: string): void {

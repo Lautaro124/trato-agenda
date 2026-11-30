@@ -1,17 +1,18 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decryptToken } from '../../auth/token-crypto.js';
 import type { Env } from '../../config/env.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
 import type { EntranteCanal, ReceptorCanal } from '../proveedor/proveedor.js';
 import { CloudProveedor, type AltaCloud } from './cloud.proveedor.js';
 import { ErrorDeGraph, type GraphClient } from './graph.client.js';
+import { PLANTILLA_PAGO, VENTANA_MS } from './plantilla-pago.js';
 
 const CLAVE = 'b'.repeat(64);
 const ALTA: AltaCloud = { codigo: 'codigo', wabaId: '111', phoneNumberId: '222', coexistencia: true };
 
-function crear(opciones: { filas?: unknown[]; dueno?: { id: string } | null; ocupado?: { userId: string } | null; conversaciones?: unknown[] } = {}) {
+function crear(opciones: { filas?: unknown[]; dueno?: { id: string } | null; ocupado?: { userId: string } | null; conversaciones?: unknown[]; automatica?: boolean } = {}) {
   const prisma = {
     cuentaWhatsappCloud: {
       findMany: vi.fn().mockResolvedValue(opciones.filas ?? []),
@@ -27,10 +28,15 @@ function crear(opciones: { filas?: unknown[]; dueno?: { id: string } | null; ocu
     conversation: {
       findMany: vi.fn().mockResolvedValue(opciones.conversaciones ?? []),
       findUnique: vi.fn().mockResolvedValue({ telefono: '5491100000000' }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
+    message: { findFirst: vi.fn().mockResolvedValue(null) },
     $transaction: vi.fn().mockResolvedValue([]),
   } as unknown as PrismaService;
-  const valores: Partial<Env> = { TOKEN_ENCRYPTION_KEY: CLAVE };
+  const valores: Partial<Env> = {
+    TOKEN_ENCRYPTION_KEY: CLAVE,
+    META_PLANTILLA_PAGO_AUTOMATICA: opciones.automatica ?? false,
+  };
   const config = { get: (clave: keyof Env) => valores[clave] } as unknown as ConfigService<Env, true>;
   const graph = {
     configurado: true,
@@ -43,6 +49,8 @@ function crear(opciones: { filas?: unknown[]; dueno?: { id: string } | null; ocu
     subirImagen: vi.fn().mockResolvedValue('999'),
     urlDeMedia: vi.fn(),
     descargar: vi.fn(),
+    buscarPlantilla: vi.fn().mockResolvedValue(null),
+    crearPlantilla: vi.fn().mockResolvedValue({ estado: 'PENDING', categoria: 'UTILITY' }),
   };
   const receptor = {
     recibir: vi.fn().mockResolvedValue(undefined),
@@ -209,6 +217,203 @@ describe('SesionCloud', () => {
     expect(sesion.vigente()).toBe(false);
     expect(graph.desuscribir).toHaveBeenCalledWith('111', 'token-del-comercio');
   });
+});
+
+describe('la plantilla de pago', () => {
+  const EXISTENTE = {
+    estado: 'APPROVED',
+    categoria: 'UTILITY',
+    formato: 'POSITIONAL',
+    componentes: [{ type: 'BODY', text: PLANTILLA_PAGO.cuerpo }],
+  };
+
+  it('al conectar no toca Meta si la variable está apagada', async () => {
+    const { graph } = await conectado();
+    expect(graph.buscarPlantilla).not.toHaveBeenCalled();
+    expect(graph.crearPlantilla).not.toHaveBeenCalled();
+  });
+
+  it('con la variable prendida la crea en una cuenta nueva, y si falla el alta sigue', async () => {
+    const { cloud, graph } = crear({ automatica: true });
+    graph.crearPlantilla.mockRejectedValue(new ErrorDeGraph(400, 100, 'la creación'));
+    expect(await cloud.conectar('user-1', ALTA)).toMatchObject({ linked: true });
+    await vi.waitFor(() =>
+      expect(graph.crearPlantilla).toHaveBeenCalledWith(
+        '111',
+        'token-del-comercio',
+        expect.objectContaining({ name: 'payment_received', language: 'es_AR', category: 'UTILITY' }),
+      ),
+    );
+  });
+
+  it('no la crea sola en una cuenta que ya estaba conectada ni al arrancar', async () => {
+    const { cloud, graph, prisma } = crear({ automatica: true });
+    vi.mocked(prisma.cuentaWhatsappCloud.count).mockResolvedValue(1);
+    await cloud.conectar('user-1', ALTA);
+    await cloud.onModuleInit();
+    expect(graph.buscarPlantilla).not.toHaveBeenCalled();
+  });
+
+  it('reutiliza la que ya existe, esté como esté', async () => {
+    const { cloud, graph } = await conectado();
+    graph.buscarPlantilla.mockResolvedValue({ ...EXISTENTE, estado: 'REJECTED' });
+    expect(await cloud.prepararPlantilla(cloud.sesionVinculada('user-1')!, PLANTILLA_PAGO)).toBe('rechazada');
+    expect(graph.crearPlantilla).not.toHaveBeenCalled();
+  });
+
+  it('dos pedidos juntos la crean una sola vez', async () => {
+    const { cloud, graph } = await conectado();
+    const sesion = cloud.sesionVinculada('user-1')!;
+    expect(await Promise.all([cloud.prepararPlantilla(sesion, PLANTILLA_PAGO), cloud.prepararPlantilla(sesion, PLANTILLA_PAGO)])).toEqual([
+      'pendiente',
+      'pendiente',
+    ]);
+    expect(graph.crearPlantilla).toHaveBeenCalledTimes(1);
+  });
+
+  it('si la consulta falla no crea; si la creación queda en duda, mira sin repetirla', async () => {
+    const { cloud, graph } = await conectado();
+    const sesion = cloud.sesionVinculada('user-1')!;
+    graph.buscarPlantilla.mockRejectedValueOnce(new Error('corte'));
+    await expect(cloud.prepararPlantilla(sesion, PLANTILLA_PAGO)).rejects.toThrow();
+    expect(graph.crearPlantilla).not.toHaveBeenCalled();
+
+    graph.buscarPlantilla.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...EXISTENTE, estado: 'PENDING' });
+    graph.crearPlantilla.mockRejectedValue(new Error('vencido'));
+    expect(await cloud.prepararPlantilla(sesion, PLANTILLA_PAGO)).toBe('pendiente');
+    expect(graph.crearPlantilla).toHaveBeenCalledTimes(1);
+  });
+
+  it('se manda como plantilla al número del chat y devuelve el id', async () => {
+    const { cloud, graph } = await conectado();
+    const id = await cloud
+      .sesionVinculada('user-1')!
+      .enviarConId('5491122334455@s.whatsapp.net', { plantilla: { name: 'payment_received' } });
+    expect(id).toBe('wamid.salida');
+    expect(graph.enviar).toHaveBeenCalledWith('222', 'token-del-comercio', {
+      recipient_type: 'individual',
+      to: '5491122334455',
+      type: 'template',
+      template: { name: 'payment_received' },
+    });
+  });
+
+  it('un token rechazado al consultarla pide volver a conectar', async () => {
+    const { cloud, graph, receptor } = await conectado();
+    graph.buscarPlantilla.mockRejectedValue(new ErrorDeGraph(401, 190, 'la consulta'));
+    await expect(cloud.sesionVinculada('user-1')!.estadoPlantilla(PLANTILLA_PAGO)).rejects.toThrow();
+    expect(receptor.fallo).toHaveBeenCalledWith('user-1', 'cloud', 'volver_a_vincular');
+  });
+
+  it('lo que aceptó el dueño vale para esa WABA: con otra hay que aceptarlo de nuevo', async () => {
+    const { cloud, graph, prisma } = await conectado();
+    await cloud.conectar('user-1', ALTA);
+    graph.numerosDeWaba.mockResolvedValue([{ id: '444', telefono: '+54 9 11 2233-4466' }]);
+    await cloud.conectar('user-1', { ...ALTA, wabaId: '333', phoneNumberId: '444' });
+
+    const [primera, misma, otra] = vi
+      .mocked(prisma.cuentaWhatsappCloud.upsert)
+      .mock.calls.map(([args]) => args.update as { plantillaPago?: string | null; numeroDesde: Date });
+    expect(primera!.plantillaPago).toBeNull();
+    expect(misma).not.toHaveProperty('plantillaPago');
+    expect(misma!.numeroDesde).toBe(primera!.numeroDesde);
+    expect(otra!.plantillaPago).toBeNull();
+    expect(otra!.numeroDesde).not.toBe(primera!.numeroDesde);
+  });
+});
+
+describe('la ventana de 24 h', () => {
+  const CHAT = '5491122334455@s.whatsapp.net';
+  const AHORA = new Date('2026-11-30T12:00:00Z').getTime();
+  const hace = (ms: number) => new Date(AHORA - ms);
+  beforeEach(() => void vi.useFakeTimers({ now: AHORA - 10 * VENTANA_MS, toFake: ['Date'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  /** Conectada hace 10 días, con la conversación y el último mensaje guardados que se pidan. */
+  async function sesionCon(anotado: Date | null, mensaje: Date | null = null) {
+    const contexto = await conectado();
+    vi.setSystemTime(AHORA);
+    vi.mocked(contexto.prisma.conversation.findUnique).mockResolvedValue({ id: 'conv-1', ultimoEntranteCloudAt: anotado } as never);
+    vi.mocked(contexto.prisma.message.findFirst).mockResolvedValue((mensaje && { createdAt: mensaje }) as never);
+    return { ...contexto, sesion: contexto.cloud.sesionVinculada('user-1')! };
+  }
+
+  it('la da la hora del último mensaje del cliente, buscada en su cuenta', async () => {
+    const abierta = await sesionCon(hace(VENTANA_MS - 1));
+    expect(await abierta.sesion.ventanaAbierta(CHAT)).toBe(true);
+    expect(abierta.prisma.conversation.findUnique).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { userId_remoteJid: { userId: 'user-1', remoteJid: CHAT } } }),
+    );
+    expect(await (await sesionCon(hace(VENTANA_MS))).sesion.ventanaAbierta(CHAT)).toBe(false);
+  });
+
+  it('lo que le escribió a un número anterior no cuenta', async () => {
+    const contexto = await conectado();
+    vi.mocked(contexto.prisma.conversation.findUnique).mockResolvedValue({
+      id: 'conv-1',
+      ultimoEntranteCloudAt: new Date(Date.now() - 1000),
+    } as never);
+    expect(await contexto.cloud.sesionVinculada('user-1')!.ventanaAbierta(CHAT)).toBe(false);
+  });
+
+  it('sin una hora anotada usa el último mensaje guardado desde que se conectó el número', async () => {
+    const { sesion, prisma } = await sesionCon(null, hace(1000));
+    expect(await sesion.ventanaAbierta(CHAT)).toBe(true);
+    expect(prisma.message.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { conversationId: 'conv-1', role: 'user', createdAt: { gte: new Date(AHORA - 10 * VENTANA_MS) } },
+      }),
+    );
+    expect(await (await sesionCon(null, null)).sesion.ventanaAbierta(CHAT)).toBe(false);
+  });
+
+  it('un cliente nuevo la abre aunque todavía no tenga conversación', async () => {
+    const { cloud, sesion, prisma } = await sesionCon(null);
+    vi.mocked(prisma.conversation.findUnique).mockResolvedValue(null);
+    await cloud.recibirWebhook([{ ...webhookDeTexto()[0]!, enviadoEn: AHORA - 1000 }]);
+    expect(await sesion.ventanaAbierta(CHAT)).toBe(true);
+    expect(prisma.conversation.updateMany).toHaveBeenCalledWith({
+      where: {
+        userId: 'user-1',
+        remoteJid: CHAT,
+        OR: [{ ultimoEntranteCloudAt: null }, { ultimoEntranteCloudAt: { lt: hace(1000) } }],
+      },
+      data: { ultimoEntranteCloudAt: hace(1000) },
+    });
+  });
+
+  it('un mensaje viejo, del dueño o de WhatsApp no la abre, y una hora futura se recorta', async () => {
+    const { cloud, sesion, prisma } = await sesionCon(hace(2 * VENTANA_MS));
+    const [mensaje] = webhookDeTexto();
+    await cloud.recibirWebhook([
+      { ...mensaje!, enviadoEn: AHORA - 2 * VENTANA_MS },
+      { ...mensaje!, id: 'wamid.2', enviadoEn: AHORA, sistema: true },
+      { tipo: 'eco', phoneNumberId: '222', para: '5491122334455', id: 'wamid.E', enviadoEn: AHORA, texto: 'Hola' },
+    ]);
+    expect(await sesion.ventanaAbierta(CHAT)).toBe(false);
+
+    await cloud.recibirWebhook([{ ...mensaje!, id: 'wamid.3', enviadoEn: AHORA + VENTANA_MS }]);
+    expect(prisma.conversation.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: { ultimoEntranteCloudAt: new Date(AHORA) } }),
+    );
+  });
+
+  it('si no se puede anotar, el mensaje se atiende igual', async () => {
+    const { cloud, prisma, receptor } = await sesionCon(null);
+    vi.mocked(prisma.conversation.updateMany).mockRejectedValue(new Error('base caída'));
+    await cloud.recibirWebhook(webhookDeTexto());
+    expect(receptor.recibir).toHaveBeenCalled();
+  });
+});
+
+it('los estados de envío van al oyente con la cuenta del número, no a la atención', async () => {
+  const { cloud, receptor } = await conectado();
+  const oyente = vi.fn();
+  cloud.escucharEstados(oyente);
+  const estado = { tipo: 'estado' as const, phoneNumberId: '222', id: 'wamid.1', estado: 'fallido' as const, codigo: 131047 };
+  await cloud.recibirWebhook([estado, { ...estado, phoneNumberId: '999' }]);
+  expect(oyente).toHaveBeenCalledExactlyOnceWith('user-1', estado);
+  expect(receptor.recibir).not.toHaveBeenCalled();
 });
 
 describe('CloudProveedor.unlink', () => {
