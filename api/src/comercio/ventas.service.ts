@@ -735,14 +735,18 @@ export class VentasService {
               : '',
           }
         : null;
-      const enviado = await this.notificaciones.avisarAlCliente(
-        venta.userId,
-        conversation.remoteJid,
-        mensajePagoAprobado(venta, agent?.nombreTitular ?? null, propio),
-      );
-      if (!enviado) this.logger.warn(`No se le pudo avisar al cliente el pago de la venta ${venta.id}.`);
+      const enviado = await this.notificaciones.avisarPagoAlCliente({
+        userId: venta.userId,
+        ventaId: venta.id,
+        remoteJid: conversation.remoteJid,
+        texto: mensajePagoAprobado(venta, agent?.nombreTitular ?? null, propio),
+        nombreCliente: venta.nombreCliente,
+        totalCentavos: venta.totalCentavos,
+        moneda: venta.moneda,
+      });
+      if (!enviado) this.logger.warn(`No se confirmó el aviso al cliente del pago de la venta ${venta.id}.`);
     } catch (error) {
-      this.logger.error(`No se pudo avisar al cliente el pago de la venta ${venta.id}: ${(error as Error).message}`);
+      this.logger.error(`No se pudo avisar al cliente el pago de la venta ${venta.id}: ${(error as Error).name}`);
     }
   }
 

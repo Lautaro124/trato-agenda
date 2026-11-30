@@ -23,6 +23,9 @@ describe('validateEnv', () => {
     expect(env.META_APP_ID).toBe('');
     expect(env.META_GRAPH_URL).toBe('https://graph.facebook.com');
     expect(env.META_GRAPH_VERSION).toBe('v27.0');
+    expect(env.META_PLANTILLA_PAGO_AUTOMATICA).toBe(false);
+    expect(validateEnv({ ...BASE, META_PLANTILLA_PAGO_AUTOMATICA: '1' }).META_PLANTILLA_PAGO_AUTOMATICA).toBe(false);
+    expect(validateEnv({ ...BASE, META_PLANTILLA_PAGO_AUTOMATICA: 'true' }).META_PLANTILLA_PAGO_AUTOMATICA).toBe(true);
   });
 
   it('acepta las cuatro variables de Meta juntas', () => {

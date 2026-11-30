@@ -70,6 +70,7 @@ model User {
 
   whatsappSession       WhatsappSession?
   canalWhatsapp         CanalWhatsapp?
+  avisosPago            AvisoPago[]
   whatsappCloud         CuentaWhatsappCloud?
   agent                 Agent?
   conversaciones        Conversation[]
@@ -288,6 +289,10 @@ model Conversation {
   /// panel. Vale mientras no haya un pedido más nuevo; reglas en
   /// src/chats/trato.rules.ts.
   tratoCanceladoAt DateTime?
+
+  /// Último mensaje del cliente por la API oficial (hora de Meta): de acá
+  /// sale la ventana de 24 h para textos libres. Null = ninguno registrado.
+  ultimoEntranteCloudAt DateTime?
 
   /// Cuándo se guardó el último mensaje del chat: ordena la lista de Chats.
   /// Lo mantiene un trigger de la base sobre "Message" (migración
@@ -695,8 +700,9 @@ model Venta {
   /// producto, contexto }]. Misma retención que el nombre.
   notas      Json?
 
-  items   ItemVenta[]
-  eventos EventoVenta[]
+  items     ItemVenta[]
+  eventos   EventoVenta[]
+  avisoPago AvisoPago?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1195,6 +1201,43 @@ model CuentaWhatsappCloud {
   /// El número sigue en la app WhatsApp Business del celular (Coexistence).
   coexistencia Boolean @default(false)
 
+  /// Desde cuándo se usa este número: lo que el cliente escribió antes fue a
+  /// otro (o por Baileys) y no abre la ventana de 24 h de éste.
+  numeroDesde DateTime @default(now())
+
+  /// El dueño aceptó mandar el aviso de pago con una plantilla (Meta la cobra)
+  /// fuera de la ventana de 24 h. Vale para esta WABA: con otra, vuelve a false.
+  avisosPorPlantilla Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/// El aviso de pago aprobado de una venta por la API oficial. Una fila por
+/// venta, creada antes de llamar a Meta: es lo que impide mandarlo dos veces.
+/// Sin teléfono, nombre, texto ni errores del proveedor.
+model AvisoPago {
+  ventaId String @id
+  venta   Venta  @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "enviando" | "aceptado" (Meta lo tomó, todavía no es entregado) |
+  /// "entregado" | "fallido" | "no_enviado" | "incierto" (no se sabe si salió:
+  /// no se reintenta)
+  estado String  @default("enviando")
+  /// "texto" | "plantilla"; null si no se llegó a mandar.
+  medio  String?
+  /// Un código de cloud/plantilla-pago.ts, nunca el mensaje de Meta.
+  motivo String?
+
+  /// SHA-256 del id del mensaje, para los estados del webhook. El id no se
+  /// guarda: puede llevar adentro el número del cliente.
+  idExternoHash String? @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([estado])
 }

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
+import { AvisoDePagoOficial } from "@/components/AvisoDePagoOficial";
 import { ConnectedCard } from "@/components/LinkStateCards";
 import { Button } from "@/components/ui/Button";
 import { apiFetch } from "@/lib/api";
@@ -104,7 +105,10 @@ export default function VincularOficialPage() {
       <AppHeader active="vinculacion" user={user} />
       <main className="grid flex-1 place-items-center bg-page p-4 md:p-6">
         {paso.tipo === "conectado" ? (
-          <ConnectedCard phone={paso.telefono} onContinue={() => router.push("/inicio")} />
+          <div className="flex w-full flex-col items-center gap-4">
+            <ConnectedCard phone={paso.telefono} onContinue={() => router.push("/inicio")} />
+            {user.tipoAsistente === "ventas" && <AvisoDePagoOficial />}
+          </div>
         ) : (
           <section className="flex w-full max-w-[440px] flex-col gap-5 rounded-lg border border-line bg-card p-6 shadow-md">
             <div>

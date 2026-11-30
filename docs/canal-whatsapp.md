@@ -99,12 +99,96 @@ uso, para borrar.
   sigue en Meta. Para volver a QR, `/vincular` pasa el canal a Baileys si la oficial ya no está
   conectada; con la oficial conectada, lo rechaza.
 
+### Aviso de pago aprobado
+
+`AvisosDePago` (`cloud/avisos-de-pago.service.ts`) decide cómo sale. Por Baileys no cambia nada. Por la
+API oficial:
+
+1. **Con la ventana abierta** va el texto de siempre, o el propio del dueño.
+2. **Con la ventana cerrada** va la plantilla, sólo si el dueño la activó
+   (`CuentaWhatsappCloud.avisosPorPlantilla`, apagado por defecto) y Meta la tiene lista.
+3. **Si no se puede mandar**, no sale nada y el dueño recibe el aviso `aviso_pago_no_enviado`, sin datos
+   del cliente.
+
+**La plantilla** está en `cloud/plantilla-pago.ts` y tiene que coincidir con la de cada WABA:
+
+| Campo | Valor |
+| --- | --- |
+| Nombre | `payment_received` |
+| Idioma | `es_AR` (para Meta, `es` es otro) |
+| Categoría | `UTILITY` |
+| Variables | Posicionales: `{{1}}` nombre, `{{2}}` importe |
+| Cuerpo | `Hola, {{1}}. Tu pago de {{2}} fue aprobado.` + salto de línea + `Gracias por tu compra.` |
+
+Sin encabezado, pie ni botones. El cuerpo se compara ignorando sólo las diferencias de espacios y saltos
+de línea. Con otro texto queda `incompatible` y no se usa, porque las variables podrían significar otra
+cosa. Para cambiar el texto hay que usar otro nombre. El nombre del cliente es su primer nombre sólo si
+tiene letras, apóstrofos o guiones; si no, va "cliente". El importe sale de la venta; sin un importe
+válido no se manda.
+
+Antes de cada envío se consulta la plantilla en la WABA de esa cuenta: tiene que estar `APPROVED` y en
+`UTILITY`. No se guarda su estado, porque Meta puede pausarla o pasarla a `MARKETING` (que cambia el
+costo) sin que Trato haga nada. Si la consulta falla, no se manda. No hace falta suscribir otros campos
+del webhook.
+
+**Crearla.** Cada WABA tiene la suya. Preparar y activar son pasos aparte, y siempre se busca antes de
+crear; la que ya existe nunca se edita ni se reemplaza.
+
+- Cuentas que se conectan por primera vez: se crea sola con `META_PLANTILLA_PAGO_AUTOMATICA=true`
+  (apagada por defecto). Si falla, la conexión sigue igual. Una cuenta que desconectó su número y lo
+  vuelve a conectar cuenta como nueva.
+- Cuentas ya conectadas: "Preparar plantilla" en `/vincular/oficial` (cuentas de ventas). También se
+  puede crear a mano en el Administrador de WhatsApp. Arrancar la API nunca crea plantillas.
+
+**Ventana.** Sale de `Conversation.ultimoEntranteCloudAt`, la hora de Meta del último mensaje del
+cliente. Sólo avanza y nunca es futura. No cuentan los ecos del dueño, los mensajes de sistema, los de
+Baileys ni los de antes de `numeroDesde` (cuando se conectó ese número). Para un cliente nuevo, que
+todavía no tiene conversación, se usa la memoria. Sin ninguna de las dos, se usa el último mensaje suyo
+guardado desde `numeroDesde`. Si se desconecta y se vuelve a conectar el número, las ventanas
+anteriores se dan por cerradas. La documentación no dice si una reacción abre la ventana: Trato la
+cuenta, y si Meta rechaza el texto con el código 131047 en la respuesta, sigue con la plantilla.
+
+**Sin duplicados.** La fila de `AvisoPago` (una por venta) se crea antes de llamar a Meta, que no
+documenta una clave de idempotencia. Nunca se reintenta. Sólo un 4xx se toma como rechazo. Un 5xx, un
+corte, un plazo vencido o un 200 sin id quedan `incierto`, y no se prueba con la plantilla porque el
+texto pudo haber salido.
+
+| `AvisoPago.estado` | Qué significa |
+| --- | --- |
+| `enviando` | Reservado. Si la API se apagó en el medio, pasa a `incierto` en un arranque posterior (si tiene más de un minuto) |
+| `aceptado` | Meta lo tomó. **No** quiere decir que haya llegado |
+| `entregado` / `fallido` | Lo dijo después el webhook (`statuses` del campo `messages`) |
+| `no_enviado` | Seguro que no salió; `motivo` dice por qué |
+| `incierto` | No se sabe si salió |
+
+`motivo` es un código propio (`MotivoAviso`). Del id del mensaje se guarda sólo un SHA-256, porque el
+original puede llevar el número del cliente. Con `fallido`, el mensaje se saca del historial para que no
+figure como dicho. Si el fallo es 131047 y llega por webhook, no se manda la plantilla: queda `fallido`
+y el dueño recibe el aviso.
+
+**Costo** (documentación de Meta consultada el 30/11/2026). Las plantillas de utilidad se cobran por
+mensaje entregado, y desde el 1/10/2026 también dentro de la ventana. Los textos libres se cobran desde
+el mensaje 1.001 del mes por número. Cada cuenta de Meta tiene su facturación, así que se asume que paga
+la WABA del comercio; la documentación no lo aclara para Tech Providers. **Hay que confirmarlo, junto
+con las tarifas para Argentina, antes de ofrecerlo a comercios reales.** El código 131042 queda como
+`pago_en_meta`.
+
+Fuentes: [plantillas](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview),
+[API de plantillas](https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-account/message-template-api),
+[categorías](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization),
+[pausas](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-pausing),
+[idiomas](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/supported-languages),
+[precios](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing),
+[errores](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes) y
+[estados de envío](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status).
+
 ### Límites
 
 - La Cloud API no puede escribirle al propio número: el código de acceso por WhatsApp no sale para
   esas cuentas (la recuperación por email es LAU-109).
-- Fuera de la ventana de 24 h desde el último mensaje del cliente, Meta rechaza los mensajes libres
-  (el aviso de pago aprobado incluido): hacen falta plantillas, que no están implementadas.
+- Fuera de la ventana de 24 h desde el último mensaje del cliente, Meta rechaza los mensajes libres.
+  Sólo el aviso de pago aprobado tiene plantilla (ver abajo): el recordatorio de pago y lo que el
+  dueño escribe desde Chats no salen.
 - No se importa el historial ni los contactos de Coexistence, y no se informa la duración de los
   audios (los topes los aplica la descarga).
 - Antes de onboardear comercios reales hacen falta App Review (acceso avanzado a

@@ -107,6 +107,11 @@ export type Env = {
   META_WHATSAPP_CONFIG_ID: string;
   /** Lo que se carga en Meta como "Verify token" del webhook. */
   META_WEBHOOK_VERIFY_TOKEN: string;
+  /**
+   * Crea la plantilla del aviso de pago en la WABA de cada cuenta que se
+   * conecta por primera vez. Apagada salvo con "true": escribe en Meta.
+   */
+  META_PLANTILLA_PAGO_AUTOMATICA: boolean;
   /** Base de la Graph API. Sólo la cambiaría un stub. */
   META_GRAPH_URL: string;
   /** Versión de la Graph API (v27.0). */
@@ -329,6 +334,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     IMPORTACION_HOSTS_DE_PRUEBA: hostsDePrueba,
     WHATSAPP_ESCRIBIENDO_VENCE_SEGUNDOS: escribiendoVenceSegundos,
     ...meta,
+    META_PLANTILLA_PAGO_AUTOMATICA: String(raw.META_PLANTILLA_PAGO_AUTOMATICA ?? '').trim() === 'true',
     META_GRAPH_URL: metaGraphUrl,
     META_GRAPH_VERSION: metaGraphVersion,
     EMAIL_API_KEY: String(raw.EMAIL_API_KEY ?? ''),

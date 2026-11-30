@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 26 de noviembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 30 de noviembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -121,7 +121,9 @@ export default function PrivacidadPage() {
             turnos y lo que ves en el historial de tu panel. Cuando conectás WhatsApp Business desde
             Meta, guardamos además los identificadores de tu cuenta de WhatsApp Business y de tu número,
             y el permiso que nos das para atenderlo, cifrado. Podés quitarlo cuando quieras desde Trato o
-            desde la configuración de tu cuenta de Meta.
+            desde la configuración de tu cuenta de Meta. También guardamos cuándo te escribió por última
+            vez cada cliente, para saber si Meta permite mandarle un mensaje libre, y el resultado de
+            cada aviso de pago, sin su nombre, su número ni el texto.
           </p>
           <p>
             <Fuerte>Si atendés un chat vos.</Fuerte> En la pantalla Chats de tu panel ves el texto de
@@ -395,7 +397,9 @@ export default function PrivacidadPage() {
             <Punto>
               <Fuerte>WhatsApp (Meta)</Fuerte>: los mensajes entre tus clientes y tu asistente viajan
               por la API oficial de WhatsApp Business (Cloud API), con el permiso que le das a Trato
-              desde tu cuenta de Meta.
+              desde tu cuenta de Meta. Si activás la plantilla del aviso de pago, cuando pasaron más de
+              24 horas desde el último mensaje de tu cliente le mandamos a Meta su número, su primer
+              nombre (si lo tenemos) y el importe para completarla.
             </Punto>
             <Punto>
               <Fuerte>Mercado Pago</Fuerte>: el cobro de la suscripción y, si lo conectás, el de tus
@@ -439,6 +443,10 @@ export default function PrivacidadPage() {
               <Fuerte>Identificadores de mensajes recibidos:</Fuerte> guardamos el código interno
               que WhatsApp le asigna a cada mensaje de tus clientes, sin teléfono ni contenido, para
               no contestar dos veces el mismo mensaje. Se borran a los 30 días.
+            </Punto>
+            <Punto>
+              <Fuerte>Resultado de los avisos de pago y hora del último mensaje:</Fuerte> el resultado
+              se conserva con el pedido, y la hora, con la conversación.
             </Punto>
             <Punto>
               <Fuerte>Anuncios:</Fuerte> los datos de cada anuncio desde el que te escribieron se

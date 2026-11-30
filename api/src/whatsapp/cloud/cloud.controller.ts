@@ -9,6 +9,7 @@ import {
   HttpStatus,
   Logger,
   Post,
+  Put,
   Query,
   Req,
   UnauthorizedException,
@@ -23,8 +24,10 @@ import type { Env } from '../../config/env.js';
 import type { User } from '../../generated/prisma/client.js';
 import { WhatsappService } from '../whatsapp.service.js';
 import type { WhatsappStatus } from '../whatsapp.types.js';
+import { AvisosDePago, type ConfiguracionAvisoDePago } from './avisos-de-pago.service.js';
 import { CloudProveedor } from './cloud.proveedor.js';
 import { challengeDeVerificacion, firmaDeMetaValida } from './firma.js';
+import type { EstadoPlantilla } from './plantilla-pago.js';
 import { eventosDelWebhook } from './webhook.js';
 
 export class AltaCloudDto {
@@ -46,6 +49,11 @@ export class AltaCloudDto {
   pin?: string;
 }
 
+export class ActivarAvisoDePagoDto {
+  @IsBoolean()
+  activo!: boolean;
+}
+
 /** Lo que necesita el SDK de Meta en el navegador. Son datos públicos de la app. */
 export type ConfigCloud =
   | { disponible: false }
@@ -58,6 +66,7 @@ export class CloudController {
   constructor(
     private readonly config: ConfigService<Env, true>,
     private readonly whatsapp: WhatsappService,
+    private readonly avisosDePago: AvisosDePago,
   ) {}
 
   @Get('config')
@@ -77,6 +86,25 @@ export class CloudController {
   @HttpCode(HttpStatus.OK)
   alta(@CurrentUser() user: User, @Body() dto: AltaCloudDto): Promise<WhatsappStatus> {
     return this.whatsapp.conectarCloud(user.id, dto);
+  }
+
+  /** El aviso de pago fuera de la ventana de 24 h: si está activado y cómo está la plantilla en Meta. */
+  @Get('aviso-pago')
+  avisoDePago(@CurrentUser() user: User): Promise<ConfiguracionAvisoDePago> {
+    return this.avisosDePago.configuracion(user.id);
+  }
+
+  /** El dueño acepta mandar la plantilla: Meta puede cobrarle cada mensaje. */
+  @Put('aviso-pago')
+  activarAvisoDePago(@CurrentUser() user: User, @Body() dto: ActivarAvisoDePagoDto): Promise<{ activo: boolean }> {
+    return this.avisosDePago.activar(user.id, dto.activo);
+  }
+
+  /** Crea la plantilla en la WABA del dueño si no existe. */
+  @Post('aviso-pago/plantilla')
+  @HttpCode(HttpStatus.OK)
+  prepararPlantilla(@CurrentUser() user: User): Promise<{ plantilla: EstadoPlantilla }> {
+    return this.avisosDePago.preparar(user.id);
   }
 }
 
