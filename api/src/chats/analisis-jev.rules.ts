@@ -1,5 +1,5 @@
 /**
- * La parte del análisis de la venta que decide Jev (typesafe/jev-1.13), en
+ * La parte del análisis de la venta que decide Jev (hoy Reflex, ver decisiones.client.ts), en
  * cada mensaje del cliente: probabilidad de compra, ánimo, tema y señales a
  * favor y en contra. Jev no genera texto, así que las señales son un catálogo
  * fijo con sus textos acá: lo que ve el dueño nunca lo escribió un modelo.
@@ -9,7 +9,7 @@
  * inglés, el idioma de entrenamiento de Jev (como en etapa-de-compra.ts).
  */
 import type { PreguntaDecision, RespuestasDecision } from '../comercio/decisiones.client.js';
-import { tapadorDeNombre, taparDatos } from '../conversation/ventas/etapa-de-compra.js';
+import { tapadorDeNombre, taparDatos } from '../comercio/tapar-datos.js';
 import type { MensajeAClasificar, Tema } from '../performance/preguntas.rules.js';
 import type { Sentimiento, Tendencia } from './analisis.rules.js';
 

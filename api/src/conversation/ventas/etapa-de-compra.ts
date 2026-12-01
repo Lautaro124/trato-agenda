@@ -7,6 +7,7 @@ import type { BaseMessage } from '@langchain/core/messages';
 import type { EtapaDeCompra } from '../../comercio/datos-cliente.rules.js';
 import type { PedidoDeEleccion } from '../../comercio/decisiones.client.js';
 import { LARGO_MAX_ESTADO } from '../../comercio/sugerencias.rules.js';
+import { tapadorDeNombre, taparDatos } from '../../comercio/tapar-datos.js';
 
 /** Mensajes de la charla (de los dos lados) que lee Jev. */
 export const MENSAJES_PARA_ETAPA = 8;
@@ -62,35 +63,6 @@ export function estadoDeLaCharla(mensajes: BaseMessage[], nombreCliente: string 
   if (!lineas.some((linea) => linea.startsWith('Shop: '))) return '';
   const texto = lineas.join('\n');
   return texto.length > LARGO_MAX_ESTADO ? texto.slice(texto.length - LARGO_MAX_ESTADO) : texto;
-}
-
-/**
- * Lo que el cliente da justo en esta etapa (email, DNI, teléfono, código
- * postal) no le hace falta a Jev para decidir: los emails y los números de 4
- * dígitos o más (con puntos, guiones o espacios en medio) se tapan, salvo los
- * precios.
- */
-export function taparDatos(texto: string): string {
-  return texto
-    .replace(/[^\s@]+@[^\s@]+/g, '[email]')
-    .replace(/\+?\d(?:[\d.\- ]{2,}\d)/g, (numero, desde: number, texto: string) =>
-      // Los precios ("$ 300.000") quedan: dicen qué eligió, no quién es.
-      numero.replace(/\D/g, '').length >= 4 && !/\$\s?$/.test(texto.slice(0, desde)) ? '[number]' : numero,
-    );
-}
-
-/** Reemplaza cada palabra del nombre del cliente (sin importar mayúsculas) por "[name]". */
-export function tapadorDeNombre(nombre: string | null): (texto: string) => string {
-  // Con tope: el nombre lo escribe el cliente y no hace falta un patrón enorme.
-  const palabras = (nombre ?? '')
-    .slice(0, 80)
-    .split(/\s+/)
-    .slice(0, 5)
-    .filter((palabra) => palabra.length >= 2)
-    .map((palabra) => palabra.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (palabras.length === 0) return (texto) => texto;
-  const patron = new RegExp(`(?<![\\p{L}\\p{N}])(?:${palabras.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
-  return (texto) => texto.replace(patron, '[name]');
 }
 
 export function pedidoDeEtapa(estado: string): PedidoDeEleccion {
