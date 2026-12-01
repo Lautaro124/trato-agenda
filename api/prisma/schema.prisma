@@ -512,7 +512,7 @@ model Producto {
   textoBusqueda String                       @default("")
   /// to_tsvector('spanish', textoBusqueda).
   busqueda      Unsupported("tsvector")?
-  /// openai/text-embedding-3-small vía OpenRouter (1536 dimensiones).
+  /// qwen/qwen3-embedding-8b vía OpenRouter, pedido a 1536 dimensiones.
   embedding     Unsupported("vector(1536)")?
   /// Hash del texto con el que se calculó `embedding`: si no coincide con el
   /// de `textoBusqueda`, el indexador lo recalcula.

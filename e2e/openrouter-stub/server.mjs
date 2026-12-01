@@ -402,7 +402,7 @@ function conversar(body, res) {
 // --- Embeddings --------------------------------------------------------------
 //
 // El catálogo del asistente de ventas pide embeddings (1536 dimensiones, como
-// openai/text-embedding-3-small). Acá son una bolsa de palabras: cada palabra
+// qwen/qwen3-embedding-8b). Acá son una bolsa de palabras: cada palabra
 // de 3+ letras suma 1 en una posición fija. Determinista y con geometría real,
 // así la búsqueda vectorial encuentra lo que comparte palabras.
 
@@ -410,7 +410,10 @@ const DIMENSIONES_EMBEDDING = 1536;
 
 function embeddingDe(texto) {
   const vector = new Array(DIMENSIONES_EMBEDDING).fill(0);
-  for (const palabra of normalizar(texto).split(/[^a-z0-9ñ]+/)) {
+  // Las búsquedas traen la instrucción del modelo adelante (textoDeConsulta en
+  // embeddings.client.ts): acá cuentan sólo las palabras de la consulta.
+  const contenido = texto.replace(/^Instruct: [^\n]*\nQuery:/, '');
+  for (const palabra of normalizar(contenido).split(/[^a-z0-9ñ]+/)) {
     if (palabra.length < 3) continue;
     let hash = 0;
     for (const letra of palabra) hash = (hash * 31 + letra.charCodeAt(0)) % DIMENSIONES_EMBEDDING;
