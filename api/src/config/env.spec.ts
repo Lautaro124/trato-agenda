@@ -100,14 +100,14 @@ describe('validateEnv', () => {
   });
 
   it('OPENROUTER_EMBEDDINGS_MODEL por defecto es el modelo ZDR de 1536 dimensiones', () => {
-    expect(validateEnv(BASE).OPENROUTER_EMBEDDINGS_MODEL).toBe('openai/text-embedding-3-small');
+    expect(validateEnv(BASE).OPENROUTER_EMBEDDINGS_MODEL).toBe('qwen/qwen3-embedding-8b');
     expect(validateEnv({ ...BASE, OPENROUTER_EMBEDDINGS_MODEL: 'otro/modelo' }).OPENROUTER_EMBEDDINGS_MODEL).toBe(
       'otro/modelo',
     );
   });
 
   it('las sugerencias de ventas usan Jev por la Decisions API de OpenRouter, reemplazable para los E2E', () => {
-    expect(validateEnv(BASE).OPENROUTER_DECISIONS_MODEL).toBe('typesafe/jev-1.13');
+    expect(validateEnv(BASE).OPENROUTER_DECISIONS_MODEL).toBe('morph/reflex');
     expect(validateEnv(BASE).OPENROUTER_DECISIONS_URL).toBe('https://openrouter.ai/api/alpha/decisions');
     expect(
       validateEnv({ ...BASE, OPENROUTER_DECISIONS_URL: 'http://openrouter-stub:4010/api/alpha/decisions/' }).OPENROUTER_DECISIONS_URL,

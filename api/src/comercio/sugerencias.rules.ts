@@ -12,6 +12,7 @@
  *   MAX_PRODUCTOS_LISTADO y se avisa que hay más.
  */
 import { normalizarTexto } from './catalogo.rules.js';
+import { tapadorDeNombre, taparDatos } from './tapar-datos.js';
 
 /** Hasta cuántos productos con stock se listan enteros. */
 export const MAX_PRODUCTOS_LISTADO = 10;
@@ -107,14 +108,19 @@ export function ordenarPorProbabilidad(ids: string[], probabilidades: Record<str
 
 /**
  * Lo que Jev lee de la charla: sólo los últimos mensajes del cliente, en
- * texto, sin número ni nombre. Si se pasa del largo, se queda con lo más
- * reciente, que es lo que mejor dice qué busca ahora.
+ * texto, con el nombre que sabemos de él, sus emails y los números largos
+ * tapados. Si se pasa del largo, se queda con lo más reciente, que es lo que
+ * mejor dice qué busca ahora. Se tapa antes de recortar: un dato cortado por
+ * la mitad ya no se reconoce.
  */
-export function estadoParaDecidir(mensajesDelCliente: string[]): string {
+export function estadoParaDecidir(mensajesDelCliente: string[], nombreCliente: string | null): string {
+  const taparNombre = tapadorDeNombre(nombreCliente);
   const texto = mensajesDelCliente
     .map((mensaje) => mensaje.replace(/\s+/g, ' ').trim())
     .filter(Boolean)
     .slice(-MENSAJES_PARA_DECIDIR)
+    // Sólo los elegidos: no hace falta tapar todo el historial.
+    .map((mensaje) => taparDatos(taparNombre(mensaje)))
     .join('\n');
   return texto.length > LARGO_MAX_ESTADO ? texto.slice(texto.length - LARGO_MAX_ESTADO) : texto;
 }

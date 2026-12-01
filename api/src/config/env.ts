@@ -25,8 +25,8 @@ export type Env = {
   OPENROUTER_EMBEDDINGS_MODEL: string;
   /**
    * Modelo de decisiones (no de chat) con el que el asistente de ventas elige
-   * qué categorías o productos sugerir: Jev, de TypeSafe. Tiene que tener
-   * endpoint ZDR, igual que los otros dos.
+   * qué categorías o productos sugerir: Reflex, de Morph (antes Jev, de
+   * TypeSafe). Tiene que tener endpoint ZDR en EE. UU., igual que los otros dos.
    */
   OPENROUTER_DECISIONS_MODEL: string;
   /** La Decisions API de OpenRouter no cuelga de /api/v1. Los E2E la apuntan al stub. */
@@ -304,8 +304,8 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     OPENROUTER_API_KEY: String(raw.OPENROUTER_API_KEY ?? ''),
     OPENROUTER_MODEL: String(raw.OPENROUTER_MODEL ?? 'google/gemma-4-31b-it'),
     OPENROUTER_BASE_URL: sinBarrasFinales(String(raw.OPENROUTER_BASE_URL || OPENROUTER_BASE_URL_POR_DEFECTO)),
-    OPENROUTER_EMBEDDINGS_MODEL: String(raw.OPENROUTER_EMBEDDINGS_MODEL || 'openai/text-embedding-3-small'),
-    OPENROUTER_DECISIONS_MODEL: String(raw.OPENROUTER_DECISIONS_MODEL || 'typesafe/jev-1.13'),
+    OPENROUTER_EMBEDDINGS_MODEL: String(raw.OPENROUTER_EMBEDDINGS_MODEL || 'qwen/qwen3-embedding-8b'),
+    OPENROUTER_DECISIONS_MODEL: String(raw.OPENROUTER_DECISIONS_MODEL || 'morph/reflex'),
     OPENROUTER_DECISIONS_URL: sinBarrasFinales(String(raw.OPENROUTER_DECISIONS_URL || OPENROUTER_DECISIONS_URL_POR_DEFECTO)),
     DEV_LOGIN_PASSWORD: devLoginPassword,
     RAILWAY_ENVIRONMENT_NAME: entornoRailway,
