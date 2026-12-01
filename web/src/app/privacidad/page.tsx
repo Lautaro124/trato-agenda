@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 26 de noviembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 1 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -116,8 +116,9 @@ export default function PrivacidadPage() {
           </Lista>
           <p>
             <Fuerte>De WhatsApp.</Fuerte> El número que vinculás, y de cada persona que le escribe a tu
-            asistente: su número, el texto de los mensajes que intercambia con el asistente, el nombre
-            que da para agendar y un resumen breve de lo que pidió. Es lo que le permite coordinar los
+            asistente: su número, el texto de los mensajes que intercambia con el asistente (incluida la
+            transcripción de sus audios), el nombre que da para agendar y un resumen breve de lo que
+            pidió. Es lo que le permite coordinar los
             turnos y lo que ves en el historial de tu panel. Cuando conectás WhatsApp Business desde
             Meta, guardamos además los identificadores de tu cuenta de WhatsApp Business y de tu número,
             y el permiso que nos das para atenderlo, cifrado. Podés quitarlo cuando quieras desde Trato o
@@ -212,8 +213,16 @@ export default function PrivacidadPage() {
           <p>
             El asistente que responde por WhatsApp funciona con un modelo de lenguaje al que accedemos
             a través de <Fuerte>OpenRouter</Fuerte> (endpoint{" "}
-            <Scope>https://openrouter.ai/api/v1</Scope>), en su plan de pago por uso. Queremos ser
-            precisos sobre qué llega a ese modelo y qué no.
+            <Scope>https://us.openrouter.ai/api/v1</Scope>). Queremos ser precisos sobre qué llega a
+            ese modelo y qué no.
+          </p>
+          <p>
+            <Fuerte>Dónde se procesa.</Fuerte> Usamos el ruteo regional de OpenRouter y nuestra cuenta
+            sólo acepta su dirección de Estados Unidos: lo que mandamos a los modelos y lo que
+            responden se procesa en ese país. Si ahí no hay un proveedor habilitado para un modelo, la
+            llamada falla: no se manda a otra región. Este límite no abarca los datos de nuestra
+            cuenta en OpenRouter ni los registros técnicos de cada llamada (como el modelo usado, la
+            cantidad de texto procesado y la demora), que no incluyen el contenido de los mensajes.
           </p>
           <p>
             <Fuerte>Qué se le manda:</Fuerte> la configuración de tu negocio que cargaste en el alta
@@ -228,9 +237,17 @@ export default function PrivacidadPage() {
             tu mensaje). Para que la búsqueda entienda lo que el cliente quiso decir aunque no use las
             mismas palabras, el texto de tus productos y el de cada búsqueda se convierten en
             representaciones numéricas (embeddings) con el modelo{" "}
-            <Scope>openai/text-embedding-3-small</Scope>, también a través de OpenRouter y con la misma
+            <Scope>qwen/qwen3-embedding-8b</Scope>, también a través de OpenRouter y con la misma
             configuración de no retención que se describe abajo. Los tokens de Mercado Pago nunca
             llegan a ningún modelo.
+          </p>
+          <p>
+            <Fuerte>Audios.</Fuerte> Cuando un cliente manda una nota de voz o un audio por WhatsApp, lo
+            mandamos al modelo <Scope>openai/whisper-large-v3-turbo</Scope>, a través de OpenRouter y
+            con la misma configuración de no retención, para pasarlo a texto. También puede pasar
+            mientras atendés ese chat vos o el asistente está en pausa, para que puedas leerlo en tu
+            panel. Nosotros no guardamos el audio: está en la memoria del servidor sólo mientras se
+            transcribe. La transcripción se usa y se conserva como cualquier otro mensaje del chat.
           </p>
           <p>
             <Fuerte>Imágenes y anuncios.</Fuerte> Cuando un cliente manda una imagen por WhatsApp (por
@@ -279,9 +296,9 @@ export default function PrivacidadPage() {
           </Lista>
           <p>
             <Fuerte>Con qué datos y quién lo calcula.</Fuerte> En cada mensaje del cliente, el modelo
-            de decisiones que se describe abajo lee los últimos mensajes de la charla (sin el número,
-            con el nombre, los emails y los números largos tapados) y estima probabilidad, ánimo,
-            tema y señales; no escribe texto. Cada pocos mensajes, mandamos al mismo modelo de chat,
+            de decisiones que se describe abajo lee los últimos mensajes de la charla, con el filtro
+            que también se explica ahí, y estima probabilidad, ánimo, tema y señales; no escribe texto.
+            Si no responde y el chat todavía no tiene un análisis, lo estima el modelo de chat. Cada pocos mensajes, mandamos al mismo modelo de chat,
             con la misma configuración de no retención y el mismo filtro, los últimos mensajes de
             texto para actualizar el resumen, el presupuesto, el próximo paso y el mensaje sugerido.
             Es la misma llamada que ya actualiza el resumen, no una extra.
@@ -298,12 +315,32 @@ export default function PrivacidadPage() {
           <p>
             Cuando un cliente pregunta qué vendés y tu catálogo es grande, el asistente le sugiere las
             categorías (o los productos) que más le pueden interesar. Para elegirlas usa{" "}
-            <Scope>typesafe/jev-1.13</Scope>, un modelo de decisiones (no genera texto) al que también
+            <Scope>morph/reflex</Scope>, un modelo de decisiones (no genera texto) al que también
             accedemos a través de OpenRouter, con la misma configuración de no retención. También lo
             usa para saber si el cliente ya terminó de elegir antes de pedirle sus datos de envío o de
-            contacto, y para los datos de la venta de tu panel. Sólo recibe los últimos mensajes de la charla (los del cliente y las respuestas
-            del asistente), sin el número del cliente y con su nombre, sus emails y sus números de
-            documento, teléfono o código postal tapados, y los nombres de tus categorías o productos.
+            contacto, para los datos de la venta de tu panel y para reconocer de qué producto habla un
+            anuncio o un estado. Según el caso, le mandamos:
+          </p>
+          <Lista>
+            <Punto>
+              <Fuerte>Para las sugerencias:</Fuerte> los últimos mensajes del cliente, los nombres de
+              tus categorías o productos y parte de la descripción de los productos.
+            </Punto>
+            <Punto>
+              <Fuerte>Para saber si terminó de elegir y para los datos de la venta:</Fuerte> los
+              últimos mensajes del cliente y del negocio.
+            </Punto>
+            <Punto>
+              <Fuerte>Para los anuncios y estados:</Fuerte> su texto, la descripción de su imagen y
+              los nombres y parte de las descripciones de tus productos.
+            </Punto>
+          </Lista>
+          <p>
+            <Fuerte>Qué tapamos antes.</Fuerte> En los mensajes que recibe el modelo de decisiones no
+            agregamos el número de WhatsApp, y un filtro automático tapa el nombre que tenemos
+            guardado del cliente, los emails y los números largos (como un teléfono o un DNI), salvo
+            los precios. Puede no reconocer otros datos que haya escrito, como una dirección o un
+            nombre que todavía no guardamos: en ese caso, también se mandan.
           </p>
           <p>
             <Fuerte>Qué no se le manda:</Fuerte> el contenido de los eventos de tu Google Calendar. En
@@ -321,10 +358,42 @@ export default function PrivacidadPage() {
           </p>
           <p>
             <Fuerte>Configuración de no retención.</Fuerte> Cada llamada al modelo viaja con{" "}
-            <Scope>data_collection: &quot;deny&quot;</Scope> y <Scope>zdr: true</Scope>, dos opciones de
-            OpenRouter que limitan el ruteo a proveedores que no guardan los prompts y que, por lo
-            tanto, no pueden entrenar con ellos (Zero Data Retention). La misma restricción está
-            activada a nivel de cuenta. No usamos modelos autohospedados.
+            <Scope>data_collection: &quot;deny&quot;</Scope> y <Scope>zdr: true</Scope>. Con esas
+            opciones, OpenRouter sólo usa proveedores que, según las políticas que tiene registradas,
+            no guardan de forma habitual lo que reciben ni lo que responden y no entrenan con eso
+            (Zero Data Retention). También lo exigimos a nivel de cuenta, sin permitir los proveedores
+            que guardan datos para prevenir abusos («Safety Retention»), y tenemos apagados el
+            registro del contenido de los mensajes en OpenRouter y la opción que le permite usarlo
+            para mejorar su producto. El cumplimiento también depende de OpenRouter y de cada
+            proveedor. No usamos modelos autohospedados.
+          </p>
+          <p>
+            <Fuerte>Excepciones.</Fuerte> OpenRouter anunció el 27 de octubre de 2026 que va a revisar
+            todos los pedidos, incluso con Zero Data Retention, para detectar material de abuso sexual
+            infantil. Puede conservar lo que su sistema marque como posible material de ese tipo para
+            que lo revise una persona y, cuando la ley lo exija, denunciarlo y preservarlo. Los
+            proveedores de modelos pueden tener sus propios controles. OpenRouter también informa que
+            clasifica una muestra pequeña de los pedidos con un modelo sin retención para sus
+            estadísticas: guarda la categoría de forma anónima, sin asociarla a nuestra cuenta. Podés
+            leer{" "}
+            <a
+              href="https://openrouter.ai/blog/announcements/csam-screening"
+              className="text-link"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              el anuncio sobre esa revisión
+            </a>{" "}
+            y{" "}
+            <a
+              href="https://openrouter.ai/docs/guides/privacy/data-collection"
+              className="text-link"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              cómo trata los datos OpenRouter
+            </a>
+            .
           </p>
         </Seccion>
 
@@ -388,9 +457,12 @@ export default function PrivacidadPage() {
               borrado de los eventos de tus turnos.
             </Punto>
             <Punto>
-              <Fuerte>OpenRouter</Fuerte> y el proveedor del modelo que rutea: lo descrito en la
-              sección de inteligencia artificial, con no retención y no entrenamiento exigidos en cada
-              llamada.
+              <Fuerte>OpenRouter, Inc.</Fuerte> y el proveedor del modelo que rutea: lo descrito en la
+              sección de inteligencia artificial, incluidos los audios y las imágenes. Al 1 de
+              diciembre de 2026, los proveedores disponibles para nuestros modelos con esa
+              configuración son DeepInfra y Microsoft Azure y, para el modelo de decisiones, Morph;
+              OpenRouter puede cambiarlos. El contenido se procesa en Estados Unidos, con la
+              configuración de no retención y las excepciones que se explican en esa sección.
             </Punto>
             <Punto>
               <Fuerte>WhatsApp (Meta)</Fuerte>: los mensajes entre tus clientes y tu asistente viajan
@@ -408,8 +480,8 @@ export default function PrivacidadPage() {
               aviso de un cambio en tu cuenta); nunca tus conversaciones, tu agenda ni tus ventas.
             </Punto>
             <Punto>
-              <Fuerte>Railway</Fuerte>: la infraestructura donde corren la aplicación y la base de
-              datos.
+              <Fuerte>Railway Corporation</Fuerte>: la infraestructura donde corren la aplicación y la
+              base de datos, alojadas en Estados Unidos.
             </Punto>
             <Punto>
               <Fuerte>Linear</Fuerte>: la herramienta donde organizamos nuestro trabajo. Si nos mandás
@@ -424,6 +496,30 @@ export default function PrivacidadPage() {
             </Punto>
           </Lista>
           <p>
+            Por eso, tus datos y los de tus clientes también se procesan fuera de la Argentina. Los
+            países indicados son donde se aloja o procesa el contenido; el personal y los
+            subproveedores de cada empresa pueden estar en otros. Podés ver las listas públicas de
+            subproveedores de{" "}
+            <a
+              href="https://trust.openrouter.ai/"
+              className="text-link"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              OpenRouter
+            </a>{" "}
+            y{" "}
+            <a
+              href="https://trust.railway.com/item/subprocessors"
+              className="text-link"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Railway
+            </a>
+            .
+          </p>
+          <p>
             También podríamos tener que compartir datos si nos lo exige una autoridad competente por
             una vía legal válida.
           </p>
@@ -432,8 +528,10 @@ export default function PrivacidadPage() {
         <Seccion titulo="Cuánto tiempo conservamos tus datos">
           <Lista>
             <Punto>
-              <Fuerte>Mensajes de WhatsApp:</Fuerte> se borran a los 90 días de que la conversación
-              quedó inactiva, junto con el estado interno de esa conversación.
+              <Fuerte>Mensajes de WhatsApp</Fuerte> (incluidas las transcripciones de audios y las
+              descripciones de imágenes): se borran a los 90 días de que la conversación quedó
+              inactiva, junto con el estado interno de esa conversación. No guardamos los audios ni las
+              imágenes que mandan los clientes.
             </Punto>
             <Punto>
               <Fuerte>Identificadores de mensajes recibidos:</Fuerte> guardamos el código interno
