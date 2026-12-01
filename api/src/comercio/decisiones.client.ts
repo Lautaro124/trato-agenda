@@ -47,13 +47,16 @@ export const MAX_PREGUNTAS_DECISION = 16;
 
 
 /**
- * Wrapper delgado sobre la Decisions API de OpenRouter, que es la única forma
- * de hablar con Jev (`typesafe/jev-1.13`): no es un modelo de chat, recibe un
- * `state` y preguntas tipadas y devuelve probabilidades por opción, sin texto.
- * Misma forma que EmbeddingsClient: `fetch` directo, sin SDK.
+ * Wrapper delgado sobre la Decisions API de OpenRouter. El modelo por defecto
+ * es Reflex (`morph/reflex`), que reemplazó a Jev (`typesafe/jev-1.13`) porque
+ * OpenRouter no lo ofrece en EE. UU. Los comentarios y nombres que dicen "Jev"
+ * hablan de este modelo: usan la misma API y el mismo formato. No es un modelo
+ * de chat: recibe un `state` y preguntas tipadas y devuelve probabilidades por
+ * opción, sin texto. Misma forma que EmbeddingsClient: `fetch` directo, sin SDK.
  *
- * Lleva `POLITICA_DE_PROVEEDOR` como el resto: el `state` es lo que escribió
- * el cliente por WhatsApp. Jev tiene endpoint ZDR en OpenRouter.
+ * Lleva `POLITICA_DE_PROVEEDOR` como el resto: el `state` puede ser lo que
+ * escribió el cliente por WhatsApp. Cambiar de modelo obliga a repetir
+ * `evals/modelos-eeuu.eval.ts` (ver docs/modelo-y-zdr.md).
  */
 @Injectable()
 export class DecisionesClient {

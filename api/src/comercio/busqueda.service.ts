@@ -35,12 +35,15 @@ const UMBRAL_TRIGRAMAS = 0.5;
  * vecino más cercano existe siempre, aunque el comercio venda ropa y el
  * cliente pida pizza: sin tope, eso llegaría como "resultado".
  *
- * Calibrado con text-embedding-3-small sobre `textoBusqueda`: lo pertinente
- * quedó entre 0.54 y 0.65 ("tengo frío" → buzo, "salir a correr" →
- * zapatillas) y lo ajeno por encima de 0.72 ("¿tenés pizza?" en un comercio de
- * ropa y mates). Cambiar de modelo obliga a recalibrarlo.
+ * Calibrado con qwen/qwen3-embedding-8b a 1536 dimensiones, con la
+ * instrucción de `textoDeConsulta` (evals/modelos-eeuu.eval.ts). En el comercio
+ * con el que se eligió, lo pertinente quedó entre 0.34 y 0.54 y lo ajeno desde
+ * 0.505; en el de control, entre 0.37 y 0.58 y desde 0.61. Con 0.5 se descartó
+ * todo lo ajeno y se encontraron 17 de 20 consultas, sin contar la búsqueda por
+ * texto. Es un punto de partida con pocos casos: ver docs/modelo-y-zdr.md.
+ * Cambiar de modelo obliga a recalibrarlo.
  */
-const DISTANCIA_MAXIMA = 0.7;
+const DISTANCIA_MAXIMA = 0.5;
 
 /** Lo exacto (el código tipeado tal cual) pesa más que cualquier parecido. */
 const PESO_EXACTO = 3;
@@ -195,7 +198,7 @@ export class BusquedaService {
     if (!this.embeddings.configurado) return [];
     let vector: number[];
     try {
-      [vector] = await this.embeddings.embeber([texto]);
+      vector = await this.embeddings.embeberConsulta(texto);
     } catch (error) {
       this.logger.warn(`Búsqueda sin embeddings (sigue por texto): ${(error as Error).message}`);
       return [];

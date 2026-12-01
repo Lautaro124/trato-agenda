@@ -4,11 +4,28 @@ import { POLITICA_DE_PROVEEDOR, resumenDeError } from '../agents/openrouter.clie
 import type { Env } from '../config/env.js';
 
 /**
- * Dimensiones de `openai/text-embedding-3-small`. Tiene que coincidir con la
- * columna `Producto.embedding vector(1536)`: cambiar de modelo a uno con otra
- * dimensión es una migración, no una variable de entorno.
+ * Dimensiones que se le piden al modelo (Qwen da hasta 4096). Tiene que
+ * coincidir con la columna `Producto.embedding vector(1536)`.
+ *
+ * Cambiar de modelo no es sólo cambiar la variable de entorno, aunque dé la
+ * misma dimensión: los vectores de dos modelos no se pueden comparar y
+ * `embeddingHash` sólo detecta cambios de texto. Hace falta una migración que
+ * los borre (como 20261201130000_embeddings_qwen), recalibrar
+ * DISTANCIA_MAXIMA y revisar la instrucción de `textoDeConsulta`.
  */
 export const DIMENSIONES_EMBEDDING = 1536;
+
+/**
+ * La consulta con el formato y la instrucción que recomienda Qwen. Sólo para
+ * lo que se busca: los productos se indexan sin instrucción. Sin ella acierta
+ * bastante menos (docs/modelo-y-zdr.md).
+ */
+export function textoDeConsulta(consulta: string): string {
+  return (
+    'Instruct: Given what a customer asks an online shop in Spanish, retrieve the products that meet the need\n' +
+    `Query:${consulta}`
+  );
+}
 
 /** Tope de textos por pedido: el indexador manda lotes de este tamaño. */
 export const MAX_TEXTOS_POR_PEDIDO = 100;
@@ -25,7 +42,7 @@ export class EmbeddingsError extends Error {}
  * Lleva `POLITICA_DE_PROVEEDOR` igual que el chat: lo que se embebe en cada
  * búsqueda es lo que escribió el cliente por WhatsApp, así que es
  * conversación y no puede ir a un proveedor que la retenga o entrene con ella.
- * `openai/text-embedding-3-small` tiene endpoint ZDR (Azure).
+ * `qwen/qwen3-embedding-8b` tiene endpoint ZDR en EE. UU. (DeepInfra).
  */
 @Injectable()
 export class EmbeddingsClient {
@@ -36,6 +53,13 @@ export class EmbeddingsClient {
     return Boolean(this.config.get('OPENROUTER_API_KEY', { infer: true }));
   }
 
+  /** El vector de una búsqueda, con la instrucción del modelo. */
+  async embeberConsulta(consulta: string): Promise<number[]> {
+    const [vector] = await this.embeber([textoDeConsulta(consulta)]);
+    return vector;
+  }
+
+  /** Los vectores de los productos, tal cual: para buscar, `embeberConsulta`. */
   async embeber(textos: string[]): Promise<number[][]> {
     if (textos.length === 0) return [];
     if (textos.length > MAX_TEXTOS_POR_PEDIDO) {
@@ -64,6 +88,7 @@ export class EmbeddingsClient {
           model: this.config.get('OPENROUTER_EMBEDDINGS_MODEL', { infer: true }),
           input: textos,
           encoding_format: 'float',
+          dimensions: DIMENSIONES_EMBEDDING,
           provider: POLITICA_DE_PROVEEDOR,
         }),
       });

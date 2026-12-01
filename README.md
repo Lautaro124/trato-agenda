@@ -102,8 +102,8 @@ Las tres primeras arman a la vez las credenciales del servicio `db` y la
 | `OPENROUTER_API_KEY` | Clave de [OpenRouter](https://openrouter.ai/), usada para la conversación por WhatsApp y el resumen de cliente. La generación de la config del agente en `/contanos` no la necesita: usa una plantilla determinista (`api/src/agents/agent-template.ts`), sin llamadas al modelo. Sin esta clave la API arranca igual, pero la conversación falla con un error claro. |
 | `OPENROUTER_MODEL` | Modelo de OpenRouter a usar (formato `proveedor/modelo`). Por defecto `google/gemma-4-31b-it`. Tiene que soportar tool calling **y** reasoning: el runtime conversacional lo llama con `reasoning: { effort: 'low' }` ([lista filtrada](https://openrouter.ai/models?supported_parameters=tools,reasoning)). |
 | `OPENROUTER_BASE_URL` | Opcional. Base del endpoint OpenAI-compatible. Por defecto `https://openrouter.ai/api/v1`; los E2E la apuntan al OpenRouter falso. |
-| `OPENROUTER_EMBEDDINGS_MODEL` | Opcional. Modelo de embeddings del catálogo del asistente de ventas. Por defecto `openai/text-embedding-3-small`, que tiene endpoint ZDR (Azure). Tiene que dar vectores de **1536** dimensiones (la columna `Producto.embedding`): otro tamaño es una migración, y otro modelo obliga a recalibrar `DISTANCIA_MAXIMA` en `busqueda.service.ts`. |
-| `OPENROUTER_DECISIONS_MODEL` | Opcional. Modelo de decisiones con el que el asistente de ventas ordena las categorías (o productos) que le sugiere al cliente cuando pregunta "¿qué tenés?". Por defecto `typesafe/jev-1.13` (Jev, de TypeSafe), que tiene endpoint ZDR. No es un modelo de chat: se llama por la Decisions API de OpenRouter. Si falla o no hay `OPENROUTER_API_KEY`, las sugerencias salen ordenadas por cantidad de productos. |
+| `OPENROUTER_EMBEDDINGS_MODEL` | Opcional. Modelo de embeddings del catálogo del asistente de ventas. Por defecto `qwen/qwen3-embedding-8b`, que tiene endpoint ZDR en EE. UU. (DeepInfra) y se pide a **1536** dimensiones (la columna `Producto.embedding`). **No alcanza con cambiar esta variable:** otro modelo necesita una migración que borre los vectores, recalibrar `DISTANCIA_MAXIMA` en `busqueda.service.ts` y revisar la instrucción de `textoDeConsulta`. |
+| `OPENROUTER_DECISIONS_MODEL` | Opcional. Modelo de decisiones (no de chat) del asistente de ventas: ordena las sugerencias, decide la etapa de compra, estima los datos de la venta y reconoce productos en anuncios. Por defecto `morph/reflex`, que tiene endpoint ZDR en EE. UU. y reemplazó a Jev; el código y los documentos lo siguen llamando Jev. Se usa por la Decisions API de OpenRouter. Si falla o no hay `OPENROUTER_API_KEY`, cada uso sigue con su alternativa (por ejemplo, las sugerencias salen ordenadas por cantidad de productos). |
 | `OPENROUTER_DECISIONS_URL` | Opcional. Endpoint de esa Decisions API. Por defecto `https://openrouter.ai/api/alpha/decisions`; sólo el stack de E2E lo cambia. |
 | `HISTORIAL_IA_VENTANA` | Opcional. Hasta cuánto para atrás ve el modelo el historial de cada chat: un entero seguido de `m`, `h` o `d` (`14d`, `1d`, `2h`, `30m`). Por defecto `14d`. Lo más viejo **no se borra** (sigue en `Message` y en el checkpointer hasta la retención de siempre): sólo deja de mandarse al modelo, junto con el resumen del cliente. En develop conviene algo corto (`2h`, `1d`) para probar. Mal escrita, la API no arranca. |
 | `WHATSAPP_ESCRIBIENDO_VENCE_SEGUNDOS` | Opcional. El asistente espera 4 s de silencio desde el último mensaje del cliente y, si WhatsApp avisa que está escribiendo, hasta que pare y 2 s más. Esto es cuánto dura un "escribiendo…" sin aviso de que paró, para no quedar esperando para siempre. Entero entre 5 y 300; por defecto `30`. Fuera de rango, la API no arranca. |
@@ -219,6 +219,13 @@ levantá el stack normal (sin el override), con `DEV_LOGIN_PASSWORD` en
 por corrida, no corre con `npm test`). La generación de agentes ya no llama a
 un modelo (plantilla determinista en `/contanos`), así que lo único que queda
 para evaluar es el runtime conversacional:
+
+`modelos-eeuu.eval.ts` compara los reemplazos de Jev y de los embeddings en
+`us.openrouter.ai`, con datos inventados. No corre con `npm run eval` salvo que
+se pida con `EVAL_MODELOS_EEUU=1` (y la clave en el entorno). Se corta al llegar
+a USD 1 **sumando todas las corridas**: el gasto queda en
+`api/evals/resultados/gasto-modelos-eeuu.json`, así que no hay que borrarlo para
+repetirla. Resultados en [`docs/modelo-y-zdr.md`](docs/modelo-y-zdr.md).
 
 - `conversacion.eval.ts`: el grafo conversacional completo con textos difíciles
   ("el jueves a la tardecita", "movelo una hora más tarde", pedidos para el
