@@ -189,9 +189,12 @@ test.describe('estado del trato (ventas)', () => {
     expect(res.status(), await res.text()).toBe(200);
     await page.goto('/inicio');
     const lista = page.getByRole('region', { name: 'Lista de chats' });
-    // La etapa ya no es un filtro de la lista: se ve en la fila.
+    // La lista sólo muestra Todos, Vos, Bot y tus etiquetas: el estado del trato se ve al abrir el chat.
     await expect(lista.getByRole('button', { name: 'Cancelado · 1' })).toHaveCount(0);
-    await expect(lista.getByRole('button', { name: /Carla Méndez/ })).toContainText('Cancelado');
+    await expect(lista.getByRole('button', { name: 'Necesitan acción · 0' })).toHaveCount(0);
+    await expect(lista.getByRole('button', { name: /Carla Méndez/ })).not.toContainText('Cancelado');
+    await lista.getByRole('button', { name: /Carla Méndez/ }).click();
+    await expect(page.getByRole('region', { name: 'Chat con Carla Méndez' })).toContainText('Cancelado');
 
     const otro = await browser.newContext();
     await loginDev(otro.request, emailUnico('otro-trato'));
