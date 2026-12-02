@@ -1,5 +1,5 @@
 import { apiFetch } from "./api";
-import type { EtiquetaChat } from "./etiquetas";
+import type { EtiquetaChat, EtiquetaTrato } from "./etiquetas";
 import type { ImagenEnviada } from "./imagenes";
 import { ErrorDeApi } from "./productos";
 import { ETIQUETA_ESTADO, type EstadoVenta } from "./ventas";
@@ -123,6 +123,8 @@ export type ListaChats = {
   cuenta: { todos: number; asistente: number; humana: number };
   /** Tus etiquetas manuales: filtros de la lista y lo que se puede poner en un chat. */
   etiquetas: EtiquetaChat[];
+  /** Las etiquetas automáticas de Trato que prendiste (además de Todos, Vos y Bot). */
+  etiquetasTrato: EtiquetaTrato[];
 };
 
 export type DetalleChat = { chat: ChatResumen; mensajes: MensajeChat[] };

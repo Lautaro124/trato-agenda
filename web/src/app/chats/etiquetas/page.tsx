@@ -7,20 +7,26 @@ import { PuntoEtiqueta } from "@/components/chats/EtiquetasChat";
 import { INPUT, LABEL } from "@/components/productos/EditorProducto";
 import { useAvisos } from "@/components/ui/Avisos";
 import { Button } from "@/components/ui/Button";
+import { FilaInterruptor } from "@/components/ui/FilaInterruptor";
 import { cn } from "@/lib/cn";
 import {
   borrarEtiqueta,
   COLORES_ETIQUETA,
   crearEtiqueta,
+  DESCRIPCION_ETIQUETA_TRATO,
   editarEtiqueta,
+  ETIQUETAS_TRATO,
   FONDO_COLOR,
+  guardarEtiquetasTrato,
   LARGO_MAX_DESCRIPCION_ETIQUETA,
   LARGO_MAX_NOMBRE_ETIQUETA,
   listarEtiquetas,
   MAX_ETIQUETAS,
   NOMBRE_COLOR,
+  obtenerEtiquetasTrato,
   type DatosEtiqueta,
   type EtiquetaChat,
+  type EtiquetaTrato,
 } from "@/lib/etiquetas";
 import { ErrorDeApi } from "@/lib/productos";
 import { useRequireSession } from "@/lib/session";
@@ -46,7 +52,7 @@ export default function EtiquetasPage() {
   return (
     <div className="flex min-h-dvh flex-col">
       <AppHeader active="inicio" user={user} />
-      <Etiquetas />
+      <Etiquetas esVentas={user.tipoAsistente === "ventas"} />
     </div>
   );
 }
@@ -56,7 +62,7 @@ export default function EtiquetasPage() {
  * con nombre, color y una descripción para acordarte de cuándo usarla. Se
  * ponen desde el chat abierto y filtran la lista de chats.
  */
-function Etiquetas() {
+function Etiquetas({ esVentas }: Readonly<{ esVentas: boolean }>) {
   const { avisar } = useAvisos();
   const [etiquetas, setEtiquetas] = useState<EtiquetaChat[] | null>(null);
   const [error, setError] = useState(false);
@@ -222,7 +228,70 @@ function Etiquetas() {
           {llena && <span className="text-[13px] text-ink-secondary">Podés tener hasta {MAX_ETIQUETAS} etiquetas.</span>}
         </div>
       )}
+
+      <EtiquetasDeTrato esVentas={esVentas} />
     </main>
+  );
+}
+
+/**
+ * Las etiquetas automáticas de Trato: Todos, Vos y Bot van siempre; el resto
+ * se prende acá y se guarda al toque.
+ */
+function EtiquetasDeTrato({ esVentas }: Readonly<{ esVentas: boolean }>) {
+  const { avisar } = useAvisos();
+  const [activas, setActivas] = useState<EtiquetaTrato[] | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    obtenerEtiquetasTrato().then(setActivas, () => setError(true));
+  }, []);
+
+  const cambiar = async (clave: EtiquetaTrato, prendida: boolean) => {
+    if (!activas) return;
+    const previas = activas;
+    const nuevas = ETIQUETAS_TRATO.filter((c) => (c === clave ? prendida : previas.includes(c)));
+    setActivas(nuevas);
+    try {
+      setActivas(await guardarEtiquetasTrato(nuevas));
+    } catch (err) {
+      setActivas(previas);
+      avisar(mensajeDe(err, "No pudimos guardar el cambio. Probá de nuevo."), "error");
+    }
+  };
+
+  const opciones = ETIQUETAS_TRATO.filter((clave) => esVentas || !DESCRIPCION_ETIQUETA_TRATO[clave].soloVentas);
+
+  return (
+    <section aria-labelledby="etiquetas-de-trato" className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h2 id="etiquetas-de-trato" className="font-display text-[20px] font-bold text-ink">
+          Etiquetas de Trato
+        </h2>
+        <p className="text-[14px] text-ink-secondary">
+          Todos, Vos y Bot van siempre. Prendé las automáticas que también quieras ver en la lista de chats.
+        </p>
+      </div>
+      {error && !activas && (
+        <p role="alert" className="rounded-md bg-danger-subtle px-4 py-3 text-sm text-danger-text">
+          No pudimos cargar esta configuración. Recargá la página.
+        </p>
+      )}
+      {activas && (
+        <div className="flex flex-col gap-2">
+          {opciones.map((clave) => (
+            <FilaInterruptor
+              key={clave}
+              titulo={DESCRIPCION_ETIQUETA_TRATO[clave].titulo}
+              ayuda={DESCRIPCION_ETIQUETA_TRATO[clave].ayuda}
+              checked={activas.includes(clave)}
+              onChange={(prendida) => void cambiar(clave, prendida)}
+              className="bg-card"
+            />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

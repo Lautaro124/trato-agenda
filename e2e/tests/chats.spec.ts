@@ -196,6 +196,14 @@ test.describe('estado del trato (ventas)', () => {
     await lista.getByRole('button', { name: /Carla Méndez/ }).click();
     await expect(page.getByRole('region', { name: 'Chat con Carla Méndez' })).toContainText('Cancelado');
 
+    // Las etiquetas de Trato son opcionales: prendida la etapa, vuelven su filtro y su marca en la fila.
+    await page.goto('/chats/etiquetas');
+    await page.getByRole('switch', { name: 'Etapa de la venta' }).check();
+    await expect(page.getByRole('switch', { name: 'Etapa de la venta' })).toBeChecked();
+    await page.goto('/inicio');
+    await lista.getByRole('button', { name: 'Cancelado · 1' }).click();
+    await expect(lista.getByRole('button', { name: /Carla Méndez/ })).toContainText('Cancelado');
+
     const otro = await browser.newContext();
     await loginDev(otro.request, emailUnico('otro-trato'));
     expect((await otro.request.post(`${API_URL}/chats/${id}/trato`, { data: { estado: 'pagado' } })).status()).toBe(404);

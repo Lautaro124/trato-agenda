@@ -97,6 +97,10 @@ model User {
   imagenesPregunta      ImagenPregunta[]
   configRecomendaciones ConfiguracionRecomendaciones?
   etiquetasChat         EtiquetaChat[]
+  /// Qué etiquetas automáticas de Trato muestra la lista de chats, además
+  /// de Todos, Vos y Bot (claves en src/chats/etiquetas.rules.ts). Las demás
+  /// son las etiquetas manuales del dueño.
+  etiquetasTrato        String[]              @default(["te_espera", "atajo_convertidos"])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

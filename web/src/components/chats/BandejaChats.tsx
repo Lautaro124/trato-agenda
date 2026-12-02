@@ -290,7 +290,9 @@ export function BandejaChats({
 
   const atajo: AtajoIndicador | null =
     filtro === "todos" ? "nuevos" : filtro === "humana" ? "intervenciones" : filtro === "pagado" || filtro === "con_turno" ? "convertidos" : null;
+  const atajoConvertidos = lista?.etiquetasTrato.includes("atajo_convertidos") ?? false;
   const elegirAtajo = (elegido: AtajoIndicador) => {
+    if (elegido === "convertidos" && !atajoConvertidos) return;
     setFiltro(elegido === "nuevos" ? "todos" : elegido === "intervenciones" ? "humana" : ventas ? "pagado" : "con_turno");
   };
 
@@ -317,6 +319,7 @@ export function BandejaChats({
           teEsperan={lista?.chats.filter((chat) => chat.teEspera).length ?? 0}
           activo={atajo}
           onElegir={elegirAtajo}
+          convertidosFiltra={atajoConvertidos}
         />
       )}
 

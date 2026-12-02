@@ -37,7 +37,7 @@ import type {
   ProductoDeInteres,
 } from './chats.types.js';
 import type { EtiquetarChatDto } from './etiquetas.types.js';
-import { etiquetasPropias, listarEtiquetas } from './etiquetas.service.js';
+import { etiquetasPropias, leerEtiquetasTrato, listarEtiquetas } from './etiquetas.service.js';
 import { estadoDelTrato, pasoParaTrato, type UltimoPedido } from './trato.rules.js';
 import { accionDe, analisisGuardado, temperaturaDe, type AnalisisVenta } from './analisis.rules.js';
 import { TEMAS } from '../performance/preguntas.rules.js';
@@ -95,7 +95,7 @@ export class ChatsService {
 
   async listar(userId: string, ahora: Date = new Date()): Promise<ListaChats> {
     const donde = this.dondeDelDueno(userId);
-    const [filas, porAtencion, etiquetas] = await Promise.all([
+    const [filas, porAtencion, etiquetas, etiquetasTrato] = await Promise.all([
       this.prisma.conversation.findMany({
         where: donde,
         orderBy: { ultimoMensajeAt: 'desc' },
@@ -104,6 +104,7 @@ export class ChatsService {
       }),
       this.prisma.conversation.groupBy({ by: ['atencion'], where: donde, _count: { _all: true } }),
       listarEtiquetas(this.prisma, userId),
+      leerEtiquetasTrato(this.prisma, userId),
     ]);
     const humana = porAtencion.find((grupo) => grupo.atencion === 'humana')?._count._all ?? 0;
     const todos = porAtencion.reduce((suma, grupo) => suma + grupo._count._all, 0);
@@ -111,6 +112,7 @@ export class ChatsService {
       chats: await this.resumir(userId, filas, ahora),
       cuenta: { todos, humana, asistente: todos - humana },
       etiquetas,
+      etiquetasTrato,
     };
   }
 

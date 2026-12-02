@@ -4,10 +4,12 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   claveDeNombre,
   COLORES_ETIQUETA,
+  etiquetasTratoValidas,
   limpiarDescripcionEtiqueta,
   limpiarNombreEtiqueta,
   MAX_ETIQUETAS,
   type ColorEtiqueta,
+  type EtiquetaTrato,
 } from './etiquetas.rules.js';
 import type { CrearEtiquetaDto, EditarEtiquetaDto, EtiquetaChatPublica } from './etiquetas.types.js';
 
@@ -43,6 +45,12 @@ export async function etiquetasPropias(prisma: PrismaService, userId: string, et
   return unicas;
 }
 
+/** Las etiquetas automáticas de Trato que el dueño prendió para la lista de chats. */
+export async function leerEtiquetasTrato(prisma: PrismaService, userId: string): Promise<EtiquetaTrato[]> {
+  const fila = await prisma.user.findUnique({ where: { id: userId }, select: { etiquetasTrato: true } });
+  return etiquetasTratoValidas(fila?.etiquetasTrato ?? []);
+}
+
 /** Las etiquetas manuales de chats del dueño. Todo se filtra por `userId`. */
 @Injectable()
 export class EtiquetasService {
@@ -50,6 +58,18 @@ export class EtiquetasService {
 
   listar(userId: string): Promise<EtiquetaChatPublica[]> {
     return listarEtiquetas(this.prisma, userId);
+  }
+
+  trato(userId: string): Promise<EtiquetaTrato[]> {
+    return leerEtiquetasTrato(this.prisma, userId);
+  }
+
+  /** Guarda qué etiquetas de Trato quedan prendidas y avisa a la lista de chats. */
+  async guardarTrato(userId: string, activas: readonly string[]): Promise<EtiquetaTrato[]> {
+    const validas = etiquetasTratoValidas(activas);
+    await this.prisma.user.update({ where: { id: userId }, data: { etiquetasTrato: validas } });
+    await this.prisma.conversation.updateMany({ where: { userId }, data: { updatedAt: new Date() } });
+    return validas;
   }
 
   async crear(userId: string, dto: CrearEtiquetaDto): Promise<EtiquetaChatPublica> {

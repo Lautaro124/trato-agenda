@@ -33,6 +33,55 @@ export type EtiquetaChat = {
   chats: number;
 };
 
+/**
+ * Las etiquetas automáticas de Trato que se pueden prender en la lista de
+ * chats (Todos, Vos y Bot van siempre). Copia de ETIQUETAS_TRATO en
+ * api/src/chats/etiquetas.rules.ts.
+ */
+export const ETIQUETAS_TRATO = [
+  "te_espera",
+  "atajo_convertidos",
+  "necesitan_accion",
+  "etapas",
+  "temperatura",
+  "tema",
+] as const;
+export type EtiquetaTrato = (typeof ETIQUETAS_TRATO)[number];
+
+/** Cómo se presenta cada una en la configuración. `soloVentas`: no aplica a cuentas de agenda. */
+export const DESCRIPCION_ETIQUETA_TRATO: Record<EtiquetaTrato, { titulo: string; ayuda: string; soloVentas: boolean }> = {
+  te_espera: {
+    titulo: "«Te espera»",
+    ayuda: "Marca en rojo los chats que atendés vos y que nadie contestó.",
+    soloVentas: false,
+  },
+  atajo_convertidos: {
+    titulo: "Filtrar desde el indicador de conversión",
+    ayuda: "Al tocar «chat a venta» o «chat a turno», la lista muestra los que pagaron o sacaron turno.",
+    soloVentas: false,
+  },
+  necesitan_accion: {
+    titulo: "«Necesitan acción»",
+    ayuda: "Un filtro con los chats que te necesitan, y la lista separada entre esos y los que sigue el bot.",
+    soloVentas: true,
+  },
+  etapas: {
+    titulo: "Etapa de la venta",
+    ayuda: "Filtros por etapa (Consulta, Vio productos, Decidido, Pagado…) y la etapa o «Abandonado» en cada chat.",
+    soloVentas: true,
+  },
+  temperatura: {
+    titulo: "Temperatura",
+    ayuda: "Frío, Tibio o Caliente en cada chat: qué tan cerca está de comprar, según el asistente.",
+    soloVentas: true,
+  },
+  tema: {
+    titulo: "Producto o tema",
+    ayuda: "El producto que le interesa al cliente o, si no hay, el tema de la consulta.",
+    soloVentas: true,
+  },
+};
+
 export type DatosEtiqueta = { nombre: string; descripcion: string | null; color: ColorEtiqueta };
 
 /** Nombre del color para lectores de pantalla y la paleta. */
@@ -82,6 +131,14 @@ function enviar<T>(ruta: string, metodo: "POST" | "PATCH" | "PUT", cuerpo: unkno
 
 export function listarEtiquetas(): Promise<EtiquetaChat[]> {
   return apiFetch("/etiquetas").then((res) => json<EtiquetaChat[]>(res));
+}
+
+export function obtenerEtiquetasTrato(): Promise<EtiquetaTrato[]> {
+  return apiFetch("/etiquetas/trato").then((res) => json<EtiquetaTrato[]>(res));
+}
+
+export function guardarEtiquetasTrato(activas: EtiquetaTrato[]): Promise<EtiquetaTrato[]> {
+  return enviar("/etiquetas/trato", "PUT", { activas });
 }
 
 export function crearEtiqueta(datos: DatosEtiqueta): Promise<EtiquetaChat> {

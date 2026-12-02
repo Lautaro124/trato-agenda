@@ -92,4 +92,13 @@ describe.skipIf(!hayBaseDePrueba)('Etiquetas de chats (Postgres)', () => {
     await etiquetas.borrar(dueno.id, b.id);
     expect((await service.listar(dueno.id)).chats[0]!.etiquetas).toEqual([]);
   });
+
+  it('las etiquetas de Trato arrancan con «Te espera» y el atajo, y se guardan limpias', async () => {
+    const dueno = await crearUsuarioDePrueba(prisma);
+    const etiquetas = new EtiquetasService(prisma);
+    expect(await etiquetas.trato(dueno.id)).toEqual(['te_espera', 'atajo_convertidos']);
+    expect(await etiquetas.guardarTrato(dueno.id, ['tema', 'etapas', 'tema'])).toEqual(['etapas', 'tema']);
+    expect((await chats().listar(dueno.id)).etiquetasTrato).toEqual(['etapas', 'tema']);
+    expect(await etiquetas.guardarTrato(dueno.id, [])).toEqual([]);
+  });
 });

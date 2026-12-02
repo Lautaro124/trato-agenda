@@ -2,9 +2,13 @@
 
 import Link from "next/link";
 import { EtiquetaManual, etiquetasDelChat, PuntoEtiqueta, RUTA_ETIQUETAS } from "@/components/chats/EtiquetasChat";
+import { EtiquetaVenta } from "@/components/chats/EtiquetaVenta";
 import { Badge } from "@/components/ui/Badge";
 import {
+  ACCIONES,
   contextoDe,
+  demoraDe,
+  ETAPAS_VISIBLES,
   etiquetaDeVenta,
   horaCorta,
   inicialDe,
@@ -18,14 +22,15 @@ import {
   type Tono,
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
-import type { EtiquetaChat } from "@/lib/etiquetas";
+import type { EtiquetaChat, EtiquetaTrato } from "@/lib/etiquetas";
 
 /**
- * De Trato sólo Todos, Vos y Bot; el resto son tus etiquetas manuales. La
- * etapa de la venta y "con turno" quedan como filtros a los que se llega
- * desde los indicadores.
+ * De Trato van siempre Todos, Vos y Bot; el resto de lo automático (Necesitan
+ * acción, etapas…) se prende en la configuración de etiquetas. Después van tus
+ * etiquetas manuales. "Pagado" y "con turno" se eligen desde el indicador de
+ * conversión.
  */
-export type Filtro = "todos" | AtencionChat | EtapaVenta | "cancelado" | "con_turno" | `etiqueta:${string}`;
+export type Filtro = "todos" | "accion" | AtencionChat | EtapaVenta | "cancelado" | "con_turno" | `etiqueta:${string}`;
 
 /** El filtro de una etiqueta manual. */
 export function filtroDeEtiqueta(id: string): Filtro {
@@ -44,9 +49,35 @@ const FILTROS: Array<{ id: Filtro; label: string }> = [
   { id: "asistente", label: "Bot" },
 ];
 
-/** El chip elegido va oscuro. */
-function estiloDeFiltro(elegido: boolean): string {
+const FILTRO_ACCION: { id: Filtro; label: string } = { id: "accion", label: "Necesitan acción" };
+
+const FILTROS_VENTA: Array<{ id: Filtro; label: string }> = [
+  ...ETAPAS_VISIBLES.map((etapa) => ({ id: etapa.id, label: etapa.label })),
+  { id: "cancelado", label: "Cancelado" },
+];
+
+const TONOS_PUNTO: Record<Tono, string> = {
+  neutral: "bg-muted",
+  info: "bg-[var(--color-semantic-info-default)]",
+  warning: "bg-warning",
+  primary: "bg-primary",
+  success: "bg-success",
+  danger: "bg-danger",
+};
+
+const TONOS_TEXTO: Record<Tono, string> = {
+  neutral: "text-ink-secondary",
+  info: "text-[var(--color-semantic-info-text)]",
+  warning: "text-warning-text",
+  primary: "text-primary-active",
+  success: "text-success-text",
+  danger: "text-danger-text",
+};
+
+/** El chip elegido va oscuro; "Necesitan acción" con chats pendientes se resalta para que se vea. */
+function estiloDeFiltro(elegido: boolean, resaltado = false): string {
   if (elegido) return "border-ink bg-ink text-white";
+  if (resaltado) return "border-primary bg-primary-subtle text-primary-active hover:bg-sunken";
   return "border-line bg-card text-ink-secondary hover:bg-sunken";
 }
 
@@ -69,6 +100,7 @@ function plano(texto: string): string {
 
 function pasaFiltro(chat: ChatResumen, filtro: Filtro): boolean {
   if (filtro === "todos") return true;
+  if (filtro === "accion") return chat.accion !== null;
   if (filtro === "asistente" || filtro === "humana") return chat.atencion === filtro;
   if (filtro === "con_turno") return chat.turno !== null;
   if (filtro.startsWith("etiqueta:")) return chat.etiquetas.includes(filtro.slice("etiqueta:".length));
@@ -107,9 +139,30 @@ export function ListaChats({
       : id === "asistente" || id === "humana"
         ? lista.cuenta[id]
         : lista.chats.filter((chat) => pasaFiltro(chat, id)).length;
+  const activas = new Set<EtiquetaTrato>(lista.etiquetasTrato);
+  // Lo de ventas se muestra sólo en una cuenta de ventas (los chats traen su etapa, su trato o su análisis).
+  const ventas = lista.chats.some(
+    (chat) => chat.venta !== null || chat.trato !== null || chat.temperatura !== null || chat.accion !== null,
+  );
+  const conAccion = ventas && activas.has("necesitan_accion");
   const visibles = lista.chats.filter((chat) => coincide(chat, filtro, busqueda));
+  const filtros: Array<{ id: Filtro; label: string }> = [
+    FILTROS[0]!,
+    ...(conAccion ? [FILTRO_ACCION] : []),
+    ...FILTROS.slice(1),
+    ...(ventas && activas.has("etapas") ? FILTROS_VENTA : []),
+  ];
   const deIndicador = FILTROS_DE_INDICADOR[filtro];
-  const filtros = deIndicador ? [...FILTROS, { id: filtro, label: deIndicador }] : FILTROS;
+  if (deIndicador && !filtros.some((f) => f.id === filtro)) filtros.push({ id: filtro, label: deIndicador });
+  const pendientes = lista.chats.filter((chat) => chat.accion !== null).length;
+  // En "Todos", lo que necesita al dueño va primero y separado de lo que sigue el bot.
+  const grupos =
+    conAccion && filtro === "todos" && visibles.some((chat) => chat.accion !== null)
+      ? [
+          { titulo: "Necesitan acción", chats: visibles.filter((chat) => chat.accion !== null) },
+          { titulo: "Los sigue el bot", chats: visibles.filter((chat) => chat.accion === null) },
+        ].filter((grupo) => grupo.chats.length > 0)
+      : [{ titulo: null, chats: visibles }];
 
   return (
     <section
@@ -146,7 +199,7 @@ export function ListaChats({
               onClick={() => onFiltro(id)}
               className={cn(
                 "h-8 flex-none rounded-full border px-3 text-[13px] font-semibold whitespace-nowrap",
-                estiloDeFiltro(filtro === id),
+                estiloDeFiltro(filtro === id, id === "accion" && pendientes > 0),
               )}
             >
               {label} · {cuenta(id)}
@@ -186,17 +239,27 @@ export function ListaChats({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <ul>
-          {visibles.map((chat) => (
-            <FilaChat
-              key={chat.id}
-              chat={chat}
-              etiquetas={etiquetasDelChat(chat.etiquetas, lista.etiquetas)}
-              activo={chat.id === seleccionado}
-              onElegir={onElegir}
-            />
-          ))}
-        </ul>
+        {grupos.map((grupo) => (
+          <section key={grupo.titulo ?? "todos"} aria-label={grupo.titulo ?? undefined}>
+            {grupo.titulo && (
+              <h3 className="sticky top-0 z-[1] flex items-baseline justify-between gap-2 border-b border-sunken bg-page px-3 pt-2.5 pb-1.5 text-xs font-bold text-ink-secondary">
+                {grupo.titulo} · {grupo.chats.length}
+              </h3>
+            )}
+            <ul>
+              {grupo.chats.map((chat) => (
+                <FilaChat
+                  key={chat.id}
+                  chat={chat}
+                  etiquetas={etiquetasDelChat(chat.etiquetas, lista.etiquetas)}
+                  activas={activas}
+                  activo={chat.id === seleccionado}
+                  onElegir={onElegir}
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
       {visibles.length === 0 && (
         <p className="px-4 py-8 text-center text-sm text-ink-secondary">
@@ -234,10 +297,29 @@ const TONOS_ETIQUETA: Record<Tono, string> = {
 function FilaChat({
   chat,
   etiquetas,
+  activas,
   activo,
   onElegir,
-}: Readonly<{ chat: ChatResumen; etiquetas: EtiquetaChat[]; activo: boolean; onElegir: (id: string) => void }>) {
+}: Readonly<{
+  chat: ChatResumen;
+  etiquetas: EtiquetaChat[];
+  /** Las etiquetas de Trato prendidas en la configuración. */
+  activas: ReadonlySet<EtiquetaTrato>;
+  activo: boolean;
+  onElegir: (id: string) => void;
+}>) {
   const contexto = contextoDe(chat);
+  const etapa = activas.has("etapas") ? etiquetaDeVenta(chat) : null;
+  const demora = activas.has("etapas") ? demoraDe(chat) : null;
+  const temperatura = activas.has("temperatura") ? chat.temperatura : null;
+  const tema = activas.has("tema") ? chat.tema : null;
+  // Con "Necesitan acción" se ve el motivo (te espera o lista para cerrar); si no, sólo "Te espera" si está prendido.
+  const accion =
+    activas.has("necesitan_accion") && chat.accion
+      ? ACCIONES[chat.accion]
+      : activas.has("te_espera") && chat.teEspera
+        ? ACCIONES.te_espera
+        : null;
   return (
     <li className="border-b border-sunken last:border-b-0">
       <button
@@ -260,18 +342,26 @@ function FilaChat({
               <InsigniaAtencion atencion={chat.atencion} />
             </span>
           </span>
-          {chat.teEspera && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-danger-text">
-              <span aria-hidden className="size-2 rounded-full bg-danger" />
-              Te espera
+          {accion && (
+            <span className={cn("inline-flex items-center gap-1.5 text-xs font-bold", TONOS_TEXTO[accion.tono])}>
+              <span aria-hidden className={cn("size-2 rounded-full", TONOS_PUNTO[accion.tono])} />
+              {accion.label}
             </span>
           )}
-          {(etiquetas.length > 0 || contexto) && (
+          {(etiquetas.length > 0 || temperatura || etapa || tema || demora || contexto) && (
             <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
               {etiquetas.map((etiqueta) => (
                 <EtiquetaManual key={etiqueta.id} etiqueta={etiqueta} />
               ))}
-              {contexto && <span className="text-xs text-ink-secondary">{contexto}</span>}
+              {temperatura && <EtiquetaTemperatura temperatura={temperatura} />}
+              {etapa && <EtiquetaVenta etiqueta={etapa} />}
+              {tema && (
+                <span className="inline-flex h-[22px] max-w-full items-center truncate rounded-full border border-line px-2 text-xs font-semibold text-ink-secondary">
+                  {tema.texto}
+                </span>
+              )}
+              {demora && <span className="text-xs font-semibold text-ink-secondary">{demora}</span>}
+              {!etapa && contexto && <span className="text-xs text-ink-secondary">{contexto}</span>}
             </span>
           )}
         </span>

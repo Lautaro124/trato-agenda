@@ -41,3 +41,29 @@ export function claveDeNombre(nombre: string): string {
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase();
 }
+
+/**
+ * Las etiquetas automáticas de Trato que el dueño puede prender en la lista
+ * de chats, además de Todos, Vos y Bot (que van siempre). Algunas tienen
+ * sentido sólo en cuentas de ventas; la web las muestra según el tipo.
+ */
+export const ETIQUETAS_TRATO = [
+  /** El aviso «Te espera» en los chats que atendés vos y nadie contestó. */
+  'te_espera',
+  /** Tocar el indicador de conversión filtra los chats que pagaron o sacaron turno. */
+  'atajo_convertidos',
+  /** Ventas: filtro «Necesitan acción» y la lista separada en lo que necesita al dueño y lo que sigue el bot. */
+  'necesitan_accion',
+  /** Ventas: filtros por etapa de la venta y la etapa (o «Abandonado») en cada chat. */
+  'etapas',
+  /** Ventas: Frío, Tibio o Caliente en cada chat. */
+  'temperatura',
+  /** Ventas: el producto o el tema que le interesa al cliente en cada chat. */
+  'tema',
+] as const;
+export type EtiquetaTrato = (typeof ETIQUETAS_TRATO)[number];
+
+/** Las guardadas que siguen existiendo, sin repetir y en el orden de la lista. */
+export function etiquetasTratoValidas(guardadas: readonly string[]): EtiquetaTrato[] {
+  return ETIQUETAS_TRATO.filter((clave) => guardadas.includes(clave));
+}

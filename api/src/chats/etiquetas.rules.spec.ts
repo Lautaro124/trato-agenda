@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claveDeNombre, limpiarDescripcionEtiqueta, limpiarNombreEtiqueta } from './etiquetas.rules.js';
+import { claveDeNombre, etiquetasTratoValidas, limpiarDescripcionEtiqueta, limpiarNombreEtiqueta } from './etiquetas.rules.js';
 
 describe('etiquetas', () => {
   it('limpia el nombre a una línea', () => {
@@ -15,5 +15,9 @@ describe('etiquetas', () => {
   it('los nombres se comparan sin mayúsculas ni tildes', () => {
     expect(claveDeNombre('Envío ')).toBe(claveDeNombre('envio'));
     expect(claveDeNombre('Pago')).not.toBe(claveDeNombre('Pagado'));
+  });
+
+  it('las etiquetas de Trato guardadas se limpian y ordenan', () => {
+    expect(etiquetasTratoValidas(['tema', 'vieja', 'te_espera', 'tema'])).toEqual(['te_espera', 'tema']);
   });
 });

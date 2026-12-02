@@ -1,6 +1,8 @@
 import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 import {
   COLORES_ETIQUETA,
+  ETIQUETAS_TRATO,
+  type EtiquetaTrato,
   LARGO_MAX_DESCRIPCION_ETIQUETA,
   LARGO_MAX_NOMBRE_ETIQUETA,
   MAX_ETIQUETAS,
@@ -53,4 +55,12 @@ export class EtiquetarChatDto {
   @IsString({ each: true })
   @Length(1, 64, { each: true })
   etiquetaIds!: string[];
+}
+
+/** Las etiquetas automáticas de Trato que quedan prendidas (las demás se apagan). */
+export class EtiquetasTratoDto {
+  @IsArray()
+  @ArrayMaxSize(ETIQUETAS_TRATO.length)
+  @IsIn(ETIQUETAS_TRATO, { each: true })
+  activas!: EtiquetaTrato[];
 }
