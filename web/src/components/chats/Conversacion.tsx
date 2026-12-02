@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { EtiquetaManual, etiquetasDelChat, SelectorEtiquetas } from "@/components/chats/EtiquetasChat";
 import { EtiquetaVenta } from "@/components/chats/EtiquetaVenta";
 import { EtiquetaTemperatura } from "@/components/chats/ListaChats";
 import { Button } from "@/components/ui/Button";
@@ -15,6 +16,7 @@ import {
   type MensajeChat,
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
+import type { EtiquetaChat } from "@/lib/etiquetas";
 import { urlImagenEnviada, type ImagenEnviada } from "@/lib/imagenes";
 
 /** Una foto que el bot le mandó al cliente, con su pie. Si ya no existe (producto borrado), queda sólo el pie. */
@@ -83,6 +85,8 @@ export function Conversacion({
   onTomar,
   onDevolver,
   onEnviar,
+  etiquetas,
+  onEtiquetar,
   panel,
 }: Readonly<{
   detalle: DetalleChat;
@@ -94,6 +98,9 @@ export function Conversacion({
   onDevolver: () => void;
   /** Devuelve true si salió, para limpiar lo escrito. */
   onEnviar: (texto: string) => Promise<boolean>;
+  /** Todas tus etiquetas manuales, para ponerlas o sacarlas del chat. */
+  etiquetas: EtiquetaChat[];
+  onEtiquetar: (ids: string[]) => void;
   /** Los datos de la venta: en pantallas angostas se pliegan arriba de los mensajes. */
   panel?: ReactNode;
 }>) {
@@ -102,6 +109,7 @@ export function Conversacion({
   const contexto = contextoDe(chat);
   const etiqueta = etiquetaDeVenta(chat);
   const esVos = chat.atencion === "humana";
+  const puestas = etiquetasDelChat(chat.etiquetas, etiquetas);
   const [borrador, setBorrador] = useState("");
   const historial = useRef<HTMLDivElement>(null);
   const ultimo = mensajes.at(-1)?.id;
@@ -163,6 +171,12 @@ export function Conversacion({
         </div>
 
         <div data-tutorial="control-chat" className="flex flex-wrap items-center gap-2.5">
+          <SelectorEtiquetas
+            etiquetas={etiquetas}
+            puestas={puestas.map((etiqueta) => etiqueta.id)}
+            trabajando={trabajando}
+            onCambiar={onEtiquetar}
+          />
           {/* Con el dueño al mando, "Devolver al bot" ocupa el lugar de la etiqueta "Contesta el bot". */}
           {esVos ? (
             <Button variant="secondary" size="sm" disabled={trabajando} onClick={onDevolver}>
@@ -173,6 +187,16 @@ export function Conversacion({
           )}
         </div>
       </header>
+
+      {puestas.length > 0 && (
+        <ul aria-label="Etiquetas del chat" className="flex flex-wrap gap-1.5 border-b border-line px-3 py-1.5 md:px-4">
+          {puestas.map((etiqueta) => (
+            <li key={etiqueta.id} className="max-w-full">
+              <EtiquetaManual etiqueta={etiqueta} />
+            </li>
+          ))}
+        </ul>
+      )}
 
       {esVos && (
         <p className="bg-primary-subtle px-3 py-1.5 text-[12.5px] font-semibold text-primary-active md:px-4">

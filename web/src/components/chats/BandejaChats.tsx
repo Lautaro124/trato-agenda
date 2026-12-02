@@ -14,6 +14,7 @@ import {
   devolverAlBot,
   enviarMensaje,
   etiquetaDeVenta,
+  etiquetarChat,
   listarChats,
   nombreDe,
   obtenerChat,
@@ -273,6 +274,20 @@ export function BandejaChats({
     }
   };
 
+  // Como en WhatsApp: se ve al toque y, si no se guarda, vuelve a lo que había.
+  const etiquetar = async (ids: string[]) => {
+    if (!detalle) return;
+    const previo = detalle.chat;
+    actualizarChat({ ...previo, etiquetas: ids });
+    try {
+      actualizarChat(await etiquetarChat(previo.id, ids));
+    } catch (err) {
+      actualizarChat(previo);
+      avisar(mensajeDe(err, "No pudimos guardar las etiquetas. Probá de nuevo."), "error");
+      void cargarLista();
+    }
+  };
+
   const atajo: AtajoIndicador | null =
     filtro === "todos" ? "nuevos" : filtro === "humana" ? "intervenciones" : filtro === "pagado" || filtro === "con_turno" ? "convertidos" : null;
   const elegirAtajo = (elegido: AtajoIndicador) => {
@@ -345,6 +360,8 @@ export function BandejaChats({
                 onTomar={() => void tomar()}
                 onDevolver={pedirDevolucion}
                 onEnviar={enviar}
+                etiquetas={lista.etiquetas}
+                onEtiquetar={(ids) => void etiquetar(ids)}
                 panel={panel}
               />
             ) : (

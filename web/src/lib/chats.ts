@@ -1,4 +1,5 @@
 import { apiFetch } from "./api";
+import type { EtiquetaChat } from "./etiquetas";
 import type { ImagenEnviada } from "./imagenes";
 import { ErrorDeApi } from "./productos";
 import { ETIQUETA_ESTADO, type EstadoVenta } from "./ventas";
@@ -40,6 +41,8 @@ export type ChatResumen = {
   tema: { tipo: "producto" | "tema"; texto: string } | null;
   /** Por qué necesita al dueño ahora; null si el bot se encarga. */
   accion: AccionChat | null;
+  /** Ids de las etiquetas manuales que le pusiste. */
+  etiquetas: string[];
 };
 
 /** Copia de Temperatura y AccionChat en api/src/chats/analisis.rules.ts. */
@@ -118,6 +121,8 @@ export type CambioDeTrato = {
 export type ListaChats = {
   chats: ChatResumen[];
   cuenta: { todos: number; asistente: number; humana: number };
+  /** Tus etiquetas manuales: filtros de la lista y lo que se puede poner en un chat. */
+  etiquetas: EtiquetaChat[];
 };
 
 export type DetalleChat = { chat: ChatResumen; mensajes: MensajeChat[] };
@@ -178,6 +183,15 @@ export function obtenerFicha(id: string): Promise<FichaChat> {
 
 export function cambiarTrato(id: string, cambio: CambioDeTrato): Promise<ChatResumen> {
   return postar(`/chats/${encodeURIComponent(id)}/trato`, cambio);
+}
+
+/** Las etiquetas manuales que quedan en el chat (reemplaza las que tenía). */
+export function etiquetarChat(id: string, etiquetaIds: string[]): Promise<ChatResumen> {
+  return apiFetch(`/chats/${encodeURIComponent(id)}/etiquetas`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ etiquetaIds }),
+  }).then((res) => json<ChatResumen>(res));
 }
 
 /** `clave` evita mandarlo dos veces si se reintenta: la misma clave para el mismo mensaje. */

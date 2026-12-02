@@ -189,13 +189,68 @@ test.describe('estado del trato (ventas)', () => {
     expect(res.status(), await res.text()).toBe(200);
     await page.goto('/inicio');
     const lista = page.getByRole('region', { name: 'Lista de chats' });
-    await lista.getByRole('button', { name: 'Cancelado · 1' }).click();
+    // La etapa ya no es un filtro de la lista: se ve en la fila.
+    await expect(lista.getByRole('button', { name: 'Cancelado · 1' })).toHaveCount(0);
     await expect(lista.getByRole('button', { name: /Carla Méndez/ })).toContainText('Cancelado');
 
     const otro = await browser.newContext();
     await loginDev(otro.request, emailUnico('otro-trato'));
     expect((await otro.request.post(`${API_URL}/chats/${id}/trato`, { data: { estado: 'pagado' } })).status()).toBe(404);
     expect((await otro.request.get(`${API_URL}/chats/${id}/ficha`)).status()).toBe(404);
+    await otro.close();
+  });
+});
+
+test.describe('etiquetas manuales de chats', () => {
+  test('etiquetas manuales: crearlas, ponerlas en un chat y filtrar', async ({ page, context, usuarioDev, browser }) => {
+    expect(usuarioDev.email).toBeTruthy();
+    await crearAgentePorApi(context.request);
+    const id = await sembrarChat(context.request, 'Lucía Torres', [{ de: 'cliente', texto: 'Quiero 40 unidades' }]);
+    await sembrarChat(context.request, 'Pedro Gómez', [{ de: 'cliente', texto: 'Hola' }]);
+
+    // Sin etiquetas, el acceso para crearlas está al final de los filtros.
+    await page.goto('/inicio');
+    const lista = page.getByRole('region', { name: 'Lista de chats' });
+    await lista.getByRole('link', { name: 'Crear etiquetas' }).click();
+    await esperarRuta(page, '/chats/etiquetas');
+
+    await page.getByRole('button', { name: 'Nueva etiqueta' }).click();
+    const editor = page.getByRole('form', { name: 'Nueva etiqueta' });
+    await editor.getByLabel('Título').fill('Mayorista');
+    await editor.getByLabel('Descripción (opcional)').fill('Compra por cantidad');
+    await editor.getByRole('radio', { name: 'Violeta' }).click();
+    await editor.getByRole('button', { name: 'Crear etiqueta' }).click();
+    await expect(page.getByRole('region', { name: 'Tus etiquetas' }).getByText('Compra por cantidad')).toBeVisible();
+
+    // El mismo nombre, con otra mayúscula o tilde, no se repite.
+    await page.getByRole('button', { name: 'Nueva etiqueta' }).click();
+    await page.getByRole('form', { name: 'Nueva etiqueta' }).getByLabel('Título').fill('mayorista');
+    await page.getByRole('form', { name: 'Nueva etiqueta' }).getByRole('button', { name: 'Crear etiqueta' }).click();
+    await expect(page.getByText('Ya tenés una etiqueta con ese nombre.')).toBeVisible();
+
+    await page.getByRole('link', { name: '← Volver a los chats' }).click();
+    await esperarRuta(page, '/inicio');
+    await abrirChat(page, 'Lucía Torres');
+    const chat = page.getByRole('region', { name: 'Chat con Lucía Torres' });
+    await chat.getByRole('button', { name: 'Etiquetar' }).click();
+    await chat.getByRole('checkbox', { name: /Mayorista/ }).check();
+    await expect(chat.getByRole('list', { name: 'Etiquetas del chat' })).toContainText('Mayorista');
+    await page.keyboard.press('Escape');
+
+    // El filtro de la etiqueta deja sólo los chats que la tienen (en el celular, volviendo a la lista).
+    await chat.getByRole('button', { name: /Volver a los chats|Cerrar el chat/ }).filter({ visible: true }).click();
+    await lista.getByRole('button', { name: 'Mayorista · 1' }).click();
+    await expect(lista.getByRole('button', { name: /Lucía Torres/ })).toContainText('Mayorista');
+    await expect(lista.getByRole('button', { name: /Pedro Gómez/ })).toBeHidden();
+
+    // La API no deja etiquetar un chat de otra cuenta ni con una etiqueta ajena.
+    const etiquetas = (await (await context.request.get(`${API_URL}/etiquetas`)).json()) as Array<{ id: string }>;
+    const otro = await browser.newContext();
+    await loginDev(otro.request, emailUnico('otro-etiquetas'));
+    const ajeno = await otro.request.put(`${API_URL}/chats/${id}/etiquetas`, { data: { etiquetaIds: [] } });
+    expect(ajeno.status()).toBe(404);
+    expect((await otro.request.patch(`${API_URL}/etiquetas/${etiquetas[0]!.id}`, { data: { color: 'rojo' } })).status()).toBe(404);
+    expect(await (await otro.request.get(`${API_URL}/etiquetas`)).json()).toEqual([]);
     await otro.close();
   });
 });
