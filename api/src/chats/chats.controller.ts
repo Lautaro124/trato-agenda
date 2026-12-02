@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Sse, UseGuards, type MessageEvent } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Sse, UseGuards, type MessageEvent } from '@nestjs/common';
 import type { Observable } from 'rxjs';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -16,6 +16,7 @@ import {
   type ListaChats,
   type MensajeChat,
 } from './chats.types.js';
+import { EtiquetarChatDto } from './etiquetas.types.js';
 
 /** Módulo de Chats (LAU-81). Todo del usuario autenticado. */
 @Controller('chats')
@@ -63,6 +64,12 @@ export class ChatsController {
   @HttpCode(HttpStatus.OK)
   trato(@CurrentUser() user: User, @Param('id') id: string, @Body() dto: CambiarTratoDto): Promise<ChatResumen> {
     return this.chats.cambiarTrato(user.id, id, dto);
+  }
+
+  /** Las etiquetas manuales del chat: reemplaza las que tenía. */
+  @Put(':id/etiquetas')
+  etiquetar(@CurrentUser() user: User, @Param('id') id: string, @Body() dto: EtiquetarChatDto): Promise<ChatResumen> {
+    return this.chats.etiquetar(user.id, id, dto);
   }
 
   /** Un mensaje del dueño al cliente, por su WhatsApp. */

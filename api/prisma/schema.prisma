@@ -96,6 +96,11 @@ model User {
   configPreguntas       ConfiguracionPreguntas?
   imagenesPregunta      ImagenPregunta[]
   configRecomendaciones ConfiguracionRecomendaciones?
+  etiquetasChat         EtiquetaChat[]
+  /// Qué etiquetas automáticas de Trato muestra la lista de chats, además
+  /// de Todos, Vos y Bot (claves en src/chats/etiquetas.rules.ts). Las demás
+  /// son las etiquetas manuales del dueño.
+  etiquetasTrato        String[]              @default(["te_espera", "atajo_convertidos"])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -267,6 +272,7 @@ model Conversation {
 
   etapaChat        EtapaChat?
   interesProductos InteresProducto[]
+  etiquetas        EtiquetaDeChat[]
 
   /// Cuándo se le avisó a este cliente que el vendedor no está disponible
   /// (LAU-37). Fuera del horario de atención se avisa una vez por cierre.
@@ -305,6 +311,39 @@ model Conversation {
 
   @@unique([userId, remoteJid])
   @@index([userId, ultimoMensajeAt])
+}
+
+/// Una etiqueta de chats que arma el dueño, como las de WhatsApp Business:
+/// nombre, color (una clave de la paleta en src/chats/etiquetas.rules.ts) y
+/// una descripción para acordarse de cuándo usarla. Sólo la ve el dueño: el
+/// asistente no la lee.
+model EtiquetaChat {
+  id          String  @id @default(cuid())
+  userId      String
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nombre      String
+  descripcion String?
+  color       String
+
+  chats EtiquetaDeChat[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, nombre])
+}
+
+/// Qué etiquetas le puso el dueño a cada chat. Se va con el chat o con la etiqueta.
+model EtiquetaDeChat {
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  etiquetaId     String
+  etiqueta       EtiquetaChat @relation(fields: [etiquetaId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([conversationId, etiquetaId])
+  @@index([etiquetaId])
 }
 
 /// Un mensaje del historial de una Conversation, en el shape que espera

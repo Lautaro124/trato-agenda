@@ -11,19 +11,22 @@ function porcentaje(parte: number, total: number): string {
 
 /**
  * Los indicadores rápidos de Inicio. Cada uno es un atajo: filtra la lista de
- * chats a lo que cuenta.
+ * chats a lo que cuenta. El de conversión filtra sólo si se prendió en la
+ * configuración de etiquetas; si no, es un dato y nada más.
  */
 export function Indicadores({
   indicadores,
   teEsperan,
   activo,
   onElegir,
+  convertidosFiltra,
 }: Readonly<{
   indicadores: IndicadoresChats | null;
   /** Chats que atendés vos y esperan respuesta, de la lista. */
   teEsperan: number;
   activo: AtajoIndicador | null;
   onElegir: (atajo: AtajoIndicador) => void;
+  convertidosFiltra: boolean;
 }>) {
   const i = indicadores;
   const periodo = i ? `en los últimos ${i.dias} días` : "";
@@ -53,7 +56,7 @@ export function Indicadores({
       />
       <Atajo
         activo={activo === "convertidos"}
-        onClick={() => onElegir("convertidos")}
+        onClick={convertidosFiltra ? () => onElegir("convertidos") : undefined}
         valor={i ? porcentaje(i.convertidos, i.nuevos) : "–"}
         label={i?.conversionA === "turno" ? "chat a turno" : "chat a venta"}
         titulo={
@@ -75,27 +78,38 @@ function Atajo({
   extra,
 }: Readonly<{
   activo: boolean;
-  onClick: () => void;
+  /** Sin acción, se muestra como dato y no como botón. */
+  onClick?: () => void;
   valor: ReactNode;
   label: string;
   titulo: string;
   extra?: ReactNode;
 }>) {
+  const contenido = (
+    <>
+      <span className="font-display text-[18px] font-bold text-ink [@media(max-height:820px)]:text-[16px]">{valor}</span>
+      <span className="text-[13px] font-semibold text-ink-secondary">{label}</span>
+      {extra}
+      <span className="sr-only">. {titulo}</span>
+    </>
+  );
+  const base = "inline-flex min-h-11 items-center gap-2 rounded-full border bg-card px-3.5 text-left [@media(max-height:820px)]:min-h-9";
+  if (!onClick) {
+    return (
+      <span title={titulo} className={cn(base, "border-line")}>
+        {contenido}
+      </span>
+    );
+  }
   return (
     <button
       type="button"
       aria-pressed={activo}
       title={titulo}
       onClick={onClick}
-      className={cn(
-        "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border bg-card px-3.5 text-left [@media(max-height:820px)]:min-h-9",
-        activo ? "border-2 border-primary px-[13px]" : "border-line hover:bg-sunken",
-      )}
+      className={cn(base, "cursor-pointer", activo ? "border-2 border-primary px-[13px]" : "border-line hover:bg-sunken")}
     >
-      <span className="font-display text-[18px] font-bold text-ink [@media(max-height:820px)]:text-[16px]">{valor}</span>
-      <span className="text-[13px] font-semibold text-ink-secondary">{label}</span>
-      {extra}
-      <span className="sr-only">. {titulo}</span>
+      {contenido}
     </button>
   );
 }

@@ -21,6 +21,8 @@ import type { EstadoChat } from '../performance/lectura.rules.js';
 import type { Etapa } from '../performance/etapas.rules.js';
 import type { AccionChat, AnalisisVenta, Temperatura } from './analisis.rules.js';
 import type { AtencionChat } from './atencion.js';
+import type { EtiquetaTrato } from './etiquetas.rules.js';
+import type { EtiquetaChatPublica } from './etiquetas.types.js';
 import { ESTADOS_TRATO, type EstadoTrato } from './trato.rules.js';
 
 /** Tope de un mensaje que el dueño manda desde el panel (sincronizado con web/src/lib/chats.ts). */
@@ -50,11 +52,17 @@ export type ChatResumen = {
   tema: { tipo: 'producto' | 'tema'; texto: string } | null;
   /** Por qué necesita al dueño ahora; null si el bot se encarga. */
   accion: AccionChat | null;
+  /** Ids de las etiquetas que le puso el dueño, en el orden de sus etiquetas. */
+  etiquetas: string[];
 };
 
 export type ListaChats = {
   chats: ChatResumen[];
   cuenta: { todos: number; asistente: number; humana: number };
+  /** Todas las etiquetas del dueño: los filtros de la lista y lo que se puede poner en un chat. */
+  etiquetas: EtiquetaChatPublica[];
+  /** Las etiquetas automáticas de Trato que el dueño prendió (además de Todos, Vos y Bot). */
+  etiquetasTrato: EtiquetaTrato[];
 };
 
 export type MensajeChat = MensajePublico & { id: string };

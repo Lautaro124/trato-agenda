@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
+import { EtiquetaManual, etiquetasDelChat, PuntoEtiqueta, RUTA_ETIQUETAS } from "@/components/chats/EtiquetasChat";
 import { EtiquetaVenta } from "@/components/chats/EtiquetaVenta";
 import { Badge } from "@/components/ui/Badge";
 import {
+  ACCIONES,
   contextoDe,
   demoraDe,
   ETAPAS_VISIBLES,
@@ -14,23 +17,44 @@ import {
   type ChatResumen,
   type EtapaVenta,
   type ListaChats as Lista,
-  ACCIONES,
   TEMPERATURAS,
   type Temperatura,
   type Tono,
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
+import type { EtiquetaChat, EtiquetaTrato } from "@/lib/etiquetas";
 
-/** Quién contesta, la etapa de la venta (cuentas de ventas), los que necesitan al dueño o con turno (agenda). */
-export type Filtro = "todos" | "accion" | AtencionChat | EtapaVenta | "cancelado" | "con_turno";
+/**
+ * De Trato van siempre Todos, Vos y Bot; el resto de lo automático (Necesitan
+ * acción, etapas…) se prende en la configuración de etiquetas. Después van tus
+ * etiquetas manuales. "Pagado" y "con turno" se eligen desde el indicador de
+ * conversión.
+ */
+export type Filtro = "todos" | "accion" | AtencionChat | EtapaVenta | "cancelado" | "con_turno" | `etiqueta:${string}`;
+
+/** El filtro de una etiqueta manual. */
+export function filtroDeEtiqueta(id: string): Filtro {
+  return `etiqueta:${id}`;
+}
+
+/** Los filtros que no tienen chip propio: se muestran sólo mientras están elegidos (vienen de un indicador). */
+const FILTROS_DE_INDICADOR: Partial<Record<Filtro, string>> = {
+  pagado: "Pagado",
+  con_turno: "Con turno",
+};
 
 const FILTROS: Array<{ id: Filtro; label: string }> = [
   { id: "todos", label: "Todos" },
-  { id: "asistente", label: "Bot" },
   { id: "humana", label: "Vos" },
+  { id: "asistente", label: "Bot" },
 ];
 
 const FILTRO_ACCION: { id: Filtro; label: string } = { id: "accion", label: "Necesitan acción" };
+
+const FILTROS_VENTA: Array<{ id: Filtro; label: string }> = [
+  ...ETAPAS_VISIBLES.map((etapa) => ({ id: etapa.id, label: etapa.label })),
+  { id: "cancelado", label: "Cancelado" },
+];
 
 const TONOS_PUNTO: Record<Tono, string> = {
   neutral: "bg-muted",
@@ -50,13 +74,8 @@ const TONOS_TEXTO: Record<Tono, string> = {
   danger: "text-danger-text",
 };
 
-const FILTROS_VENTA: Array<{ id: Filtro; label: string }> = [
-  ...ETAPAS_VISIBLES.map((etapa) => ({ id: etapa.id, label: etapa.label })),
-  { id: "cancelado", label: "Cancelado" },
-];
-
 /** El chip elegido va oscuro; "Necesitan acción" con chats pendientes se resalta para que se vea. */
-function estiloDeFiltro(elegido: boolean, resaltado: boolean): string {
+function estiloDeFiltro(elegido: boolean, resaltado = false): string {
   if (elegido) return "border-ink bg-ink text-white";
   if (resaltado) return "border-primary bg-primary-subtle text-primary-active hover:bg-sunken";
   return "border-line bg-card text-ink-secondary hover:bg-sunken";
@@ -84,6 +103,7 @@ function pasaFiltro(chat: ChatResumen, filtro: Filtro): boolean {
   if (filtro === "accion") return chat.accion !== null;
   if (filtro === "asistente" || filtro === "humana") return chat.atencion === filtro;
   if (filtro === "con_turno") return chat.turno !== null;
+  if (filtro.startsWith("etiqueta:")) return chat.etiquetas.includes(filtro.slice("etiqueta:".length));
   return etiquetaDeVenta(chat)?.id === filtro;
 }
 
@@ -95,7 +115,7 @@ export function coincide(chat: ChatResumen, filtro: Filtro, busqueda: string): b
   return plano(chat.nombre ?? "").includes(q) || (digitos !== "" && (chat.telefono ?? "").includes(digitos));
 }
 
-/** La lista de chats con buscador, filtro Bot/Vos y, en ventas, filtro por etapa. */
+/** La lista de chats con buscador, filtros Todos/Vos/Bot y tus etiquetas, como en WhatsApp. */
 export function ListaChats({
   lista,
   filtro,
@@ -119,21 +139,30 @@ export function ListaChats({
       : id === "asistente" || id === "humana"
         ? lista.cuenta[id]
         : lista.chats.filter((chat) => pasaFiltro(chat, id)).length;
-  // Las etapas se muestran sólo en una cuenta de ventas (los chats traen su etapa, su trato o su análisis).
+  const activas = new Set<EtiquetaTrato>(lista.etiquetasTrato);
+  // Lo de ventas se muestra sólo en una cuenta de ventas (los chats traen su etapa, su trato o su análisis).
   const ventas = lista.chats.some(
     (chat) => chat.venta !== null || chat.trato !== null || chat.temperatura !== null || chat.accion !== null,
   );
+  const conAccion = ventas && activas.has("necesitan_accion");
   const visibles = lista.chats.filter((chat) => coincide(chat, filtro, busqueda));
-  const conAccion = lista.chats.filter((chat) => chat.accion !== null).length;
-  const filtros = ventas ? [FILTROS[0]!, FILTRO_ACCION, ...FILTROS.slice(1), ...FILTROS_VENTA] : FILTROS;
+  const filtros: Array<{ id: Filtro; label: string }> = [
+    FILTROS[0]!,
+    ...(conAccion ? [FILTRO_ACCION] : []),
+    ...FILTROS.slice(1),
+    ...(ventas && activas.has("etapas") ? FILTROS_VENTA : []),
+  ];
+  const deIndicador = FILTROS_DE_INDICADOR[filtro];
+  if (deIndicador && !filtros.some((f) => f.id === filtro)) filtros.push({ id: filtro, label: deIndicador });
+  const pendientes = lista.chats.filter((chat) => chat.accion !== null).length;
   // En "Todos", lo que necesita al dueño va primero y separado de lo que sigue el bot.
-  const agrupar = ventas && filtro === "todos" && visibles.some((chat) => chat.accion !== null);
-  const grupos = agrupar
-    ? [
-        { titulo: "Necesitan acción", chats: visibles.filter((chat) => chat.accion !== null) },
-        { titulo: "Los sigue el bot", chats: visibles.filter((chat) => chat.accion === null) },
-      ].filter((grupo) => grupo.chats.length > 0)
-    : [{ titulo: null, chats: visibles }];
+  const grupos =
+    conAccion && filtro === "todos" && visibles.some((chat) => chat.accion !== null)
+      ? [
+          { titulo: "Necesitan acción", chats: visibles.filter((chat) => chat.accion !== null) },
+          { titulo: "Los sigue el bot", chats: visibles.filter((chat) => chat.accion === null) },
+        ].filter((grupo) => grupo.chats.length > 0)
+      : [{ titulo: null, chats: visibles }];
 
   return (
     <section
@@ -158,7 +187,7 @@ export function ListaChats({
         </label>
         <div
           role="group"
-          aria-label={ventas ? "Filtrar por quién contesta o por etapa de la venta" : "Filtrar por quién contesta"}
+          aria-label="Filtrar chats por quién contesta o por etiqueta"
           data-tutorial="filtro-chats"
           className="flex gap-2 overflow-x-auto pb-0.5"
         >
@@ -170,12 +199,42 @@ export function ListaChats({
               onClick={() => onFiltro(id)}
               className={cn(
                 "h-8 flex-none rounded-full border px-3 text-[13px] font-semibold whitespace-nowrap",
-                estiloDeFiltro(filtro === id, id === "accion" && conAccion > 0),
+                estiloDeFiltro(filtro === id, id === "accion" && pendientes > 0),
               )}
             >
               {label} · {cuenta(id)}
             </button>
           ))}
+          {lista.etiquetas.map((etiqueta) => {
+            const id = filtroDeEtiqueta(etiqueta.id);
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={filtro === id}
+                title={etiqueta.descripcion ?? undefined}
+                onClick={() => onFiltro(filtro === id ? "todos" : id)}
+                className={cn(
+                  "inline-flex h-8 flex-none items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold whitespace-nowrap",
+                  estiloDeFiltro(filtro === id),
+                )}
+              >
+                <PuntoEtiqueta color={etiqueta.color} />
+                {etiqueta.nombre} · {cuenta(id)}
+              </button>
+            );
+          })}
+          <Link
+            href={RUTA_ETIQUETAS}
+            aria-label={lista.etiquetas.length === 0 ? "Crear etiquetas" : "Administrar etiquetas"}
+            title={lista.etiquetas.length === 0 ? "Crear etiquetas" : "Administrar etiquetas"}
+            className="inline-flex h-8 flex-none items-center gap-1 rounded-full border border-dashed border-line-strong px-3 text-[13px] font-semibold whitespace-nowrap text-ink-secondary hover:bg-sunken"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden>
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            {lista.etiquetas.length === 0 && "Etiquetas"}
+          </Link>
         </div>
       </div>
 
@@ -189,7 +248,14 @@ export function ListaChats({
             )}
             <ul>
               {grupo.chats.map((chat) => (
-                <FilaChat key={chat.id} chat={chat} activo={chat.id === seleccionado} onElegir={onElegir} />
+                <FilaChat
+                  key={chat.id}
+                  chat={chat}
+                  etiquetas={etiquetasDelChat(chat.etiquetas, lista.etiquetas)}
+                  activas={activas}
+                  activo={chat.id === seleccionado}
+                  onElegir={onElegir}
+                />
               ))}
             </ul>
           </section>
@@ -228,11 +294,33 @@ const TONOS_ETIQUETA: Record<Tono, string> = {
   danger: "bg-danger-subtle text-danger-text",
 };
 
-function FilaChat({ chat, activo, onElegir }: Readonly<{ chat: ChatResumen; activo: boolean; onElegir: (id: string) => void }>) {
+/** Con "Necesitan acción" se ve el motivo (te espera o lista para cerrar); si no, sólo "Te espera" si está prendido. */
+function accionVisible(chat: ChatResumen, activas: ReadonlySet<EtiquetaTrato>): { label: string; tono: Tono } | null {
+  if (activas.has("necesitan_accion") && chat.accion) return ACCIONES[chat.accion];
+  if (activas.has("te_espera") && chat.teEspera) return ACCIONES.te_espera;
+  return null;
+}
+
+function FilaChat({
+  chat,
+  etiquetas,
+  activas,
+  activo,
+  onElegir,
+}: Readonly<{
+  chat: ChatResumen;
+  etiquetas: EtiquetaChat[];
+  /** Las etiquetas de Trato prendidas en la configuración. */
+  activas: ReadonlySet<EtiquetaTrato>;
+  activo: boolean;
+  onElegir: (id: string) => void;
+}>) {
   const contexto = contextoDe(chat);
-  const etiqueta = etiquetaDeVenta(chat);
-  const demora = demoraDe(chat);
-  const accion = chat.accion ? ACCIONES[chat.accion] : null;
+  const etapa = activas.has("etapas") ? etiquetaDeVenta(chat) : null;
+  const demora = activas.has("etapas") ? demoraDe(chat) : null;
+  const temperatura = activas.has("temperatura") ? chat.temperatura : null;
+  const tema = activas.has("tema") ? chat.tema : null;
+  const accion = accionVisible(chat, activas);
   return (
     <li className="border-b border-sunken last:border-b-0">
       <button
@@ -261,17 +349,22 @@ function FilaChat({ chat, activo, onElegir }: Readonly<{ chat: ChatResumen; acti
               {accion.label}
             </span>
           )}
-          <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-            {chat.temperatura && <EtiquetaTemperatura temperatura={chat.temperatura} />}
-            {etiqueta && <EtiquetaVenta etiqueta={etiqueta} />}
-            {chat.tema && (
-              <span className="inline-flex h-[22px] max-w-full items-center truncate rounded-full border border-line px-2 text-xs font-semibold text-ink-secondary">
-                {chat.tema.texto}
-              </span>
-            )}
-            {demora && <span className="text-xs font-semibold text-ink-secondary">{demora}</span>}
-            {!etiqueta && contexto && <span className="text-xs text-ink-secondary">{contexto}</span>}
-          </span>
+          {(etiquetas.length > 0 || temperatura || etapa || tema || demora || contexto) && (
+            <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+              {etiquetas.map((etiqueta) => (
+                <EtiquetaManual key={etiqueta.id} etiqueta={etiqueta} />
+              ))}
+              {temperatura && <EtiquetaTemperatura temperatura={temperatura} />}
+              {etapa && <EtiquetaVenta etiqueta={etapa} />}
+              {tema && (
+                <span className="inline-flex h-[22px] max-w-full items-center truncate rounded-full border border-line px-2 text-xs font-semibold text-ink-secondary">
+                  {tema.texto}
+                </span>
+              )}
+              {demora && <span className="text-xs font-semibold text-ink-secondary">{demora}</span>}
+              {!etapa && contexto && <span className="text-xs text-ink-secondary">{contexto}</span>}
+            </span>
+          )}
         </span>
       </button>
     </li>

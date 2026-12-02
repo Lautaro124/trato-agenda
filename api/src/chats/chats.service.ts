@@ -36,6 +36,8 @@ import type {
   MensajeChat,
   ProductoDeInteres,
 } from './chats.types.js';
+import type { EtiquetarChatDto } from './etiquetas.types.js';
+import { etiquetasPropias, leerEtiquetasTrato, listarEtiquetas } from './etiquetas.service.js';
 import { estadoDelTrato, pasoParaTrato, type UltimoPedido } from './trato.rules.js';
 import { accionDe, analisisGuardado, temperaturaDe, type AnalisisVenta } from './analisis.rules.js';
 import { TEMAS } from '../performance/preguntas.rules.js';
@@ -93,7 +95,7 @@ export class ChatsService {
 
   async listar(userId: string, ahora: Date = new Date()): Promise<ListaChats> {
     const donde = this.dondeDelDueno(userId);
-    const [filas, porAtencion] = await Promise.all([
+    const [filas, porAtencion, etiquetas, etiquetasTrato] = await Promise.all([
       this.prisma.conversation.findMany({
         where: donde,
         orderBy: { ultimoMensajeAt: 'desc' },
@@ -101,10 +103,17 @@ export class ChatsService {
         select: SELECT_FILA,
       }),
       this.prisma.conversation.groupBy({ by: ['atencion'], where: donde, _count: { _all: true } }),
+      listarEtiquetas(this.prisma, userId),
+      leerEtiquetasTrato(this.prisma, userId),
     ]);
     const humana = porAtencion.find((grupo) => grupo.atencion === 'humana')?._count._all ?? 0;
     const todos = porAtencion.reduce((suma, grupo) => suma + grupo._count._all, 0);
-    return { chats: await this.resumir(userId, filas, ahora), cuenta: { todos, humana, asistente: todos - humana } };
+    return {
+      chats: await this.resumir(userId, filas, ahora),
+      cuenta: { todos, humana, asistente: todos - humana },
+      etiquetas,
+      etiquetasTrato,
+    };
   }
 
   async detalle(userId: string, conversationId: string, ahora: Date = new Date()): Promise<DetalleChat> {
@@ -204,6 +213,25 @@ export class ChatsService {
    * chats donde el dueño tomó el control y cuántos de los nuevos terminaron
    * en una venta pagada (ventas) o en un turno (agenda).
    */
+  /**
+   * Las etiquetas manuales del chat: quedan exactamente las que manda el
+   * dueño. Se toca el chat para que el stream avise a las otras pestañas.
+   */
+  async etiquetar(userId: string, conversationId: string, dto: EtiquetarChatDto): Promise<ChatResumen> {
+    await this.delDueno(userId, conversationId);
+    const ids = await etiquetasPropias(this.prisma, userId, dto.etiquetaIds);
+    await this.prisma.$transaction([
+      this.prisma.etiquetaDeChat.deleteMany({ where: { conversationId, etiquetaId: { notIn: ids } } }),
+      this.prisma.etiquetaDeChat.createMany({
+        data: ids.map((etiquetaId) => ({ conversationId, etiquetaId })),
+        skipDuplicates: true,
+      }),
+      this.prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } }),
+    ]);
+    const [chat] = await this.resumir(userId, [await this.delDueno(userId, conversationId)], new Date());
+    return chat!;
+  }
+
   async indicadores(userId: string, ahora: Date = new Date()): Promise<IndicadoresChats> {
     const desde = new Date(ahora.getTime() - DIAS_INDICADORES * 24 * 60 * 60_000);
     const donde = this.dondeDelDueno(userId);
@@ -479,7 +507,7 @@ export class ChatsService {
     if (filas.length === 0) return [];
     const ids = filas.map((fila) => fila.id);
     const [esVentas, telefonoDe] = await Promise.all([this.esVentas(userId), this.telefonos(userId, filas)]);
-    const [ultimos, turnos, ventas, etapas, ultimosPedidos, intereses] = await Promise.all([
+    const [ultimos, turnos, ventas, etapas, ultimosPedidos, intereses, etiquetados] = await Promise.all([
       this.prisma.$queryRaw<UltimoMensaje[]>`
         SELECT c."id" AS "conversationId", m."role", m."content", m."createdAt"
         FROM "Conversation" c
@@ -523,7 +551,14 @@ export class ChatsService {
             select: { conversationId: true, producto: { select: { nombre: true } } },
           })
         : Promise.resolve([]),
+      this.prisma.etiquetaDeChat.findMany({
+        where: { conversationId: { in: ids }, etiqueta: { userId } },
+        orderBy: { etiqueta: { createdAt: 'asc' } },
+        select: { conversationId: true, etiquetaId: true },
+      }),
     ]);
+    const etiquetasDe = new Map<string, string[]>();
+    for (const fila of etiquetados) etiquetasDe.set(fila.conversationId, [...(etiquetasDe.get(fila.conversationId) ?? []), fila.etiquetaId]);
     const productoDe = new Map(intereses.map((fila) => [fila.conversationId, fila.producto.nombre]));
     const etapaDe = new Map(etapas.map((fila) => [fila.conversationId, fila]));
     const pedidoFinalDe = new Map(ultimosPedidos.map((fila) => [fila.conversationId, fila]));
@@ -561,6 +596,7 @@ export class ChatsService {
         temperatura,
         tema,
         accion: accionDe({ teEspera, trato, temperatura, abandonado: venta?.estado === 'abandonado' }),
+        etiquetas: etiquetasDe.get(fila.id) ?? [],
       };
     });
   }
