@@ -102,7 +102,7 @@ export class EtiquetasService {
     await this.guardando(() => this.prisma.etiquetaChat.updateMany({ where: { id: etiquetaId, userId }, data }));
     // Los chats que la tienen cambian cómo se ven: se tocan para que el stream de Chats avise.
     await this.tocarChats(userId, etiquetaId);
-    const [actualizada] = (await this.listar(userId)).filter((etiqueta) => etiqueta.id === etiquetaId);
+    const actualizada = (await this.listar(userId)).find((etiqueta) => etiqueta.id === etiquetaId);
     if (!actualizada) throw new NotFoundException('No existe esa etiqueta.');
     return actualizada;
   }

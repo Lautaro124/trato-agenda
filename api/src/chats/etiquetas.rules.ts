@@ -30,8 +30,7 @@ export function limpiarNombreEtiqueta(nombre: string): string {
 
 /** Vacía cuenta como sin descripción. */
 export function limpiarDescripcionEtiqueta(descripcion: string | null | undefined): string | null {
-  const limpia = descripcion?.trim() ?? '';
-  return limpia ? limpia : null;
+  return descripcion?.trim() || null;
 }
 
 /** Para comparar nombres: sin mayúsculas ni tildes ("Envío" y "envio" son la misma etiqueta). */

@@ -90,11 +90,8 @@ export function SelectorEtiquetas({
       </button>
 
       {abierto && (
-        <div
-          role="group"
-          aria-label="Etiquetas del chat"
-          className="absolute right-0 z-20 mt-1.5 flex w-64 max-w-[calc(100vw-2rem)] flex-col rounded-lg border border-line bg-card py-1.5 shadow-md"
-        >
+        <fieldset className="absolute right-0 z-20 mt-1.5 flex w-64 max-w-[calc(100vw-2rem)] min-w-0 flex-col rounded-lg border border-line bg-card py-1.5 shadow-md">
+          <legend className="sr-only">Etiquetas del chat</legend>
           {etiquetas.length === 0 ? (
             <p className="px-3 py-2 text-[13px] text-ink-secondary">
               Todavía no tenés etiquetas. Creá las que uses para ordenar tus chats.
@@ -131,7 +128,7 @@ export function SelectorEtiquetas({
           >
             {etiquetas.length === 0 ? "Crear etiquetas" : "Administrar etiquetas"}
           </Link>
-        </div>
+        </fieldset>
       )}
     </div>
   );

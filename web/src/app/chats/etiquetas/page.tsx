@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { PuntoEtiqueta } from "@/components/chats/EtiquetasChat";
 import { INPUT, LABEL } from "@/components/productos/EditorProducto";
@@ -212,7 +212,7 @@ function Etiquetas({ esVentas }: Readonly<{ esVentas: boolean }>) {
               ),
             )}
           </ul>
-          {edicion && edicion.id === null && (
+          {edicion?.id === null && (
             <div className={cn(etiquetas.length > 0 && "border-t border-line")}>
               <Editor edicion={edicion} guardando={guardando} onCambio={setEdicion} onGuardar={() => void guardar()} onCancelar={() => setEdicion(null)} />
             </div>
@@ -308,6 +308,11 @@ function Editor({
   onGuardar: () => void;
   onCancelar: () => void;
 }>) {
+  const titulo = useRef<HTMLInputElement>(null);
+  // Al abrir el editor (por un clic en "Nueva etiqueta" o "Editar") se escribe directo en el título.
+  useEffect(() => {
+    titulo.current?.focus();
+  }, []);
   const cambiar = (parcial: Partial<DatosEtiqueta>) => onCambio({ ...edicion, datos: { ...edicion.datos, ...parcial } });
   return (
     <form
@@ -321,7 +326,7 @@ function Editor({
       <label>
         <span className={LABEL}>Título</span>
         <input
-          autoFocus
+          ref={titulo}
           required
           maxLength={LARGO_MAX_NOMBRE_ETIQUETA}
           value={edicion.datos.nombre}

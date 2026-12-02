@@ -294,6 +294,13 @@ const TONOS_ETIQUETA: Record<Tono, string> = {
   danger: "bg-danger-subtle text-danger-text",
 };
 
+/** Con "Necesitan acción" se ve el motivo (te espera o lista para cerrar); si no, sólo "Te espera" si está prendido. */
+function accionVisible(chat: ChatResumen, activas: ReadonlySet<EtiquetaTrato>): { label: string; tono: Tono } | null {
+  if (activas.has("necesitan_accion") && chat.accion) return ACCIONES[chat.accion];
+  if (activas.has("te_espera") && chat.teEspera) return ACCIONES.te_espera;
+  return null;
+}
+
 function FilaChat({
   chat,
   etiquetas,
@@ -313,13 +320,7 @@ function FilaChat({
   const demora = activas.has("etapas") ? demoraDe(chat) : null;
   const temperatura = activas.has("temperatura") ? chat.temperatura : null;
   const tema = activas.has("tema") ? chat.tema : null;
-  // Con "Necesitan acción" se ve el motivo (te espera o lista para cerrar); si no, sólo "Te espera" si está prendido.
-  const accion =
-    activas.has("necesitan_accion") && chat.accion
-      ? ACCIONES[chat.accion]
-      : activas.has("te_espera") && chat.teEspera
-        ? ACCIONES.te_espera
-        : null;
+  const accion = accionVisible(chat, activas);
   return (
     <li className="border-b border-sunken last:border-b-0">
       <button
