@@ -132,7 +132,7 @@ jobs:
           persist-credentials: false
 
       - name: Revisar dependencias que agrega el PR
-        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
           # Licencias que obligarían a liberar el código del producto.
@@ -176,7 +176,7 @@ jobs:
 
       - name: Escanear con Grype
         id: grype
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: trato-${{ matrix.servicio }}:scan
           # Sólo lo que tiene arreglo publicado: lo demás no es accionable.
