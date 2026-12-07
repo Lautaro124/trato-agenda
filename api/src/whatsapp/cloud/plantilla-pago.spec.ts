@@ -27,7 +27,7 @@ describe('estadoDePlantilla', () => {
       estadoDePlantilla({
         ...APROBADA,
         formato: null,
-        componentes: [{ type: 'body', text: PLANTILLA_PAGO.cuerpo.replace('\n', '\r\n\r\n') }],
+        componentes: [{ type: 'body', text: PLANTILLA_PAGO.cuerpo.replaceAll('\n', '\r\n\r\n') }],
       }),
     ).toBe('aprobada');
   });

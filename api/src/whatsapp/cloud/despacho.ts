@@ -63,6 +63,7 @@ export class EnviosEnCurso {
   }
 
   async esperar(userId: string): Promise<void> {
-    await Promise.allSettled(this.porCuenta.get(userId) ?? []);
+    const enCurso = this.porCuenta.get(userId);
+    if (enCurso) await Promise.allSettled(Array.from(enCurso));
   }
 }

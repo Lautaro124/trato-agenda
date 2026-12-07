@@ -235,7 +235,7 @@ export function BandejaChats({
 
   const agregarMensaje = (chatId: string, mensaje: MensajeChat) =>
     setDetalle((previo) =>
-      previo && previo.chat.id === chatId && !previo.mensajes.some((m) => m.id === mensaje.id)
+      previo?.chat.id === chatId && !previo.mensajes.some((m) => m.id === mensaje.id)
         ? { ...previo, mensajes: [...previo.mensajes, mensaje] }
         : previo,
     );

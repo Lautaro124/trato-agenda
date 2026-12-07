@@ -334,7 +334,8 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     IMPORTACION_HOSTS_DE_PRUEBA: hostsDePrueba,
     WHATSAPP_ESCRIBIENDO_VENCE_SEGUNDOS: escribiendoVenceSegundos,
     ...meta,
-    META_PLANTILLA_PAGO_AUTOMATICA: String(raw.META_PLANTILLA_PAGO_AUTOMATICA ?? '').trim() === 'true',
+    META_PLANTILLA_PAGO_AUTOMATICA:
+      typeof raw.META_PLANTILLA_PAGO_AUTOMATICA === 'string' && raw.META_PLANTILLA_PAGO_AUTOMATICA.trim() === 'true',
     META_GRAPH_URL: metaGraphUrl,
     META_GRAPH_VERSION: metaGraphVersion,
     EMAIL_API_KEY: String(raw.EMAIL_API_KEY ?? ''),

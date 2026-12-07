@@ -150,9 +150,11 @@ export function explicacionDe({ estado, deTrato, rechazo }: Plantilla, conectada
   }
 }
 
+const EDITABLES: ReadonlySet<string> = new Set(["borrador", "rechazada", "no_existe", "otra_categoria"]);
+
 /** Copia de `esEditable` en la API, sólo para las propias. */
 export function esEditable({ deTrato, estado }: Pick<Plantilla, "deTrato" | "estado">): boolean {
-  return !deTrato && ["borrador", "rechazada", "no_existe", "otra_categoria"].includes(estado);
+  return !deTrato && EDITABLES.has(estado);
 }
 
 const VARIABLE = /\{\w+\}/g;
@@ -166,25 +168,43 @@ export function problemaDe({ nombre, envio, texto: original }: DatosPlantilla, v
   const enMeta = texto.replace(VARIABLE, () => `{{${++numero}}}`);
   if (Math.max(texto.length, enMeta.length) > LARGO_MAX_TEXTO) return "El texto puede tener hasta 1.024 caracteres.";
   for (const clave of variablesUsadas(texto)) {
-    const deTrato = variableDeTrato(clave);
-    if (deTrato) {
-      if (!deTrato.envios.includes(envio)) {
-        return `«${deTrato.etiqueta}» no está disponible para esta forma de envío. Sacala del texto.`;
-      }
-      continue;
-    }
-    const propia = variables.find((variable) => variable.clave === clave);
-    if (!propia) return `La variable {${clave}} no existe. Creala o sacala del texto.`;
-    if (propia.tipo === "enviar" && envio !== "manual") {
-      return `«${propia.etiqueta}» se escribe al enviar, pero esta plantilla sale sola. Usá una variable con valor fijo o elegí «La mandás vos».`;
-    }
-    if (!propia.valor.trim()) return `Completá «${propia.etiqueta}».`;
+    const problema = problemaDeVariable(clave, envio, variables);
+    if (problema) return problema;
   }
+  return problemaDeLlaves(texto);
+}
+
+function problemaDeVariable(clave: string, envio: DatosPlantilla["envio"], variables: VariablePropia[]): string | null {
+  const deTrato = variableDeTrato(clave);
+  if (deTrato) {
+    return deTrato.envios.includes(envio)
+      ? null
+      : `«${deTrato.etiqueta}» no está disponible para esta forma de envío. Sacala del texto.`;
+  }
+  const propia = variables.find((variable) => variable.clave === clave);
+  if (!propia) return `La variable {${clave}} no existe. Creala o sacala del texto.`;
+  if (propia.tipo === "enviar" && envio !== "manual") {
+    return `«${propia.etiqueta}» se escribe al enviar, pero esta plantilla sale sola. Usá una variable con valor fijo o elegí «La mandás vos».`;
+  }
+  if (!propia.valor.trim()) return `Completá «${propia.etiqueta}».`;
+  return null;
+}
+
+function problemaDeLlaves(texto: string): string | null {
   if (/[{}]/.test(texto.replace(VARIABLE, ""))) return "Sacá las llaves sueltas: sólo se usan para las variables.";
   if (/^[\s\p{P}]*\{/u.test(texto)) return "El texto no puede empezar con una variable.";
-  if (/\}[\s\p{P}\p{S}]*$/u.test(texto)) return "El texto no puede terminar con una variable. Agregá unas palabras después.";
+  if (terminaConVariable(texto)) return "El texto no puede terminar con una variable. Agregá unas palabras después.";
   if (/\}\s*\{/.test(texto)) return "Poné alguna palabra entre las dos variables que están juntas.";
   return null;
+}
+
+/** Copia de `terminaConVariable` en la API: sin regex, para evitar el backtracking. */
+function terminaConVariable(texto: string): boolean {
+  for (const caracter of [...texto].reverse()) {
+    if (caracter === "}") return true;
+    if (!/[\s\p{P}\p{S}]/u.test(caracter)) return false;
+  }
+  return false;
 }
 
 /** Cómo va a quedar la clave de una variable nueva. Copia de `claveDeEtiqueta` en la API. */
@@ -194,7 +214,7 @@ export function claveDeEtiqueta(etiqueta: string): string {
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+    .replace(/^_|_$/g, ""); // Los guiones bajos ya vienen de a uno: alcanza con uno por punta.
 }
 
 /** El primer nombre, si parece uno. Copia de `nombreParaPlantilla` en la API. */
@@ -207,14 +227,21 @@ export function nombreParaPlantilla(nombre: string | null): string {
  * El texto partido en tramos fijos y datos, para resaltar los datos. Con un
  * Map y no un objeto: una variable del dueño puede llamarse como cualquier cosa.
  */
-export function partesDe(texto: string, valores: ReadonlyMap<string, string>): { texto: string; dato: boolean }[] {
-  return texto
-    .split(/(\{\w+\})/)
-    .filter((parte) => parte !== "")
-    .map((parte) => {
+/** `posicion`: dónde empieza la parte en el texto original; sirve de key estable. */
+export function partesDe(
+  texto: string,
+  valores: ReadonlyMap<string, string>,
+): { texto: string; dato: boolean; posicion: number }[] {
+  const partes: { texto: string; dato: boolean; posicion: number }[] = [];
+  let posicion = 0;
+  for (const parte of texto.split(/(\{\w+\})/)) {
+    if (parte !== "") {
       const valor = /^\{\w+\}$/.test(parte) ? valores.get(parte.slice(1, -1)) : undefined;
-      return valor === undefined ? { texto: parte, dato: false } : { texto: valor, dato: true };
-    });
+      partes.push(valor === undefined ? { texto: parte, dato: false, posicion } : { texto: valor, dato: true, posicion });
+    }
+    posicion += parte.length;
+  }
+  return partes;
 }
 
 /** Con qué se ve cada variable en la vista previa del editor. */

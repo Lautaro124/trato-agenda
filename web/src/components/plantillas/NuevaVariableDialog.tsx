@@ -68,6 +68,9 @@ export function NuevaVariableDialog({
     }
   };
 
+  let textoCrear = seInserta(tipo) ? "Crear e insertar" : "Crear variable";
+  if (creando) textoCrear = "Creando…";
+
   return (
     <dialog
       ref={dialogo}
@@ -119,7 +122,7 @@ export function NuevaVariableDialog({
             <label
               key={opcion.tipo}
               className={cn(
-                "flex cursor-pointer gap-3 rounded-md border p-3.5",
+                "grid cursor-pointer grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md border p-3.5",
                 tipo === opcion.tipo ? "border-primary bg-primary-subtle" : "border-line bg-card hover:bg-sunken",
               )}
             >
@@ -131,12 +134,10 @@ export function NuevaVariableDialog({
                   setTipo(opcion.tipo);
                   setError(null);
                 }}
-                className="mt-0.5 size-5 flex-none accent-[var(--color-semantic-primary-default)]"
+                className="row-span-2 mt-0.5 size-5 flex-none accent-[var(--color-semantic-primary-default)]"
               />
-              <span className="flex flex-col gap-0.5">
-                <strong className="text-sm">{opcion.titulo}</strong>
-                <span className="text-[13px] leading-[1.5] text-ink-secondary">{opcion.ayuda}</span>
-              </span>
+              <strong className="text-sm">{opcion.titulo}</strong>
+              <span className="text-[13px] leading-[1.5] text-ink-secondary">{opcion.ayuda}</span>
             </label>
           ))}
         </fieldset>
@@ -172,7 +173,7 @@ export function NuevaVariableDialog({
             Cancelar
           </Button>
           <Button type="submit" className="min-h-11" disabled={creando}>
-            {creando ? "Creando…" : seInserta(tipo) ? "Crear e insertar" : "Crear variable"}
+            {textoCrear}
           </Button>
         </div>
       </form>

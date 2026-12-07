@@ -149,6 +149,8 @@ export function EditorPlantilla({
   const usadas = [...new Set(variablesUsadas(plantilla.texto))];
   const problema = editable ? problemaDe(plantilla, variables) : null;
   const sinPreparar = plantilla.deTrato && plantilla.estado === "no_existe";
+  let textoRevision = sinPreparar ? "Preparar plantilla" : "Mandar a revisión";
+  if (ocupado) textoRevision = "Un momento…";
   const largo = plantilla.texto.trim().length;
   const conError = tono === "danger";
   const etiquetas = new Map([...variables, ...VARIABLES_TRATO].map(({ clave, etiqueta }) => [clave, `[${etiqueta}]`]));
@@ -165,15 +167,14 @@ export function EditorPlantilla({
           </h2>
           <Badge tone={tono}>{estado}</Badge>
         </div>
-        <p
-          role="status"
+        <output
           className={cn(
-            "text-sm leading-[1.55]",
+            "block text-sm leading-[1.55]",
             conError ? "rounded-sm bg-danger-subtle px-3 py-2.5 text-danger-text" : "text-ink-secondary",
           )}
         >
           {explicacionDe(plantilla, conectada)}
-        </p>
+        </output>
         <div className="-ml-3 flex flex-wrap gap-1">
           <button type="button" disabled={ocupado} onClick={onDuplicar} className={cn(ACCION, "text-primary-hover hover:bg-primary-subtle")}>
             {plantilla.deTrato ? "Hacer una copia para editar" : "Duplicar"}
@@ -209,7 +210,7 @@ export function EditorPlantilla({
             <h3 id="como-se-manda" className="text-sm font-bold text-ink">
               Cómo se manda
             </h3>
-            <div role="group" aria-labelledby="como-se-manda" className="grid grid-cols-2 gap-1 rounded-md bg-sunken p-1">
+            <fieldset aria-labelledby="como-se-manda" className="grid min-w-0 grid-cols-2 gap-1 rounded-md bg-sunken p-1">
               {ENVIOS.map(({ envio, texto }) => (
                 <button
                   key={envio}
@@ -224,7 +225,7 @@ export function EditorPlantilla({
                   {texto}
                 </button>
               ))}
-            </div>
+            </fieldset>
             <p className="text-[13px] text-ink-secondary">
               {plantilla.envio === "manual"
                 ? "La elegís desde el chat de un cliente y completás lo que falte."
@@ -274,8 +275,8 @@ export function EditorPlantilla({
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-bold text-ink">Texto del mensaje</h3>
           <p className="rounded-md bg-sunken px-4 py-3.5 text-[15px] leading-[1.55] whitespace-pre-line text-ink [overflow-wrap:anywhere]">
-            {partesDe(plantilla.texto, etiquetas).map((parte, i) => (
-              <span key={i} className={cn(parte.dato && "font-bold text-primary-active")}>
+            {partesDe(plantilla.texto, etiquetas).map((parte) => (
+              <span key={parte.posicion} className={cn(parte.dato && "font-bold text-primary-active")}>
                 {parte.texto}
               </span>
             ))}
@@ -336,7 +337,7 @@ export function EditorPlantilla({
               disabled={ocupado || problema !== null || !conectada}
               onClick={onRevision}
             >
-              {ocupado ? "Un momento…" : sinPreparar ? "Preparar plantilla" : "Mandar a revisión"}
+              {textoRevision}
             </Button>
           </div>
         </div>

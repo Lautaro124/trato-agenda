@@ -8,7 +8,7 @@ ALTER TABLE "CuentaWhatsappCloud" ADD COLUMN     "avisosPorPlantilla" BOOLEAN NO
 ADD COLUMN     "numeroDesde" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
 -- Las cuentas ya conectadas usan su numero desde que se conectaron, no desde hoy.
-UPDATE "CuentaWhatsappCloud" SET "numeroDesde" = "createdAt";
+UPDATE "CuentaWhatsappCloud" SET "numeroDesde" = "createdAt" WHERE "numeroDesde" <> "createdAt";
 
 -- CreateTable
 CREATE TABLE "AvisoPago" (

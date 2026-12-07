@@ -140,8 +140,8 @@ export function TextoConDatos({
       >
         {grupos ? (
           grupos.map(({ titulo, datos, vacio }) => (
-            <div key={titulo} role="group" aria-label={titulo} className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-[13px] font-bold text-ink-secondary">{titulo}</span>
+            <fieldset key={titulo} className="flex min-w-0 flex-col gap-1.5">
+              <legend className="mb-1.5 text-[13px] font-bold text-ink-secondary">{titulo}</legend>
               {datos.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
                   {datos.map(({ clave, etiqueta }) => boton(clave, etiqueta))}
@@ -149,7 +149,7 @@ export function TextoConDatos({
               ) : (
                 <span className="text-[13px] text-ink-secondary">{vacio}</span>
               )}
-            </div>
+            </fieldset>
           ))
         ) : (
           <>

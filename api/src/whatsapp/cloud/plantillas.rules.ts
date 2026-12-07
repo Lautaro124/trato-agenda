@@ -95,7 +95,7 @@ export function claveDeEtiqueta(etiqueta: string): string {
     .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
+    .replace(/^_|_$/g, ''); // Los guiones bajos ya vienen de a uno: alcanza con uno por punta.
 }
 
 /** Un valor en una línea y sin caracteres de control: Meta rechaza saltos y tabulaciones. */
@@ -116,25 +116,43 @@ export function problemaDe(
     return 'El texto puede tener hasta 1.024 caracteres.';
   }
   for (const clave of clavesDe(texto)) {
-    const deTrato = VARIABLES_TRATO.get(clave);
-    if (deTrato) {
-      if (!deTrato.envios.includes(plantilla.envio)) {
-        return `«${deTrato.etiqueta}» no está disponible para esta forma de envío. Sacala del texto.`;
-      }
-      continue;
-    }
-    const propia = variables.get(clave);
-    if (!propia) return `La variable {${clave}} no existe. Creala o sacala del texto.`;
-    if (propia.tipo === 'enviar' && plantilla.envio !== 'manual') {
-      return `«${propia.etiqueta}» se escribe al enviar, pero esta plantilla sale sola. Usá una variable con valor fijo o elegí «La mandás vos».`;
-    }
+    const problema = problemaDeVariable(clave, plantilla.envio, variables);
+    if (problema) return problema;
   }
+  return problemaDeLlaves(texto);
+}
+
+function problemaDeVariable(clave: string, envio: Envio, variables: VariablesPropias): string | null {
+  const deTrato = VARIABLES_TRATO.get(clave);
+  if (deTrato) {
+    return deTrato.envios.includes(envio)
+      ? null
+      : `«${deTrato.etiqueta}» no está disponible para esta forma de envío. Sacala del texto.`;
+  }
+  const propia = variables.get(clave);
+  if (!propia) return `La variable {${clave}} no existe. Creala o sacala del texto.`;
+  if (propia.tipo === 'enviar' && envio !== 'manual') {
+    return `«${propia.etiqueta}» se escribe al enviar, pero esta plantilla sale sola. Usá una variable con valor fijo o elegí «La mandás vos».`;
+  }
+  return null;
+}
+
+function problemaDeLlaves(texto: string): string | null {
   // Una llave suelta podría formar una variable de Meta que no conocemos.
   if (/[{}]/.test(texto.replace(VARIABLE, ''))) return 'Sacá las llaves sueltas: sólo se usan para las variables.';
   if (/^[\s\p{P}]*\{/u.test(texto)) return 'El texto no puede empezar con una variable.';
-  if (/\}[\s\p{P}\p{S}]*$/u.test(texto)) return 'El texto no puede terminar con una variable. Agregá unas palabras después.';
+  if (terminaConVariable(texto)) return 'El texto no puede terminar con una variable. Agregá unas palabras después.';
   if (/\}\s*\{/.test(texto)) return 'Poné alguna palabra entre las dos variables que están juntas.';
   return null;
+}
+
+/** Si después de la última variable sólo quedan espacios, signos o símbolos. Sin regex: evita el backtracking. */
+function terminaConVariable(texto: string): boolean {
+  for (const caracter of [...texto].reverse()) {
+    if (caracter === '}') return true;
+    if (!/[\s\p{P}\p{S}]/u.test(caracter)) return false;
+  }
+  return false;
 }
 
 /** El nombre con el que va a Meta: uno nuevo por revisión, porque el texto ya mandado no se edita. */
@@ -180,10 +198,10 @@ export function armarMensaje(
 export type EstadoDeLaPlantilla = EstadoPlantilla | 'borrador';
 
 /** Las que se pueden cambiar y mandar (otra vez) a revisión, con un nombre nuevo en Meta. */
-const EDITABLES: readonly EstadoDeLaPlantilla[] = ['borrador', 'rechazada', 'no_existe', 'otra_categoria'];
+const EDITABLES: ReadonlySet<EstadoDeLaPlantilla> = new Set(['borrador', 'rechazada', 'no_existe', 'otra_categoria']);
 
 export function esEditable(estado: EstadoDeLaPlantilla): boolean {
-  return EDITABLES.includes(estado);
+  return EDITABLES.has(estado);
 }
 
 /** Por qué la rechazó Meta, en pocos grupos que le sirvan al dueño. */

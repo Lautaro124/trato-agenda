@@ -369,10 +369,9 @@ function Plantillas() {
         </p>
       )}
 
-      <div
-        role="group"
+      <fieldset
         aria-label="Qué querés ver"
-        className={cn("flex gap-1 self-start rounded-md bg-sunken p-1 max-md:w-full", editandoEnCelular && "max-md:hidden")}
+        className={cn("flex min-w-0 gap-1 self-start rounded-md bg-sunken p-1 max-md:w-full", editandoEnCelular && "max-md:hidden")}
       >
         {VISTAS.map(([id, label]) => (
           <button
@@ -391,7 +390,7 @@ function Plantillas() {
             {label}
           </button>
         ))}
-      </div>
+      </fieldset>
 
       {vista === "variables" ? (
         <VariablesPlantillas
@@ -425,10 +424,9 @@ function Plantillas() {
                   </svg>
                   Plantillas
                 </button>
-                <div
-                  role="group"
+                <fieldset
                   aria-label="Vista de la plantilla"
-                  className="ml-auto flex gap-1 rounded-md bg-sunken p-1 max-md:w-full"
+                  className="min-w-0 ml-auto flex gap-1 rounded-md bg-sunken p-1 max-md:w-full"
                 >
                   {MODOS.map(([id, label]) => (
                     <button
@@ -444,7 +442,7 @@ function Plantillas() {
                       {label}
                     </button>
                   ))}
-                </div>
+                </fieldset>
               </div>
               {modo === "previa" && !conColumnaPrevia && previa}
               <div className={cn(modo === "previa" && "max-[90rem]:hidden")}>

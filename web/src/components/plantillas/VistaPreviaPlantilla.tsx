@@ -31,13 +31,13 @@ export function VistaPreviaPlantilla({
           <span className="self-center rounded-sm bg-page px-2.5 py-0.5 text-xs font-semibold text-ink-secondary">Hoy</span>
           <p className="max-w-[90%] self-end rounded-[12px_4px_12px_12px] bg-[#d9f3e2] px-3 py-2 text-sm whitespace-pre-line text-ink shadow-sm [overflow-wrap:anywhere]">
             {texto.trim()
-              ? partesDe(texto.trim(), valores).map((parte, i) =>
+              ? partesDe(texto.trim(), valores).map((parte) =>
                   parte.dato ? (
-                    <mark key={i} className="rounded-[4px] bg-[var(--color-primitive-coral-100)] font-bold text-ink">
+                    <mark key={parte.posicion} className="rounded-[4px] bg-[var(--color-primitive-coral-100)] font-bold text-ink">
                       {parte.texto}
                     </mark>
                   ) : (
-                    <span key={i}>{parte.texto}</span>
+                    <span key={parte.posicion}>{parte.texto}</span>
                   ),
                 )
               : "Acá vas a ver tu mensaje."}

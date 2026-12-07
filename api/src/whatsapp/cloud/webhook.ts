@@ -144,7 +144,7 @@ function mensajesDe(valor: Objeto, phoneNumberId: string): EventoCloud[] {
   return eventos;
 }
 
-const ENTREGADOS: readonly unknown[] = ['delivered', 'read', 'played'];
+const ENTREGADOS: ReadonlySet<unknown> = new Set(['delivered', 'read', 'played']);
 
 /** "sent" no se mira: Meta lo mandó, pero todavía no llegó. */
 function estadosDe(valor: Objeto, phoneNumberId: string): EventoCloud[] {
@@ -153,7 +153,7 @@ function estadosDe(valor: Objeto, phoneNumberId: string): EventoCloud[] {
     const fila = objeto(crudo);
     const id = texto(fila?.id);
     if (!fila || !id) continue;
-    if (ENTREGADOS.includes(fila.status)) {
+    if (ENTREGADOS.has(fila.status)) {
       eventos.push({ tipo: 'estado', phoneNumberId, id, estado: 'entregado', codigo: null });
     } else if (fila.status === 'failed') {
       const codigo = objeto(lista(fila.errors)[0])?.code;

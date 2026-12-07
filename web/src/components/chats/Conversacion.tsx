@@ -264,7 +264,7 @@ export function Conversacion({
       </div>
 
       <div className="border-t border-line px-2.5 py-2 md:px-4">
-        {esVos && ventana === "cerrada" ? (
+        {esVos && ventana === "cerrada" && (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="flex-1 basis-56 text-[13px] text-ink-secondary">
               Pasaron más de 24 horas desde su último mensaje.{" "}
@@ -278,7 +278,8 @@ export function Conversacion({
               </Button>
             )}
           </div>
-        ) : esVos ? (
+        )}
+        {esVos && ventana !== "cerrada" && (
           <form
             className="flex items-end gap-2.5"
             onSubmit={(e) => {
@@ -315,7 +316,8 @@ export function Conversacion({
               </svg>
             </button>
           </form>
-        ) : (
+        )}
+        {!esVos && (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-[13px] text-ink-secondary">El bot está contestando este chat.</p>
             <Button size="sm" disabled={trabajando} onClick={onTomar}>

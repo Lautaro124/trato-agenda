@@ -427,7 +427,8 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
 
 /** Un error sin datos personales: los de Graph traen sólo códigos; del resto, el tipo. */
 function resumen(error: unknown): string {
-  return error instanceof ErrorDeGraph ? error.message : error instanceof Error ? error.name : 'error desconocido';
+  if (error instanceof ErrorDeGraph) return error.message;
+  return error instanceof Error ? error.name : 'error desconocido';
 }
 
 /** Un número de la API oficial visto como `SesionCanal`: uno por conexión. */

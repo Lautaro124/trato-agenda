@@ -176,16 +176,8 @@ export class GraphClient {
       // Una respuesta rara no es "no existe": darla por ausente sería inventar.
       if (!Array.isArray(respuesta?.data)) throw new ErrorDeGraph(502, null, 'la consulta de plantillas');
       for (const fila of respuesta.data as (Record<string, unknown> | null)[]) {
-        if (typeof fila?.name !== 'string' || typeof fila.language !== 'string') continue;
-        yield {
-          nombre: fila.name,
-          idioma: fila.language,
-          estado: typeof fila.status === 'string' ? fila.status : '',
-          categoria: typeof fila.category === 'string' ? fila.category : '',
-          formato: typeof fila.parameter_format === 'string' ? fila.parameter_format : null,
-          componentes: Array.isArray(fila.components) ? fila.components : [],
-          rechazo: typeof fila.rejected_reason === 'string' ? fila.rejected_reason : null,
-        };
+        const plantilla = plantillaDeFila(fila);
+        if (plantilla) yield plantilla;
       }
       if (!respuesta.paging?.next) return;
       const cursor: unknown = respuesta.paging.cursors?.after;
@@ -291,4 +283,24 @@ export class GraphClient {
     }
     return Buffer.concat(partes);
   }
+}
+
+function textoONull(valor: unknown): string | null {
+  return typeof valor === 'string' ? valor : null;
+}
+
+/** Una fila de `message_templates`, o null si no trae nombre e idioma. */
+function plantillaDeFila(
+  fila: Record<string, unknown> | null,
+): (PlantillaDeMeta & { nombre: string; idioma: string }) | null {
+  if (typeof fila?.name !== 'string' || typeof fila.language !== 'string') return null;
+  return {
+    nombre: fila.name,
+    idioma: fila.language,
+    estado: textoONull(fila.status) ?? '',
+    categoria: textoONull(fila.category) ?? '',
+    formato: textoONull(fila.parameter_format),
+    componentes: Array.isArray(fila.components) ? fila.components : [],
+    rechazo: textoONull(fila.rejected_reason),
+  };
 }

@@ -141,7 +141,7 @@ export class EnviosPlantilla implements OnModuleInit {
     if (!sesion) throw new ConflictException('Conectá tu WhatsApp Business con la API oficial primero.');
 
     const plantilla = await this.plantillas.paraEnviar(userId, plantillaId, sesion);
-    if (!plantilla || plantilla.envio !== 'manual') {
+    if (plantilla?.envio !== 'manual') {
       throw new ConflictException('Esa plantilla no se puede mandar desde un chat.');
     }
     const [negocio, variables] = await Promise.all([this.plantillas.negocio(userId), this.plantillas.variables(userId)]);
