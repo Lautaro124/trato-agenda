@@ -18,6 +18,7 @@ export type Pantalla =
   | "plan"
   | "cuenta"
   | "asistente"
+  | "plantillas"
   | "rendimiento"
   | "anuncios";
 
@@ -92,6 +93,13 @@ const ICONOS = {
       <path d="M17 19h4" />
     </Icono>
   ),
+  plantillas: (
+    <Icono>
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      <path d="M8 8h8" />
+      <path d="M8 12h5" />
+    </Icono>
+  ),
   plan: (
     <Icono>
       <rect x="2" y="5" width="20" height="14" rx="2" />
@@ -119,6 +127,10 @@ export function seccionesDe(user: Usuario): Seccion[] {
   const inicio = destino("inicio", "/inicio", "Inicio", ICONOS.inicio);
   const configuracion: Seccion = [
     destino("asistente", "/asistente", "Asistente", ICONOS.asistente),
+    // Los mensajes que aprueba Meta para después de las 24 h: sólo ventas con la API oficial.
+    ...(user.tipoAsistente === "ventas" && !user.vinculaConBaileys
+      ? [destino("plantillas", "/plantillas", "Plantillas", ICONOS.plantillas)]
+      : []),
     destino("plan", "/plan", "Plan", ICONOS.plan),
   ];
   if (user.tipoAsistente === "ventas") {

@@ -12,6 +12,21 @@ export type CanalPropio = (userId: string, texto: string) => Promise<boolean>;
  */
 export type CanalCliente = (userId: string, remoteJid: string, texto: string) => Promise<boolean>;
 
+/** Lo que hace falta para avisarle a un cliente que su pago se aprobó. Los datos salen de la venta. */
+export type AvisoDePago = {
+  userId: string;
+  ventaId: string;
+  remoteJid: string;
+  /** El mensaje de siempre (o el propio del dueño), para cuando se puede mandar un texto libre. */
+  texto: string;
+  nombreCliente: string | null;
+  totalCentavos: number | null;
+  moneda: string;
+};
+
+/** Cómo sale el aviso de pago: según el proveedor, puede necesitar una plantilla. Lo registra WhatsappModule. */
+export type CanalDePago = (aviso: AvisoDePago) => Promise<boolean>;
+
 export const POR_PAGINA = 20;
 
 /** Cada cuánto como mucho una misma conversación puede derivarle una consulta al dueño. */
@@ -40,6 +55,7 @@ export class NotificacionesService {
   private readonly logger = new Logger(NotificacionesService.name);
   private canal: CanalPropio | null = null;
   private canalCliente: CanalCliente | null = null;
+  private canalDePago: CanalDePago | null = null;
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -51,9 +67,25 @@ export class NotificacionesService {
     this.canalCliente = canal;
   }
 
+  usarCanalDePago(canal: CanalDePago): void {
+    this.canalDePago = canal;
+  }
+
+  /** El aviso de pago aprobado al cliente. Nunca lanza; false si no se mandó o no se sabe. */
+  async avisarPagoAlCliente(aviso: AvisoDePago): Promise<boolean> {
+    if (!this.canalDePago) return false;
+    try {
+      return await this.canalDePago(aviso);
+    } catch (error) {
+      // Sólo el tipo: el mensaje puede copiar el número o el texto.
+      this.logger.warn(`Falló el aviso de pago de la venta ${aviso.ventaId}: ${(error as Error).name}`);
+      return false;
+    }
+  }
+
   /**
-   * Un mensaje del negocio al chat de un cliente (por ejemplo, que su pago se
-   * aprobó). Best effort como el aviso al dueño: false si no hay canal, si no
+   * Un mensaje del negocio al chat de un cliente (por ejemplo, que su reserva
+   * está por vencer). Best effort como el aviso al dueño: false si no hay canal, si no
    * hay WhatsApp vinculado o si falló, y nunca lanza.
    */
   async avisarAlCliente(userId: string, remoteJid: string, texto: string): Promise<boolean> {
