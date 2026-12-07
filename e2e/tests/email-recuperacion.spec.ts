@@ -4,7 +4,7 @@ import { crearAgentePorApi, emailUnico, esperarRuta, expect, loginDev, nacional,
 
 const PASSWORD = 'clave-vieja-123';
 
-/** Lo último que la API "mandó" a ese email (sin Resend en el stack): se espera a que aparezca. */
+/** Lo último que la API "mandó" a ese email (sin SMTP en el stack): se espera a que aparezca. */
 async function ultimoEmail(request: APIRequestContext, para: string, asunto: RegExp): Promise<string> {
   let texto = '';
   await expect

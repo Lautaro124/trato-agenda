@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 1 de diciembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 7 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -484,9 +484,10 @@ export default function PrivacidadPage() {
               el link de pago. Es quien maneja los datos de pago; nosotros no los vemos.
             </Punto>
             <Punto>
-              <Fuerte>Resend</Fuerte>: el envío de los emails de tu cuenta, sólo si sumás un email de
-              recuperación. Le llegan esa dirección y el texto del email (el código de acceso o el
-              aviso de un cambio en tu cuenta); nunca tus conversaciones, tu agenda ni tus ventas.
+              <Fuerte>Google Workspace (Gmail)</Fuerte>: el envío de los emails de tu cuenta, sólo si
+              sumás un email de recuperación. Le llegan esa dirección y el texto del email (el código
+              de acceso o el aviso de un cambio en tu cuenta); nunca tus conversaciones, tu agenda ni
+              tus ventas.
             </Punto>
             <Punto>
               <Fuerte>Railway Corporation</Fuerte>: la infraestructura donde corren la aplicación y la
