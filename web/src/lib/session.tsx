@@ -41,6 +41,8 @@ export type Usuario = {
   debeSumarEmailRecuperacion: boolean;
   /** Cuenta de antes de la API oficial: vincula por QR o código. Las nuevas sólo conectan WhatsApp Business. */
   vinculaConBaileys: boolean;
+  /** Puede entrar al panel de administrador (ADMIN_EMAILS). Sólo muestra el acceso: la API lo vuelve a chequear. */
+  esAdmin: boolean;
 };
 
 /**

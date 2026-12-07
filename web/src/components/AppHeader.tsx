@@ -122,6 +122,16 @@ function MenuCuenta({ user, active, contraida, onSugerir, abrirTutorial, onNaveg
         >
           {enlace("/vincular", "vinculacion", "Vinculación")}
           {enlace("/cuenta", "cuenta", "Cuenta")}
+          {user.esAdmin && (
+            <Link
+              href="/admin/novedades"
+              role="menuitem"
+              onClick={() => setAbierto(false)}
+              className="block px-4 py-2.5 text-[13.5px] text-ink-secondary hover:bg-sunken"
+            >
+              Novedades (admin)
+            </Link>
+          )}
           {/* En el celular el botón del encabezado no entra: se llega desde acá. */}
           <button
             type="button"
