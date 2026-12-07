@@ -54,10 +54,19 @@ function urlHttps(valor: unknown, campo: string): string {
   return url.href;
 }
 
-/** Sólo capturas subidas al panel: `${apiPublica}/novedades/imagenes/<id>`. */
+/**
+ * Sólo capturas subidas al panel: `${apiPublica}/novedades/imagenes/<id>`. El
+ * esquema lo da API_PUBLIC_URL (https en producción, http en local y e2e).
+ */
 function urlImagen(valor: unknown, campo: string, apiPublica: string): string {
-  const url = urlHttps(valor, campo);
-  if (!url) return '';
+  const crudo = texto(valor, campo, LIMITES.url);
+  if (!crudo) return '';
+  let url: string;
+  try {
+    url = new URL(crudo).href;
+  } catch {
+    throw new ContenidoInvalidoError(`${campo}: no es un link válido.`);
+  }
   const prefijo = `${apiPublica}${RUTA_IMAGENES}`;
   if (!url.startsWith(prefijo) || !/^[a-z0-9]+$/i.test(url.slice(prefijo.length))) {
     throw new ContenidoInvalidoError(`${campo}: usá una captura subida desde el panel.`);

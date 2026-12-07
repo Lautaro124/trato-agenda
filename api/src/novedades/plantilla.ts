@@ -73,6 +73,11 @@ export type OpcionesPlantilla = {
    * otra, para verlas antes de publicarlas. En un envío real no se pasa.
    */
   resolverImagen?: (url: string) => string;
+  /**
+   * Orígenes propios que se aceptan aunque sean http (la API y la web en local
+   * y e2e). Nunca se pasa en producción: ver NovedadesService.origenesHttp.
+   */
+  origenesHttp?: readonly string[];
 };
 
 function escapar(texto: string): string {
@@ -84,15 +89,16 @@ function escapar(texto: string): string {
     .replaceAll("'", '&#39;');
 }
 
-/** Sólo https: nunca `javascript:`, `data:` ni http. */
-function urlSegura(url: string): string {
+/** Sólo https: nunca `javascript:`, `data:` ni http (salvo un origen propio en local). */
+function urlSegura(url: string, origenesHttp: readonly string[] = []): string {
   let parseada: URL;
   try {
     parseada = new URL(url);
   } catch {
     throw new Error(`URL inválida en el email de novedades: ${url}`);
   }
-  if (parseada.protocol !== 'https:') throw new Error(`El email de novedades sólo acepta URLs https: ${url}`);
+  const httpPropio = parseada.protocol === 'http:' && origenesHttp.includes(parseada.origin);
+  if (parseada.protocol !== 'https:' && !httpPropio) throw new Error(`El email de novedades sólo acepta URLs https: ${url}`);
   return escapar(parseada.href);
 }
 
@@ -173,13 +179,13 @@ export function renderNovedades(
 ): EmailRenderizado {
   if (edicion.novedades.length === 0) throw new Error('La edición de novedades no trae ninguna novedad.');
   const imagenSrc = (url: string): string => {
-    const segura = urlSegura(url);
+    const segura = urlSegura(url, opciones.origenesHttp);
     return opciones.resolverImagen ? escapar(opciones.resolverImagen(new URL(url).href)) : segura;
   };
   const nombre = destinatario.nombre?.trim().split(/\s+/)[0];
   const saludo = nombre ? `Hola, ${nombre}:` : 'Hola:';
   const botonFinal = edicion.boton ?? { texto: 'Abrir Trato', url: `${URL_SITIO}/inicio` };
-  const urlBaja = urlSegura(destinatario.urlBaja);
+  const urlBaja = urlSegura(destinatario.urlBaja, opciones.origenesHttp);
 
   const html = `<!DOCTYPE html>
 <html lang="es">

@@ -44,6 +44,18 @@ export class NovedadesService {
     };
   }
 
+  /**
+   * Orígenes propios que la plantilla acepta aunque sean http: sólo fuera de
+   * producción, donde la API y la web corren sin TLS (local y e2e). En
+   * producción (develop y production de Railway) toda URL tiene que ser https.
+   */
+  origenesHttp(): string[] {
+    if (this.config.get('NODE_ENV', { infer: true }) === 'production') return [];
+    return [this.config.get('API_PUBLIC_URL', { infer: true }), this.config.get('FRONTEND_URL', { infer: true })].map(
+      (u) => new URL(u).origin,
+    );
+  }
+
   private validar(token: unknown, ip: string): string {
     if (!this.porIp.permitir(ip)) {
       throw new HttpException('Demasiados intentos: probá en unos minutos.', HttpStatus.TOO_MANY_REQUESTS);

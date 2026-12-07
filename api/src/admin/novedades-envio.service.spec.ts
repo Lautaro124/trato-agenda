@@ -63,7 +63,7 @@ function escenario(usuarios: Usuario[], { maxPorDia = 1500, enviadosAntes = 0 } 
 
   const enviar = vi.fn().mockResolvedValue(true);
   const config = { get: (k: keyof Env) => ({ API_PUBLIC_URL: API, NOVEDADES_MAX_POR_DIA: maxPorDia })[k as 'API_PUBLIC_URL'] };
-  const novedades = { urlsDeBaja: (id: string) => ({ pagina: `https://tratoagenda.com/novedades/baja?t=${id}`, unClic: `${API}/novedades/baja?t=${id}` }) };
+  const novedades = { origenesHttp: () => [], urlsDeBaja: (id: string) => ({ pagina: `https://tratoagenda.com/novedades/baja?t=${id}`, unClic: `${API}/novedades/baja?t=${id}` }) };
   const service = new NovedadesEnvioService(
     prisma,
     config as unknown as ConfigService<Env, true>,

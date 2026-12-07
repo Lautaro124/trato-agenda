@@ -12,14 +12,24 @@ const VALORES: Partial<Env> = {
   API_PUBLIC_URL: 'https://api.tratoagenda.com',
 };
 
-function crear() {
+function crear(extra: Partial<Env> = {}) {
   const updateMany = vi.fn().mockResolvedValue({ count: 1 });
   const prisma = { user: { updateMany } } as unknown as PrismaService;
-  const config = { get: (clave: keyof Env) => VALORES[clave] } as unknown as ConfigService<Env, true>;
+  const valores = { ...VALORES, ...extra };
+  const config = { get: (clave: keyof Env) => valores[clave] } as unknown as ConfigService<Env, true>;
   return { service: new NovedadesService(prisma, config), updateMany };
 }
 
 describe('NovedadesService', () => {
+  it('acepta http sólo de la API y la web propias, y nunca en producción', () => {
+    const local = { API_PUBLIC_URL: 'http://localhost:4000', FRONTEND_URL: 'http://localhost:3000/' };
+    expect(crear({ ...local, NODE_ENV: 'development' }).service.origenesHttp()).toEqual([
+      'http://localhost:4000',
+      'http://localhost:3000',
+    ]);
+    expect(crear({ ...local, NODE_ENV: 'production' }).service.origenesHttp()).toEqual([]);
+  });
+
   it('arma los links de baja de la web y de la API con el token firmado', () => {
     const { service } = crear();
     const token = encodeURIComponent(firmarBaja('cuenta1', SECRETO));

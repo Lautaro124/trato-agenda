@@ -46,6 +46,13 @@ describe('normalizarContenido', () => {
     );
     expect(con({ novedades: [{ titulo: 't', descripcion: 'd', imagen: { url: `${API}/novedades/imagenes/ck%2F..%2Fx`, alt: 'a' } }] })).toThrow();
     expect(con({ asunto: 'a'.repeat(LIMITES.asunto + 1) })).toThrow(/máximo/);
+    // En local la API es http: la captura sigue el esquema de API_PUBLIC_URL, no otro.
+    const local = 'http://localhost:4000';
+    const captura = (url: string) => ({ ...COMPLETA, novedades: [{ titulo: 't', descripcion: 'd', imagen: { url, alt: 'a' } }] });
+    expect(normalizarContenido(captura(`${local}/novedades/imagenes/ck1`), local).novedades[0].imagen?.url).toBe(
+      `${local}/novedades/imagenes/ck1`,
+    );
+    expect(() => normalizarContenido(captura('http://api.tratoagenda.com/novedades/imagenes/ck1'), API)).toThrow(/panel/);
     expect(con({ novedades: Array.from({ length: LIMITES.novedades + 1 }, () => ({ titulo: 't', descripcion: 'd' })) })).toThrow(
       /Hasta/,
     );

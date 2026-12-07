@@ -104,7 +104,11 @@ export class NovedadesEnvioService implements OnModuleInit, OnModuleDestroy {
         const urls = this.novedades.urlsDeBaja(user.id);
         let ok = false;
         try {
-          const email = renderNovedades(contenido, { nombre: user.name, urlBaja: urls.pagina });
+          const email = renderNovedades(
+            contenido,
+            { nombre: user.name, urlBaja: urls.pagina },
+            { origenesHttp: this.novedades.origenesHttp() },
+          );
           ok = await this.emails.enviar({
             para: user.email,
             asunto: email.asunto,

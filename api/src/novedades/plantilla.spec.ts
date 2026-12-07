@@ -62,6 +62,21 @@ describe('renderNovedades', () => {
     expect(() => renderNovedades({ ...EDICION, novedades: [] }, DESTINATARIO)).toThrow(/ninguna novedad/);
   });
 
+  it('acepta http sólo de los orígenes propios que se le pasan (local y e2e)', () => {
+    const local = {
+      ...EDICION,
+      novedades: [{ titulo: 't', descripcion: 'd', imagen: { url: 'http://localhost:4000/novedades/imagenes/ck1', alt: 'a' } }],
+    };
+    const destinatario = { urlBaja: 'http://localhost:3000/novedades/baja?t=abc' };
+    const opciones = { origenesHttp: ['http://localhost:4000', 'http://localhost:3000'] };
+    const { html } = renderNovedades(local, destinatario, opciones);
+    expect(html).toContain('src="http://localhost:4000/novedades/imagenes/ck1"');
+    expect(() => renderNovedades(local, destinatario)).toThrow(/https/);
+    // Un link escrito a mano sigue exigiendo https aunque sea del mismo origen.
+    const link = { ...EDICION, novedades: [{ titulo: 't', descripcion: 'd', enlace: { texto: 'x', url: 'http://localhost:3000/x' } }] };
+    expect(() => renderNovedades(link, destinatario, opciones)).toThrow(/https/);
+  });
+
   it('la vista previa puede reemplazar las imágenes, pero sólo después de validarlas', () => {
     const { html } = renderNovedades(EDICION, DESTINATARIO, { resolverImagen: () => 'data:image/png;base64,AAAA' });
     expect(html).toContain('src="data:image/png;base64,AAAA"');

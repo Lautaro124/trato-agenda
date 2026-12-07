@@ -179,7 +179,11 @@ export class AdminNovedadesService {
 
   vistaPrevia(contenido: unknown, admin: Pick<User, 'id' | 'name'>): EmailRenderizado {
     const c = paraVistaPrevia(this.normalizar(contenido));
-    return renderNovedades(c, { nombre: admin.name, urlBaja: this.novedades.urlsDeBaja(admin.id).pagina });
+    return renderNovedades(
+      c,
+      { nombre: admin.name, urlBaja: this.novedades.urlsDeBaja(admin.id).pagina },
+      { origenesHttp: this.novedades.origenesHttp() },
+    );
   }
 
   async destinatarios(): Promise<{ total: number }> {
@@ -198,7 +202,11 @@ export class AdminNovedadesService {
     const contenido = (await this.obtener(id)).contenido;
     this.exigirCompleta(contenido);
     const urls = this.novedades.urlsDeBaja(admin.id);
-    const email = renderNovedades(contenido, { nombre: admin.name, urlBaja: urls.pagina });
+    const email = renderNovedades(
+      contenido,
+      { nombre: admin.name, urlBaja: urls.pagina },
+      { origenesHttp: this.novedades.origenesHttp() },
+    );
     const ok = await this.emails.enviar({
       para: admin.email,
       asunto: `[Prueba] ${email.asunto}`,
