@@ -1,11 +1,14 @@
 # Actualizaciones automáticas. Agrupadas por paquete para que llegue un PR
 # por semana y carpeta, no uno por dependencia. Las de seguridad no esperan
 # al lunes: Dependabot las abre apenas sale el aviso.
+# Las de versión apuntan a develop; las de seguridad siempre van a la rama
+# por defecto (main): GitHub no permite cambiarles el destino.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /api
     schedule: { interval: weekly, day: monday }
+    target-branch: develop
     open-pull-requests-limit: 5
     groups:
       # vitest y @vitest/coverage-v8 se piden la misma versión exacta como
@@ -19,6 +22,7 @@ updates:
   - package-ecosystem: npm
     directory: /web
     schedule: { interval: weekly, day: monday }
+    target-branch: develop
     open-pull-requests-limit: 5
     groups:
       web-menores:
@@ -36,6 +40,7 @@ updates:
   - package-ecosystem: npm
     directory: /e2e
     schedule: { interval: monthly }
+    target-branch: develop
     groups:
       e2e:
         patterns: ['*']
@@ -44,12 +49,14 @@ updates:
   - package-ecosystem: docker
     directories: [/api, /web]
     schedule: { interval: weekly, day: monday }
+    target-branch: develop
     commit-message: { prefix: 'chore(docker)' }
 
   # Mantiene al día los SHA fijados en los workflows.
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }
+    target-branch: develop
     groups:
       actions:
         patterns: ['*']
