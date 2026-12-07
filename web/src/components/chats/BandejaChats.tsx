@@ -15,6 +15,7 @@ import {
   devolverAlBot,
   enviarMensaje,
   etiquetaDeVenta,
+  etiquetarChat,
   listarChats,
   nombreDe,
   obtenerChat,
@@ -280,9 +281,25 @@ export function BandejaChats({
     }
   };
 
+  // Como en WhatsApp: se ve al toque y, si no se guarda, vuelve a lo que había.
+  const etiquetar = async (ids: string[]) => {
+    if (!detalle) return;
+    const previo = detalle.chat;
+    actualizarChat({ ...previo, etiquetas: ids });
+    try {
+      actualizarChat(await etiquetarChat(previo.id, ids));
+    } catch (err) {
+      actualizarChat(previo);
+      avisar(mensajeDe(err, "No pudimos guardar las etiquetas. Probá de nuevo."), "error");
+      void cargarLista();
+    }
+  };
+
   const atajo: AtajoIndicador | null =
     filtro === "todos" ? "nuevos" : filtro === "humana" ? "intervenciones" : filtro === "pagado" || filtro === "con_turno" ? "convertidos" : null;
+  const atajoConvertidos = lista?.etiquetasTrato.includes("atajo_convertidos") ?? false;
   const elegirAtajo = (elegido: AtajoIndicador) => {
+    if (elegido === "convertidos" && !atajoConvertidos) return;
     setFiltro(elegido === "nuevos" ? "todos" : elegido === "intervenciones" ? "humana" : ventas ? "pagado" : "con_turno");
   };
 
@@ -309,6 +326,7 @@ export function BandejaChats({
           teEsperan={lista?.chats.filter((chat) => chat.teEspera).length ?? 0}
           activo={atajo}
           onElegir={elegirAtajo}
+          convertidosFiltra={atajoConvertidos}
         />
       )}
 
@@ -353,6 +371,8 @@ export function BandejaChats({
                 onDevolver={pedirDevolucion}
                 onEnviar={enviar}
                 onPlantilla={ventas ? () => setConPlantillas(true) : undefined}
+                etiquetas={lista.etiquetas}
+                onEtiquetar={(ids) => void etiquetar(ids)}
                 panel={panel}
               />
             ) : (

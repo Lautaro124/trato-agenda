@@ -126,9 +126,9 @@ const PASOS: Record<Exclude<ClaveTutorial, "inicio">, Paso[]> = {
     },
     {
       objetivo: "filtro-chats",
-      titulo: "Bot o Vos",
+      titulo: "Bot, Vos y tus etiquetas",
       texto:
-        "Cada chat dice quién contesta. Bot: responde tu asistente. Vos: el bot no escribe y te toca a vos. «Te espera» marca a quien nadie le contestó.",
+        "Cada chat dice quién contesta. Bot: responde tu asistente. Vos: el bot no escribe y te toca a vos. «Te espera» marca a quien nadie le contestó. Con «+» creás tus etiquetas, como en WhatsApp, y las ponés desde el chat.",
     },
     {
       objetivo: "control-chat",

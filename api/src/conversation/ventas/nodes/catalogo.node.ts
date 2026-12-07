@@ -419,7 +419,11 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
       }
       case 'ver_catalogo': {
         const categoria = typeof args.categoria === 'string' ? args.categoria : undefined;
-        const catalogo = await deps.sugerencias.verCatalogo(state.ownerUserId, mensajesDelCliente(state), categoria);
+        const catalogo = await deps.sugerencias.verCatalogo(
+          state.ownerUserId,
+          { mensajesDelCliente: mensajesDelCliente(state), nombreCliente: state.contexto.conversation.nombreCliente },
+          categoria,
+        );
         if (catalogo.tipo === 'listado') await registrar.vistos(state, catalogo.productos.map((producto) => producto.productoId));
         const fotos = fotosDelListado(
           catalogo,

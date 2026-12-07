@@ -18,7 +18,7 @@ import {
   type ResultadoCatalogo,
 } from './sugerencias.rules.js';
 
-const INSTRUCCIONES_CATEGORIAS =
+export const INSTRUCCIONES_CATEGORIAS =
   'The state is what a customer wrote (in Spanish) to an online shop on WhatsApp. Pick the product category ' +
   'this customer is most likely interested in, judging by what they asked, mentioned or are shopping for.';
 
@@ -26,7 +26,7 @@ const INSTRUCCIONES_PRODUCTOS =
   'The state is what a customer wrote (in Spanish) to an online shop on WhatsApp. Pick the product this ' +
   'customer is most likely interested in, judging by what they asked, mentioned or are shopping for.';
 
-const NINGUNA = 'The customer gave no hint about what they want.';
+export const NINGUNA = 'The customer gave no hint about what they want.';
 
 /**
  * El "¿qué tenés?" del asistente de ventas (`ver_catalogo`). Lee el catálogo
@@ -43,10 +43,14 @@ export class SugerenciasService {
     private readonly decisiones: DecisionesClient,
   ) {}
 
-  async verCatalogo(userId: string, mensajesDelCliente: string[], categoria?: string): Promise<ResultadoCatalogo> {
+  async verCatalogo(
+    userId: string,
+    charla: { mensajesDelCliente: string[]; nombreCliente: string | null },
+    categoria?: string,
+  ): Promise<ResultadoCatalogo> {
     const productos = await this.panorama(userId);
     if (productos.length === 0) return { tipo: 'vacio' };
-    const estado = estadoParaDecidir(mensajesDelCliente);
+    const estado = estadoParaDecidir(charla.mensajesDelCliente, charla.nombreCliente);
 
     const categorias = agruparPorCategoria(productos);
     const pedida = categoria?.trim();

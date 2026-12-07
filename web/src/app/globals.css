@@ -45,6 +45,18 @@
   --color-primitive-blue-500: #2f7fd1;
   --color-primitive-blue-700: #185fa5;
 
+  /* paleta de las etiquetas de chats (copia de COLORES_ETIQUETA en api/src/chats/etiquetas.rules.ts) */
+  --color-primitive-etiqueta-coral: #d85a30;
+  --color-primitive-etiqueta-ambar: #e39a1f;
+  --color-primitive-etiqueta-verde: #1fa855;
+  --color-primitive-etiqueta-turquesa: #1b9e98;
+  --color-primitive-etiqueta-azul: #2f7fd1;
+  --color-primitive-etiqueta-violeta: #7a5bd0;
+  --color-primitive-etiqueta-rosa: #d1508f;
+  --color-primitive-etiqueta-rojo: #d64545;
+  --color-primitive-etiqueta-marron: #8a5a3c;
+  --color-primitive-etiqueta-gris: #837c70;
+
   /* semánticos */
   --color-semantic-primary-default: #d85a30;
   --color-semantic-primary-hover: #b8481f;

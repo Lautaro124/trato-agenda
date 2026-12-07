@@ -113,13 +113,9 @@ People).
 ### Configuración de no entrenamiento / no retención
 
 `POLITICA_DE_PROVEEDOR` en `api/src/agents/openrouter.client.ts`, importada
-también por `api/src/conversation/llm.provider.ts`, `api/src/comercio/embeddings.client.ts`
-y `api/src/comercio/decisiones.client.ts` (Jev, `typesafe/jev-1.13`, el modelo de
-decisiones con el que el asistente de ventas ordena las categorías que sugiere y decide
-si el cliente ya terminó de elegir antes de pedirle sus datos; sólo recibe los últimos
-mensajes de la charla, sin el número del cliente y con su nombre, emails y números largos
-tapados (`etapa-de-compra.ts`), y nombres del catálogo, nunca datos de Google),
-viaja en **toda** llamada:
+también por `api/src/conversation/llm.provider.ts`, `api/src/comercio/embeddings.client.ts`,
+`api/src/comercio/vision.client.ts`, `api/src/whatsapp/transcripcion.client.ts` y
+`api/src/comercio/decisiones.client.ts`, viaja en **toda** llamada:
 
 ```json
 { "provider": { "data_collection": "deny", "zdr": true } }
@@ -127,9 +123,66 @@ viaja en **toda** llamada:
 
 `data_collection: "deny"` rutea sólo a proveedores que no guardan los datos de
 forma no transitoria ni entrenan con ellos; `zdr: true` restringe el ruteo a
-endpoints con política de Zero Data Retention. Lo mismo está activado a nivel de
-cuenta en las privacy settings de OpenRouter (el flag por request opera como OR
-con la config de cuenta).
+endpoints con política de Zero Data Retention, según las políticas que OpenRouter
+tiene registradas (su DPA no garantiza que cada proveedor las cumpla).
+
+Configuración de la cuenta de OpenRouter, revisada el 1/12/2026:
+
+- ZDR exigido en todos los grupos de modelos, con **ZDR only** donde se puede
+  elegir. Importa: si la cuenta permite *Safety Retention*, `zdr: true` también
+  la admite.
+- *Input & output logging* apagado; el descuento del 1% por compartir datos no
+  está permitido.
+- El guardrail "Solo Estados Unidos" (*Data regions*: `US`) cubre el workspace
+  de las claves de local, develop y producción. Lo que entra por otra dirección
+  recibe 403. Necesita plan Business o Enterprise.
+
+Excepciones publicadas por OpenRouter y declaradas en `/privacidad`: la
+[revisión de posible material de abuso sexual infantil](https://openrouter.ai/blog/announcements/csam-screening),
+que alcanza a ZDR y puede retener lo marcado, y la
+[clasificación anónima de una muestra de pedidos](https://openrouter.ai/docs/guides/privacy/data-collection).
+
+### Región y modelos
+
+En los entornos desplegados, `OPENROUTER_BASE_URL` tiene que ser
+`https://us.openrouter.ai/api/v1` y `OPENROUTER_DECISIONS_URL`,
+`https://us.openrouter.ai/api/alpha/decisions`. Los defaults del código apuntan a
+la dirección global, que el guardrail rechaza. El ruteo regional no abarca los
+datos de la cuenta ni los metadatos de cada llamada, y no dice desde qué países
+accede el personal de OpenRouter.
+
+Proveedores con endpoint en EE. UU. y ZDR según los listados públicos del
+1/12/2026. Pueden cambiar: si cambian ellos o los modelos, actualizar
+`/privacidad` y lo declarado a Meta.
+
+| Uso | Modelo | Proveedor |
+| --- | --- | --- |
+| Chat | `deepseek/deepseek-v4-flash` (`OPENROUTER_MODEL`) | DeepInfra, Azure |
+| Imágenes | `google/gemma-4-31b-it` | DeepInfra |
+| Audios | `openai/whisper-large-v3-turbo` | DeepInfra |
+| Embeddings | `qwen/qwen3-embedding-8b` | DeepInfra |
+| Decisiones | `morph/reflex` | Morph |
+
+Esto depende de la rama `feature/modelos-eeuu-decisiones-embeddings` (Reflex, Qwen
+y el filtro de las sugerencias): **las dos tienen que salir a producción juntas**.
+
+El audio de un cliente queda sólo en memoria (`escucharAudio`,
+`whatsapp.service.ts`); la transcripción se guarda como un mensaje, también en
+atención humana o pausa.
+
+El modelo de decisiones (el código lo llama "Jev", el que reemplazó) nunca recibe
+datos de Google. Qué se le manda en cada uso:
+
+- **Sugerencias** (`estadoParaDecidir`): los últimos mensajes del cliente, y
+  nombres y parte de las descripciones del catálogo.
+- **Etapa de compra** (`estadoDeLaCharla`) y **datos de la venta**
+  (`estadoParaAnalisis`): los últimos mensajes de los dos lados.
+- **Anuncios y estados** (`elegirConJev`): su texto, la descripción de su imagen
+  y nombres y parte de las descripciones del catálogo.
+
+En los tres primeros, `api/src/comercio/tapar-datos.ts` tapa el nombre guardado
+del cliente, los emails y los números largos (salvo los precios). Puede no
+reconocer otros datos, como una dirección.
 
 ### Protección de datos
 
@@ -223,17 +276,26 @@ antes de mandarlo.
 >
 > **AI/ML disclosure**
 >
-> - Provider: OpenRouter, endpoint `https://openrouter.ai/api/v1/chat/completions`,
->   pay-as-you-go API. No fine-tuning product is used.
+> - Provider: OpenRouter, Inc., endpoint
+>   `https://us.openrouter.ai/api/v1/chat/completions` (US in-region routing,
+>   enforced by a guardrail that only accepts the US endpoint). No fine-tuning
+>   product is used.
 > - Model: `<MODELO>`, served through OpenRouter.
 > - We do **not** use any Google user data to create, train, fine-tune or improve
 >   any AI/ML model, and we do **not** transfer raw, aggregated, anonymised or
 >   derived Google user data to any third party for model training.
 > - Non-training / retention configuration: every request sets
 >   `provider.data_collection: "deny"` and `provider.zdr: true`, which restricts
->   routing to providers that do not retain prompts and therefore cannot train on
->   them (Zero Data Retention). The same restriction is enforced account-wide in
->   our OpenRouter privacy settings. Screenshot attached.
+>   routing to endpoints that OpenRouter lists as Zero Data Retention (no routine
+>   storage of prompts or responses, and no training on them). ZDR is also
+>   enforced account-wide, with Safety Retention endpoints excluded, and
+>   OpenRouter input/output logging is off. Screenshots attached.
+> - Exceptions published by OpenRouter: it announced screening of all requests,
+>   including ZDR traffic, for child sexual abuse material (CSAM). It may retain
+>   flagged content for human review and for legally required reporting and
+>   preservation; it states that its commitment not to train on inputs or outputs
+>   still applies. Separately, it categorises a small sample of prompts with a
+>   zero-retention model and stores the category anonymously.
 > - What is sent to the model: the business configuration the owner typed during
 >   onboarding (compiled locally into the assistant's own instructions, with no
 >   model call at that step) is included in the system prompt sent to the model
@@ -330,9 +392,11 @@ Sin cortes, con la URL visible en la barra del navegador todo el tiempo.
       cinco de este documento, con su justificación; confirmar el redirect URI
       `https://api.tratoagenda.com/auth/google/callback` y el JavaScript origin
       `https://tratoagenda.com`.
-- [ ] **Privacy settings de OpenRouter**: activar el filtro de proveedores que
-      almacenan inputs para entrenamiento y el enforcement de ZDR, y guardar la
-      captura para adjuntarla.
+- [ ] **Capturas de OpenRouter** para adjuntar: *Privacy* (ZDR en todos los
+      grupos, "ZDR only"), *Observability* (registro apagado) y el guardrail
+      (región US). Esa configuración ya está activa (revisada el 1/12/2026). Antes
+      de la captura, apagar *Allow free endpoints that train on request data*: ZDR
+      ya debería excluirlos, pero no tienen que quedar permitidos.
 - [x] ~~**`npm run eval`** para confirmar que el modelo sigue ruteando con la
       política de proveedor.~~ Corrido el 12/09/2026: **ningún modelo perdió el
       ruteo**, ZDR no rompe nada y se puede deployar. Apareció otra cosa, que no

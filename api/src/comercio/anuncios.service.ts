@@ -84,12 +84,12 @@ function soloVacios<T extends Record<string, unknown>>(actual: Partial<Record<ke
 export const MAX_ANUNCIOS_NUEVOS_POR_HORA = 30;
 const UNA_HORA_MS = 60 * 60 * 1000;
 
-const INSTRUCCIONES_ANUNCIO =
+export const INSTRUCCIONES_ANUNCIO =
   'The state is an ad or status post (in Spanish) from an online shop on WhatsApp: its title, text and a ' +
   'description of its image. A customer wrote from it. Pick the product the ad shows or names. Pick none if ' +
   'the ad does not clearly show one of these products.';
 
-const NINGUNO = 'The ad does not clearly show any of these products.';
+export const NINGUNO = 'The ad does not clearly show any of these products.';
 
 /** Los anuncios que se listan en el panel, del más reciente al más viejo. */
 const MAX_ANUNCIOS_LISTADOS = 100;

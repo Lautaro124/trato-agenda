@@ -77,15 +77,33 @@ describe('ordenarPorProbabilidad', () => {
 describe('estadoParaDecidir', () => {
   it('se queda con los últimos mensajes del cliente, en una línea cada uno', () => {
     const mensajes = Array.from({ length: MENSAJES_PARA_DECIDIR + 2 }, (_, indice) => `mensaje\n ${indice}`);
-    const estado = estadoParaDecidir(['', ...mensajes]);
+    const estado = estadoParaDecidir(['', ...mensajes], null);
     expect(estado.split('\n')).toHaveLength(MENSAJES_PARA_DECIDIR);
     expect(estado.endsWith(`mensaje ${MENSAJES_PARA_DECIDIR + 1}`)).toBe(true);
     expect(estado).not.toContain('mensaje 0');
   });
 
   it('si se pasa del largo, recorta por el principio: lo último es lo que importa', () => {
-    const estado = estadoParaDecidir(['a'.repeat(LARGO_MAX_ESTADO), 'quiero un termo']);
+    const estado = estadoParaDecidir(['a'.repeat(LARGO_MAX_ESTADO), 'quiero un termo'], null);
     expect(estado).toHaveLength(LARGO_MAX_ESTADO);
     expect(estado.endsWith('quiero un termo')).toBe(true);
+  });
+
+  it('tapa el nombre, los emails y los números largos, y deja lo que busca y los precios', () => {
+    const estado = estadoParaDecidir(
+      ['Soy Ana Prueba, mi mail es ana@example.com', 'Mi DNI es 12.345.678 y mi cel +54 11 5555-0000', 'Busco un termo de hasta $ 30.000'],
+      'Ana Prueba',
+    );
+    expect(estado).not.toMatch(/Ana|Prueba|example|12\.345|5555/);
+    expect(estado).toContain('[name]');
+    expect(estado).toContain('[email]');
+    expect(estado).toContain('[number]');
+    expect(estado).toContain('Busco un termo de hasta $ 30.000');
+  });
+
+  it('tapa antes de recortar: el corte no deja a la vista la mitad de un dato', () => {
+    const relleno = 'x'.repeat(LARGO_MAX_ESTADO - 10);
+    const estado = estadoParaDecidir([`ana.prueba.larga@example.com ${relleno}`], null);
+    expect(estado).not.toContain('example');
   });
 });

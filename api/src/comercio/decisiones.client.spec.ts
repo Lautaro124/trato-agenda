@@ -8,7 +8,7 @@ function crearCliente(overrides: Partial<Record<keyof Env, string>> = {}) {
   const valores: Record<string, string> = {
     OPENROUTER_API_KEY: 'clave-de-prueba',
     OPENROUTER_DECISIONS_URL: 'https://openrouter.ai/api/alpha/decisions',
-    OPENROUTER_DECISIONS_MODEL: 'typesafe/jev-1.13',
+    OPENROUTER_DECISIONS_MODEL: 'morph/reflex',
     ...overrides,
   };
   const config = { get: (clave: string) => valores[clave] } as unknown as ConfigService<Env, true>;
@@ -48,7 +48,7 @@ describe('DecisionesClient', () => {
     expect(url).toBe('https://openrouter.ai/api/alpha/decisions');
     const cuerpo = JSON.parse(String(init!.body));
     expect(cuerpo).toEqual({
-      model: 'typesafe/jev-1.13',
+      model: 'morph/reflex',
       state: PEDIDO.estado,
       questions: {
         interes: {
@@ -111,7 +111,7 @@ describe('DecisionesClient', () => {
 
       const cuerpo = JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]!.body));
       expect(cuerpo).toEqual({
-        model: 'typesafe/jev-1.13',
+        model: 'morph/reflex',
         state: 'Customer: hola',
         questions: {
           compra: { type: 'noul', instructions: 'Will they buy?', criteria: { true: 'Yes.', false: 'No.' } },

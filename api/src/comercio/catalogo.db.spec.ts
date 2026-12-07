@@ -40,6 +40,10 @@ const embeddingsFalsos = {
     this.pedidos++;
     return textos.map(vectorDe);
   },
+  async embeberConsulta(consulta: string) {
+    this.pedidos++;
+    return vectorDe(consulta);
+  },
 };
 
 describe.skipIf(!hayBaseDePrueba)('catálogo (Postgres real)', () => {

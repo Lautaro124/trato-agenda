@@ -14,7 +14,7 @@ function crearCliente(overrides: Partial<Record<keyof Env, string>> = {}) {
   const valores: Record<string, string> = {
     OPENROUTER_API_KEY: 'clave-de-prueba',
     OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
-    OPENROUTER_EMBEDDINGS_MODEL: 'openai/text-embedding-3-small',
+    OPENROUTER_EMBEDDINGS_MODEL: 'qwen/qwen3-embedding-8b',
     ...overrides,
   };
   const config = { get: (clave: string) => valores[clave] } as unknown as ConfigService<Env, true>;
@@ -52,11 +52,24 @@ describe('EmbeddingsClient', () => {
     const [url, init] = vi.mocked(fetch).mock.calls[0];
     expect(url).toBe('https://openrouter.ai/api/v1/embeddings');
     expect(JSON.parse(init?.body as string)).toEqual({
-      model: 'openai/text-embedding-3-small',
+      model: 'qwen/qwen3-embedding-8b',
       input: ['mate', 'bombilla'],
       encoding_format: 'float',
+      dimensions: DIMENSIONES_EMBEDDING,
       provider: POLITICA_DE_PROVEEDOR,
     });
+  });
+
+  it('la consulta lleva la instrucción del modelo', async () => {
+    vi.mocked(fetch).mockResolvedValue(respuesta({ data: [{ index: 0, embedding: vector(0.3) }] }));
+
+    const resultado = await crearCliente().embeberConsulta('tengo frio');
+
+    expect(resultado).toEqual(vector(0.3));
+    const [, init] = vi.mocked(fetch).mock.calls[0];
+    const { input } = JSON.parse(init?.body as string) as { input: string[] };
+    expect(input).toHaveLength(1);
+    expect(input[0]).toMatch(/^Instruct: .+\nQuery:tengo frio$/);
   });
 
   it('no llama a la red sin textos', async () => {

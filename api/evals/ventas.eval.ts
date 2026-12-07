@@ -207,8 +207,8 @@ function configPara(modelo: string): ConfigService<Env, true> {
     OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY ?? '',
     OPENROUTER_BASE_URL: process.env.OPENROUTER_BASE_URL || OPENROUTER_BASE_URL_POR_DEFECTO,
     OPENROUTER_MODEL: modelo,
-    OPENROUTER_EMBEDDINGS_MODEL: process.env.OPENROUTER_EMBEDDINGS_MODEL || 'openai/text-embedding-3-small',
-    OPENROUTER_DECISIONS_MODEL: process.env.OPENROUTER_DECISIONS_MODEL || 'typesafe/jev-1.13',
+    OPENROUTER_EMBEDDINGS_MODEL: process.env.OPENROUTER_EMBEDDINGS_MODEL || 'qwen/qwen3-embedding-8b',
+    OPENROUTER_DECISIONS_MODEL: process.env.OPENROUTER_DECISIONS_MODEL || 'morph/reflex',
     OPENROUTER_DECISIONS_URL: process.env.OPENROUTER_DECISIONS_URL || OPENROUTER_DECISIONS_URL_POR_DEFECTO,
     API_PUBLIC_URL: 'http://localhost:4000',
   };

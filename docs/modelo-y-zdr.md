@@ -63,6 +63,77 @@ antes de cambiar otra vez. La lista por defecto de `api/evals/modelos.ts` todav�
 incluye `inception/mercury-2.5` y `qwen/qwen3.8-flash`, que ya no rutean: pasar
 `EVAL_MODELOS` explícito hasta actualizarla.
 
+## Reemplazos para EE. UU.: corrida del 1/12/2026
+
+**Estado: aplicados en el código.** Los defaults son `morph/reflex` y
+`qwen/qwen3-embedding-8b`. Reemplazan a Jev (`typesafe/jev-1.13`) y a
+`openai/text-embedding-3-small`, que no tienen endpoint en `us.openrouter.ai`.
+El código y otros documentos siguen diciendo "Jev" para hablar del modelo de
+decisiones.
+
+**Qué se corrió:** `modelos-eeuu.eval.ts`, una pasada con datos inventados en
+español, contra `us.openrouter.ai` y con `POLITICA_DE_PROVEEDOR`. El control de
+gasto anotó USD 0,021; puede ser más que lo cobrado, porque si una llamada falla
+o no informa el costo, cuenta la reserva. No hay referencia de Jev ni de OpenAI: la
+cuenta ya no los puede usar. Esto mide cuánto acierta cada candidato, no si es
+mejor que el modelo anterior.
+
+### Decisiones
+
+Con el `DecisionesClient` y los textos de producción:
+
+| Modelo | Sugerencias | Etapa | Señales | Compra | Ánimo | Anuncios | 254 opciones | p50 / p90 / máx |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **`morph/reflex`** | 10/10 | 10/10 | 40/40 | 4/4 | 3/3 | 8/8 | 1/1 | 322 / 586 / 798 ms |
+| `nace-ai/drex-v2.0` | 10/10 | 10/10 | 36/37 | 3/3 | 2/2 | 8/8 | 1/1 | 495 / 662 / 1464 ms |
+
+- El único error de Drex fue un HTTP 521: ese chat quedó sin evaluar. No falló
+  ninguna de las respuestas que dio.
+- `UMBRAL_SENAL` (0,6) sirve para los dos en estos casos. Reflex: las señales
+  presentes dieron 0,998 o más y las ausentes 0,037 o menos. Drex: 0,97 y 0,031.
+- Los casos son claros a propósito: alcanzan para ver que el modelo es compatible
+  y no falla en lo básico, no para distinguir cuál decide mejor en los dudosos.
+
+### Embeddings
+
+Dos comercios de 12 productos, cada uno con 10 consultas pertinentes y 8 ajenas.
+La distancia máxima se eligió con el primero; el segundo, de otro rubro, es el
+control. Sólo mide la parte vectorial: producción la combina con la búsqueda por
+texto.
+
+| Candidato | Tope | Primero (ajuste / control) | Entre los 3 | Encuentra con el tope | Descarta ajenas |
+| --- | --- | --- | --- | --- | --- |
+| **`qwen/qwen3-embedding-8b`, 1536, con instrucción** | 0,50 | 7/10 · 8/10 | 10/10 · 10/10 | 9/10 · 8/10 | 8/8 · 8/8 |
+| `qwen/qwen3-embedding-8b`, 1536, sin instrucción | 0,50 | 4/10 · 5/10 | 9/10 · 8/10 | 7/10 · 6/10 | 5/8 · 8/8 |
+| `baai/bge-m3`, 1024 | 0,54 | 5/10 · 3/10 | 9/10 · 7/10 | 6/10 · 4/10 | 7/8 · 7/8 |
+
+- OpenRouter respeta `dimensions: 1536` para Qwen: la columna no cambia.
+- La instrucción va sólo en la consulta, no en los productos. Sin ella, Qwen
+  acierta bastante menos.
+- El tope de 0,50 es un punto de partida. En el control, lo correcto llegó hasta
+  0,584 y lo ajeno empezó en 0,608; en el ajuste, hasta 0,544 y desde 0,505. No se
+  movió mirando el control, porque dejaría de ser un control: hacen falta más
+  casos. El 0,7 actual dejaría pasar casi todo lo ajeno.
+
+### Cómo quedó aplicado
+
+- **Decisiones:** sólo cambió el default; la API y el formato son los mismos.
+- **Embeddings:** `EmbeddingsClient` pide `dimensions: 1536` y `embeberConsulta`
+  agrega la instrucción (`textoDeConsulta`). `DISTANCIA_MAXIMA` es 0,5.
+- **Catálogo:** la migración `20261201130000_embeddings_qwen` borra `embedding` y
+  `embeddingHash`, y el indexador los recalcula en sus pasadas. Mientras tanto,
+  esos productos se encuentran sólo por texto. El modelo y la migración tienen que
+  salir en el mismo deploy: **no definir `OPENROUTER_EMBEDDINGS_MODEL` aparte**.
+- **Para volver atrás** hace falta otra migración igual: revertir sólo el código
+  mezclaría vectores de los dos modelos.
+
+`/privacidad` y `verificacion-google.md` ya describen estos modelos y el filtro de
+las sugerencias: la política se publicó el 1/12/2026, antes que este cambio.
+
+**Antes de producción:** revisar a Morph y DeepInfra como subproveedores y probar
+en develop con más casos, sobre todo conversaciones ambiguas y búsquedas cerca
+del tope de 0,5.
+
 ---
 
 ## Registro histórico: corrida del 12/09/2026

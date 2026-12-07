@@ -783,10 +783,16 @@ describe('grafo de ventas', () => {
       const verCatalogo = vi.fn().mockResolvedValue({ tipo: 'listado', productos: PRODUCTOS, categoria: null, restantes: 0 });
       const llm = crearModelo([llamada('ver_catalogo', {}), new AIMessage('Tengo esto: ...')]);
 
-      const resultado = await correr({ prisma: crearPrisma(), llm, busqueda: { buscar: vi.fn() }, sugerencias: { verCatalogo } });
+      const prisma = crearPrisma();
+      vi.mocked(prisma.conversation.findUniqueOrThrow).mockResolvedValue({ ...CONVERSATION, nombreCliente: 'Ana Prueba' } as never);
+      const resultado = await correr({ prisma, llm, busqueda: { buscar: vi.fn() }, sugerencias: { verCatalogo } });
 
-      // A Jev le llega sólo lo que escribió el cliente.
-      expect(verCatalogo).toHaveBeenCalledWith('user-1', ['¿tenés mates?'], undefined);
+      // Sólo lo que escribió el cliente, con su nombre para poder taparlo.
+      expect(verCatalogo).toHaveBeenCalledWith(
+        'user-1',
+        { mensajesDelCliente: ['¿tenés mates?'], nombreCliente: 'Ana Prueba' },
+        undefined,
+      );
       const [tool] = toolMessages(resultado.messages);
       expect(tool.content).toContain('- "Mate de calabaza": $ 8.000');
       expect(tool.content).toContain('- "Termo 1 L": $ 45.000');
@@ -934,7 +940,7 @@ describe('grafo de ventas', () => {
       const resultado = await correr({ prisma: crearPrisma(), llm, busqueda: { buscar: vi.fn() }, sugerencias: { verCatalogo } });
 
       // Una categoría vacía es lo mismo que no mandarla.
-      expect(verCatalogo).toHaveBeenCalledWith('user-1', ['¿tenés mates?'], undefined);
+      expect(verCatalogo).toHaveBeenCalledWith('user-1', { mensajesDelCliente: ['¿tenés mates?'], nombreCliente: null }, undefined);
       const contenido = String(toolMessages(resultado.messages)[0].content);
       expect(contenido).toContain('40 productos con stock');
       expect(contenido.indexOf('"Termos" (4 productos)')).toBeLessThan(contenido.indexOf('"Mates" (12 productos)'));
@@ -947,7 +953,7 @@ describe('grafo de ventas', () => {
 
       const resultado = await correr({ prisma: crearPrisma(), llm, busqueda: { buscar: vi.fn() }, sugerencias: { verCatalogo } });
 
-      expect(verCatalogo).toHaveBeenCalledWith('user-1', ['¿tenés mates?'], 'mates');
+      expect(verCatalogo).toHaveBeenCalledWith('user-1', { mensajesDelCliente: ['¿tenés mates?'], nombreCliente: null }, 'mates');
       expect(toolMessages(resultado.messages)[0].content).toContain('Productos con stock de "Mates"');
     });
 
