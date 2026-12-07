@@ -93,6 +93,7 @@ model User {
   cuentaMercadoPago     CuentaMercadoPago?
   notificaciones        Notificacion[]
   sugerencias           SugerenciaMejora[]
+  enviosNovedades       EnvioNovedad[]
   condicionesPago       CondicionesPago?
   etapasChat            EtapaChat[]
   interesProductos      InteresProducto[]
@@ -886,6 +887,60 @@ model SugerenciaMejora {
 
   @@index([userId, createdAt])
   @@index([enviadaAt])
+}
+
+/// Una edición del email de novedades del producto, armada en el panel de
+/// administrador (src/admin/). `contenido` tiene la forma de EdicionNovedades
+/// de src/novedades/plantilla.ts, ya validada por novedades.rules.ts.
+model EdicionNovedades {
+  id     String @id @default(cuid())
+  /// "borrador" | "enviando" | "enviada" | "cancelada". Sólo se edita en borrador.
+  estado    String @default("borrador")
+  contenido Json
+
+  /// Contadores del envío: `total` se fija al tocar "Enviar".
+  total    Int @default(0)
+  enviados Int @default(0)
+  fallidos Int @default(0)
+
+  envioIniciadoAt  DateTime?
+  envioTerminadoAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  envios EnvioNovedad[]
+
+  @@index([estado])
+}
+
+/// A qué cuenta se le manda (o mandó) cada edición. La fila única evita mandar
+/// dos veces la misma edición a la misma cuenta, aunque la API se reinicie. No
+/// guarda la dirección: se lee del usuario al momento de mandar.
+model EnvioNovedad {
+  id        String           @id @default(cuid())
+  edicionId String
+  edicion   EdicionNovedades @relation(fields: [edicionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "pendiente" | "enviado" | "fallido" | "omitido" (se dio de baja o ya no tiene email).
+  estado    String    @default("pendiente")
+  enviadoAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([edicionId, userId])
+  @@index([edicionId, estado])
+}
+
+/// Captura subida desde el panel para un email de novedades. Se sirve sin
+/// sesión en GET /novedades/imagenes/:id (la cargan los clientes de correo);
+/// el id es un cuid. JPEG normalizado por procesarImagen, sin metadatos.
+model ImagenNovedad {
+  id        String   @id @default(cuid())
+  datos     Bytes
+  ancho     Int
+  alto      Int
+  createdAt DateTime @default(now())
 }
 
 /// Cómo puede pagar el cliente de un comercio que vende (LAU-34): el descuento

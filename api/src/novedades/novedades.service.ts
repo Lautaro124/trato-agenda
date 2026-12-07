@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Limitador } from '../auth/limitador.js';
 import type { Env } from '../config/env.js';
@@ -62,5 +62,12 @@ export class NovedadesService {
   async volverASuscribir(token: unknown, ip: string): Promise<void> {
     const id = this.validar(token, ip);
     await this.prisma.user.updateMany({ where: { id }, data: { novedadesBajaAt: null } });
+  }
+
+  async imagen(id: string): Promise<Buffer> {
+    if (!/^[a-z0-9]{1,40}$/i.test(id)) throw new NotFoundException();
+    const imagen = await this.prisma.imagenNovedad.findUnique({ where: { id }, select: { datos: true } });
+    if (!imagen) throw new NotFoundException();
+    return Buffer.from(imagen.datos);
   }
 }

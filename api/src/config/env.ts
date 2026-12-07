@@ -130,6 +130,13 @@ export type Env = {
   EMAIL_FROM: string;
   /** Adónde van las respuestas. Vacía = sin Reply-To. */
   EMAIL_REPLY_TO: string;
+  /**
+   * Emails de Google (en minúscula) que pueden entrar al panel de
+   * administrador de novedades. Vacía = nadie. Ver src/admin/admin.guard.ts.
+   */
+  ADMIN_EMAILS: string[];
+  /** Tope de emails de novedades por día, debajo del límite de Gmail (~2000). */
+  NOVEDADES_MAX_POR_DIA: number;
 };
 
 const REQUIRED = [
@@ -157,6 +164,7 @@ export const META_GRAPH_URL_POR_DEFECTO = 'https://graph.facebook.com';
 export const META_GRAPH_VERSION_POR_DEFECTO = 'v27.0';
 export const SMTP_HOST_POR_DEFECTO = 'smtp.gmail.com';
 export const SMTP_PORT_POR_DEFECTO = 465;
+export const NOVEDADES_MAX_POR_DIA_POR_DEFECTO = 1500;
 export const EMAIL_FROM_POR_DEFECTO = 'Trato <no-reply@tratoagenda.com>';
 
 export const HISTORIAL_IA_VENTANA_POR_DEFECTO = '14d';
@@ -259,6 +267,10 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   if (Boolean(smtpUser) !== Boolean(smtpPass)) {
     throw new Error('SMTP_USER y SMTP_PASS van juntas: definí las dos o ninguna.');
   }
+  const novedadesMaxPorDia = Number(String(raw.NOVEDADES_MAX_POR_DIA || NOVEDADES_MAX_POR_DIA_POR_DEFECTO));
+  if (!Number.isInteger(novedadesMaxPorDia) || novedadesMaxPorDia < 1 || novedadesMaxPorDia > 10_000) {
+    throw new Error('NOVEDADES_MAX_POR_DIA tiene que ser un entero entre 1 y 10000.');
+  }
   const smtpPort = Number(String(raw.SMTP_PORT || SMTP_PORT_POR_DEFECTO));
   if (!Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65_535) {
     throw new Error('SMTP_PORT tiene que ser un puerto válido (465 o 587).');
@@ -353,5 +365,10 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     SMTP_PASS: smtpPass,
     EMAIL_FROM: String(raw.EMAIL_FROM || EMAIL_FROM_POR_DEFECTO),
     EMAIL_REPLY_TO: String(raw.EMAIL_REPLY_TO ?? '').trim(),
+    ADMIN_EMAILS: String(raw.ADMIN_EMAILS ?? '')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+    NOVEDADES_MAX_POR_DIA: novedadesMaxPorDia,
   };
 }

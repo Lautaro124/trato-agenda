@@ -3,7 +3,15 @@ import { ConfigService } from '@nestjs/config';
 import nodemailer, { type Transporter } from 'nodemailer';
 import type { Env } from '../config/env.js';
 
-export type Email = { para: string; asunto: string; texto: string };
+export type Email = {
+  para: string;
+  asunto: string;
+  texto: string;
+  /** HTML propio (las novedades). Sin él, se arma uno simple desde `texto`. */
+  html?: string;
+  /** Encabezados extra, como `List-Unsubscribe`. */
+  encabezados?: Record<string, string>;
+};
 
 const TIMEOUT_MS = 10_000;
 
@@ -85,7 +93,8 @@ export class EmailService {
         ...(replyTo ? { replyTo } : {}),
         subject: email.asunto,
         text: email.texto,
-        html: aHtml(email.texto),
+        html: email.html ?? aHtml(email.texto),
+        ...(email.encabezados ? { headers: email.encabezados } : {}),
       });
       if ((info.rejected ?? []).length > 0) {
         this.logger.warn('El servidor SMTP rechazó al destinatario de un envío.');

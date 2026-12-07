@@ -100,6 +100,8 @@ services:
       # specs los leen de /auth/dev/ultimo-email.
       SMTP_USER: ""
       SMTP_PASS: ""
+      # El admin del panel de novedades: un usuario dev fijo (tests/admin-novedades.spec.ts).
+      ADMIN_EMAILS: "admin-novedades@trato.local"
     depends_on:
       openrouter-stub:
         condition: service_healthy

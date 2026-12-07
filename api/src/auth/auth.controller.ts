@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Logger, Post, Req,
 import { IsEmail, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
+import { esAdmin } from '../admin/admin.guard.js';
 import { AgentsService } from '../agents/agents.service.js';
 import { CALENDARIO_GOOGLE, CalendarService } from '../calendar/calendar.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -112,6 +113,7 @@ export class AuthController {
   async me(@CurrentUser() user: User): Promise<UsuarioPublico> {
     return aUsuarioPublico(user, await this.agentsService.findByUserId(user.id), {
       emailDisponible: this.emailsRecuperacion.disponible(),
+      esAdmin: esAdmin(user, this.config.get('ADMIN_EMAILS', { infer: true })),
     });
   }
 

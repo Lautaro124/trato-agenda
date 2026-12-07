@@ -205,8 +205,9 @@ export default function PrivacidadPage() {
             Son sólo novedades del propio servicio, nunca publicidad de terceros, y no usamos para
             esto tu email de recuperación. Cada uno trae un link para darte de baja con un clic (o
             escribinos y lo hacemos nosotros); la baja no afecta los emails de tu cuenta, como los
-            códigos de acceso o los avisos de seguridad. Sólo guardamos la fecha en que te diste de
-            baja.
+            códigos de acceso o los avisos de seguridad. Guardamos la fecha en que te diste de baja
+            y, por cada email de novedades, si ya te lo mandamos, para no repetirlo; se borra junto
+            con tu cuenta.
           </p>
           <p>
             <Fuerte>De tu calendario leemos lo mínimo.</Fuerte> Para calcular tu disponibilidad
@@ -494,9 +495,10 @@ export default function PrivacidadPage() {
             </Punto>
             <Punto>
               <Fuerte>Google Workspace (Gmail)</Fuerte>: el envío de los emails de tu cuenta, sólo si
-              sumás un email de recuperación. Le llegan esa dirección y el texto del email (el código
-              de acceso o el aviso de un cambio en tu cuenta); nunca tus conversaciones, tu agenda ni
-              tus ventas.
+              sumás un email de recuperación, y de los emails de novedades, sólo al email de tu
+              cuenta de Google. Le llegan esa dirección y el texto del email (el código de acceso, el
+              aviso de un cambio en tu cuenta o las novedades); nunca tus conversaciones, tu agenda
+              ni tus ventas.
             </Punto>
             <Punto>
               <Fuerte>Railway Corporation</Fuerte>: la infraestructura donde corren la aplicación y la

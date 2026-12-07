@@ -50,6 +50,8 @@ export type UsuarioPublico = Pick<User, 'id' | 'email' | 'name' | 'avatarUrl' | 
   debeSumarEmailRecuperacion: boolean;
   /** Cuenta vieja que vincula por QR o código; las nuevas sólo conectan por la API oficial. */
   vinculaConBaileys: boolean;
+  /** Puede entrar al panel de administrador (ADMIN_EMAILS). Sólo muestra el acceso: la API lo vuelve a chequear. */
+  esAdmin: boolean;
 };
 
 /**
@@ -71,7 +73,7 @@ export function debeSumarEmailRecuperacion(
 export function aUsuarioPublico(
   user: User,
   agent: { tipoAsistente: string } | null = null,
-  { emailDisponible = false }: { emailDisponible?: boolean } = {},
+  { emailDisponible = false, esAdmin = false }: { emailDisponible?: boolean; esAdmin?: boolean } = {},
 ): UsuarioPublico {
   const tipoAsistente = agent ? tipoAsistenteDe(agent) : null;
   return {
@@ -89,6 +91,7 @@ export function aUsuarioPublico(
     puedeSumarEmailRecuperacion: emailDisponible && user.phoneNumber !== null,
     debeSumarEmailRecuperacion: debeSumarEmailRecuperacion(user, emailDisponible),
     vinculaConBaileys: user.vinculaConBaileys,
+    esAdmin,
   };
 }
 

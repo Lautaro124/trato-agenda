@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Ip, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Ip, Param, Post, Query, StreamableFile } from '@nestjs/common';
 import { NovedadesService } from './novedades.service.js';
 
 type ConToken = { t?: unknown };
@@ -26,5 +26,17 @@ export class NovedadesController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async alta(@Body() cuerpo: ConToken | undefined, @Ip() ip: string): Promise<void> {
     await this.novedades.volverASuscribir(cuerpo?.t, ip);
+  }
+
+  /**
+   * Capturas de los emails: sin sesión, porque las cargan los clientes de
+   * correo. El id es un cuid y una imagen nueva es otro id: cache larga.
+   */
+  @Get('imagenes/:id')
+  @Header('Cache-Control', 'public, max-age=31536000, immutable')
+  @Header('Cross-Origin-Resource-Policy', 'cross-origin')
+  async imagen(@Param('id') id: string): Promise<StreamableFile> {
+    const datos = await this.novedades.imagen(id);
+    return new StreamableFile(datos, { type: 'image/jpeg', length: datos.length });
   }
 }
