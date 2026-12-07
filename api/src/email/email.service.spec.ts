@@ -1,14 +1,30 @@
 import type { ConfigService } from '@nestjs/config';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../config/env.js';
-import { EmailService } from './email.service.js';
+
+const { sendMail, createTransport } = vi.hoisted(() => {
+  const sendMail = vi.fn();
+  return { sendMail, createTransport: vi.fn(() => ({ sendMail })) };
+});
+vi.mock('nodemailer', () => ({ default: { createTransport } }));
+
+const { EmailService } = await import('./email.service.js');
+
+const CREDENCIALES = { SMTP_USER: 'titular@tratoagenda.com', SMTP_PASS: 'abcdabcdabcdabcd' };
 
 function crear(valores: Partial<Env>) {
   const config = {
     get: (clave: keyof Env) =>
-      ({ NODE_ENV: 'production', EMAIL_API_KEY: '', EMAIL_FROM: 'Trato <a@b.com>', EMAIL_API_URL: 'https://api.resend.com', ...valores })[
-        clave as 'NODE_ENV'
-      ],
+      ({
+        NODE_ENV: 'production',
+        SMTP_HOST: 'smtp.gmail.com',
+        SMTP_PORT: 465,
+        SMTP_USER: '',
+        SMTP_PASS: '',
+        EMAIL_FROM: 'Trato <no-reply@tratoagenda.com>',
+        EMAIL_REPLY_TO: '',
+        ...valores,
+      })[clave as 'NODE_ENV'],
   } as unknown as ConfigService<Env, true>;
   return new EmailService(config);
 }
@@ -16,50 +32,67 @@ function crear(valores: Partial<Env>) {
 const EMAIL = { para: 'Titular@Ejemplo.com', asunto: 'Asunto', texto: 'Tu código es 123456 <b>' };
 
 describe('EmailService', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
+  beforeEach(() => {
+    sendMail.mockReset();
+    createTransport.mockClear();
   });
 
-  it('en producción sin API key no está disponible y no manda nada', async () => {
-    const fetch = vi.fn();
-    vi.stubGlobal('fetch', fetch);
+  it('en producción sin credenciales SMTP no está disponible y no manda nada', async () => {
     const service = crear({});
 
     expect(service.disponible()).toBe(false);
     await expect(service.enviar(EMAIL)).resolves.toBe(false);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(createTransport).not.toHaveBeenCalled();
     expect(service.ultimoDev(EMAIL.para)).toBeNull();
   });
 
-  it('fuera de producción sin API key lo guarda para los E2E', async () => {
+  it('fuera de producción sin credenciales lo guarda para los E2E', async () => {
     const service = crear({ NODE_ENV: 'development' });
 
     expect(service.disponible()).toBe(true);
     await expect(service.enviar(EMAIL)).resolves.toBe(true);
     expect(service.ultimoDev('titular@ejemplo.com')).toMatchObject({ texto: EMAIL.texto });
+    expect(createTransport).not.toHaveBeenCalled();
   });
 
-  it('con API key lo manda a Resend con el remitente configurado y el HTML escapado', async () => {
-    const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200 });
-    vi.stubGlobal('fetch', fetch);
-    const service = crear({ EMAIL_API_KEY: 're_test' });
+  it('con credenciales lo manda por SMTP cifrado, con remitente, Reply-To y HTML escapado', async () => {
+    sendMail.mockResolvedValue({ rejected: [] });
+    const service = crear({ ...CREDENCIALES, EMAIL_REPLY_TO: 'titular@tratoagenda.com' });
 
+    expect(service.disponible()).toBe(true);
     await expect(service.enviar(EMAIL)).resolves.toBe(true);
+    await service.enviar(EMAIL);
 
-    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://api.resend.com/emails');
-    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer re_test');
-    const cuerpo = JSON.parse(String(init.body)) as { from: string; to: string[]; html: string };
-    expect(cuerpo.from).toBe('Trato <a@b.com>');
-    expect(cuerpo.to).toEqual([EMAIL.para]);
-    expect(cuerpo.html).toContain('&lt;b&gt;');
+    expect(createTransport).toHaveBeenCalledTimes(1);
+    expect(createTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: 'smtp.gmail.com',
+        port: 465,
+        secure: true,
+        auth: { user: CREDENCIALES.SMTP_USER, pass: CREDENCIALES.SMTP_PASS },
+        logger: false,
+      }),
+    );
+    const mensaje = sendMail.mock.calls[0]?.[0] as Record<string, string>;
+    expect(mensaje.from).toBe('Trato <no-reply@tratoagenda.com>');
+    expect(mensaje.to).toBe(EMAIL.para);
+    expect(mensaje.replyTo).toBe('titular@tratoagenda.com');
+    expect(mensaje.html).toContain('&lt;b&gt;');
   });
 
-  it('un rechazo o un corte del proveedor da false y no lanza', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 422 }));
-    await expect(crear({ EMAIL_API_KEY: 're_test' }).enviar(EMAIL)).resolves.toBe(false);
+  it('fuera del 465 exige STARTTLS y sin Reply-To no lo manda', async () => {
+    sendMail.mockResolvedValue({ rejected: [] });
+    await crear({ ...CREDENCIALES, SMTP_PORT: 587 }).enviar(EMAIL);
 
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('timeout')));
-    await expect(crear({ EMAIL_API_KEY: 're_test' }).enviar(EMAIL)).resolves.toBe(false);
+    expect(createTransport).toHaveBeenCalledWith(expect.objectContaining({ secure: false, requireTLS: true }));
+    expect(sendMail.mock.calls[0]?.[0]).not.toHaveProperty('replyTo');
+  });
+
+  it('un rechazo o un error del servidor da false y no lanza', async () => {
+    sendMail.mockResolvedValueOnce({ rejected: [EMAIL.para] });
+    await expect(crear(CREDENCIALES).enviar(EMAIL)).resolves.toBe(false);
+
+    sendMail.mockRejectedValueOnce(Object.assign(new Error('Invalid login'), { code: 'EAUTH' }));
+    await expect(crear(CREDENCIALES).enviar(EMAIL)).resolves.toBe(false);
   });
 });

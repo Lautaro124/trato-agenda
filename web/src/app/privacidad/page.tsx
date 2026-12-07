@@ -493,9 +493,10 @@ export default function PrivacidadPage() {
               el link de pago. Es quien maneja los datos de pago; nosotros no los vemos.
             </Punto>
             <Punto>
-              <Fuerte>Resend</Fuerte>: el envío de los emails de tu cuenta, sólo si sumás un email de
-              recuperación. Le llegan esa dirección y el texto del email (el código de acceso o el
-              aviso de un cambio en tu cuenta); nunca tus conversaciones, tu agenda ni tus ventas.
+              <Fuerte>Google Workspace (Gmail)</Fuerte>: el envío de los emails de tu cuenta, sólo si
+              sumás un email de recuperación. Le llegan esa dirección y el texto del email (el código
+              de acceso o el aviso de un cambio en tu cuenta); nunca tus conversaciones, tu agenda ni
+              tus ventas.
             </Punto>
             <Punto>
               <Fuerte>Railway Corporation</Fuerte>: la infraestructura donde corren la aplicación y la
