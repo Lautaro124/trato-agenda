@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { CUIT, RESPONSABLE, renderNovedades, type EdicionNovedades } from './plantilla.js';
+
+const EDICION: EdicionNovedades = {
+  asunto: 'Novedades de Trato',
+  preheader: 'Etiquetas en tus chats',
+  titulo: 'Etiquetas en tus chats',
+  intro: 'Subimos una versión nueva.\n\nTe contamos qué cambió.',
+  novedades: [
+    {
+      titulo: 'Etiquetas <nuevas>',
+      descripcion: 'Primer párrafo.\n\nSegundo párrafo.',
+      imagen: { url: 'https://tratoagenda.com/novedades/v1/etiquetas.png', alt: 'Chats "con" etiquetas' },
+      enlace: { texto: 'Ver tus chats', url: 'https://tratoagenda.com/chats' },
+    },
+    { titulo: 'Sin captura', descripcion: 'Sólo texto.' },
+  ],
+};
+
+const DESTINATARIO = { nombre: 'Ana María López', urlBaja: 'https://api.tratoagenda.com/novedades/baja?t=abc' };
+
+describe('renderNovedades', () => {
+  it('arma el asunto, el saludo con el primer nombre y cada novedad con su captura', () => {
+    const { asunto, html, texto } = renderNovedades(EDICION, DESTINATARIO);
+
+    expect(asunto).toBe('Novedades de Trato');
+    expect(html).toContain('Hola, Ana:');
+    expect(html).toContain('Etiquetas &lt;nuevas&gt;');
+    expect(html).toContain('src="https://tratoagenda.com/novedades/v1/etiquetas.png"');
+    expect(html).toContain('alt="Chats &quot;con&quot; etiquetas"');
+    expect(html).toContain('href="https://tratoagenda.com/chats"');
+    expect(html).toContain('Novedad 2');
+    expect(texto).toContain('1. Etiquetas <nuevas>');
+    expect(texto).toContain('Ver tus chats: https://tratoagenda.com/chats');
+  });
+
+  it('el pie trae la baja, la privacidad y el responsable, en HTML y en texto', () => {
+    const { html, texto } = renderNovedades(EDICION, DESTINATARIO);
+
+    expect(html).toContain('href="https://api.tratoagenda.com/novedades/baja?t=abc"');
+    expect(html).toContain('https://tratoagenda.com/privacidad');
+    expect(html).toContain(`${RESPONSABLE} · CUIT ${CUIT}`);
+    expect(texto).toContain('Darte de baja de las novedades: https://api.tratoagenda.com/novedades/baja?t=abc');
+    expect(texto).toContain(`CUIT ${CUIT}`);
+  });
+
+  it('sin nombre saluda genérico y escapa un nombre con HTML', () => {
+    expect(renderNovedades(EDICION, { urlBaja: DESTINATARIO.urlBaja }).html).toContain('Hola:');
+    const { html } = renderNovedades(EDICION, { ...DESTINATARIO, nombre: '<script>x</script>' });
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('Hola, &lt;script&gt;x&lt;/script&gt;:');
+  });
+
+  it('rechaza URLs que no son https y una edición vacía', () => {
+    const conUrl = (url: string): EdicionNovedades => ({
+      ...EDICION,
+      novedades: [{ titulo: 't', descripcion: 'd', enlace: { texto: 'x', url } }],
+    });
+    expect(() => renderNovedades(conUrl('javascript:alert(1)'), DESTINATARIO)).toThrow(/https/);
+    expect(() => renderNovedades(conUrl('http://tratoagenda.com'), DESTINATARIO)).toThrow(/https/);
+    expect(() => renderNovedades(EDICION, { urlBaja: 'data:text/html,x' })).toThrow(/https/);
+    expect(() => renderNovedades({ ...EDICION, novedades: [] }, DESTINATARIO)).toThrow(/ninguna novedad/);
+  });
+
+  it('la vista previa puede reemplazar las imágenes, pero sólo después de validarlas', () => {
+    const { html } = renderNovedades(EDICION, DESTINATARIO, { resolverImagen: () => 'data:image/png;base64,AAAA' });
+    expect(html).toContain('src="data:image/png;base64,AAAA"');
+    expect(html).not.toContain('src="https://tratoagenda.com/novedades/v1/etiquetas.png"');
+
+    const insegura = { ...EDICION, novedades: [{ titulo: 't', descripcion: 'd', imagen: { url: 'http://x.com/a.png', alt: '' } }] };
+    expect(() => renderNovedades(insegura, DESTINATARIO, { resolverImagen: (u) => u })).toThrow(/https/);
+  });
+});

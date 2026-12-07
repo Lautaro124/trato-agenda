@@ -18,6 +18,7 @@ import { MejorasModule } from './mejoras/mejoras.module.js';
 import { NotificacionesModule } from './notificaciones/notificaciones.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RetentionModule } from './retention/retention.module.js';
+import { NovedadesModule } from './novedades/novedades.module.js';
 import { SubscriptionModule } from './subscription/subscription.module.js';
 import { WhatsappModule } from './whatsapp/whatsapp.module.js';
 
@@ -41,6 +42,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module.js';
     WhatsappModule,
     ChatsModule,
     RetentionModule,
+    NovedadesModule,
   ],
   controllers: [AppController],
   providers: [

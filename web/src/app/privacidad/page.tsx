@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 1 de diciembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 7 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -198,6 +198,15 @@ export default function PrivacidadPage() {
             completo en «Datos de la venta» (más abajo): es una estimación para ayudarte a atender
             mejor a ese cliente, no se usa para publicidad ni se comparte, y no decide nada sobre
             él.
+          </p>
+          <p>
+            <Fuerte>Novedades de Trato.</Fuerte> Cuando sumamos o cambiamos algo importante, te
+            podemos mandar un email contándolo al email de la cuenta de Google con la que entrás.
+            Son sólo novedades del propio servicio, nunca publicidad de terceros, y no usamos para
+            esto tu email de recuperación. Cada uno trae un link para darte de baja con un clic (o
+            escribinos y lo hacemos nosotros); la baja no afecta los emails de tu cuenta, como los
+            códigos de acceso o los avisos de seguridad. Sólo guardamos la fecha en que te diste de
+            baja.
           </p>
           <p>
             <Fuerte>De tu calendario leemos lo mínimo.</Fuerte> Para calcular tu disponibilidad
