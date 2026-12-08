@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { obtenerCondicionesPago, type CondicionesPago } from "@/lib/condiciones-pago";
 import { listarProductos } from "@/lib/productos";
+import { useSession } from "@/lib/session";
 
 type WhatsappStatus = { linked: boolean };
 
@@ -15,6 +16,7 @@ type Paso = { hecho: boolean; titulo: string; detalle: string; href: string; acc
  * Inicio lo muestra mientras la cuenta todavía no tiene chats.
  */
 export function ColumnaVentas() {
+  const { user } = useSession();
   const [productos, setProductos] = useState<number | null>(null);
   const [whatsapp, setWhatsapp] = useState<boolean | null>(null);
   const [mercadoPago, setMercadoPago] = useState<boolean | null>(null);
@@ -72,14 +74,17 @@ export function ColumnaVentas() {
       href: "/productos",
       accion: formasDePago.length > 0 ? "Cambiar" : "Configurar",
     },
-    {
+  ];
+  // El admin no necesita WhatsApp: el paso sólo aparece si ya lo conectó.
+  if (!user?.esAdmin || whatsapp === true) {
+    pasos.push({
       hecho: whatsapp === true,
       titulo: "Vinculá tu WhatsApp",
       detalle: whatsapp ? "Tu asistente ya responde en tu número." : "Conectá tu WhatsApp para que el asistente atienda.",
       href: "/vincular",
       accion: whatsapp ? "Ver vinculación" : "Vincular",
-    },
-  ];
+    });
+  }
 
   return (
     <section data-tutorial="resumen" aria-label="Tu tienda" className="rounded-lg border border-line bg-card">

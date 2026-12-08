@@ -150,10 +150,11 @@ export function telefonoVisible(telefono: string): string {
 /**
  * Ya escaneó el QR: el número se escribe al abrir la sesión de WhatsApp, sea
  * una cuenta de Google o una creada sólo con WhatsApp. A esa cuenta no hay que
- * mandarla a /vincular.
+ * mandarla a /vincular. El admin tampoco necesita vincular: entra a administrar,
+ * no a atender clientes; si quiere, igual puede hacerlo desde Vinculación.
  */
 export function yaVinculoWhatsapp(user: Usuario): boolean {
-  return user.phoneNumber !== null;
+  return user.esAdmin || user.phoneNumber !== null;
 }
 
 /** Cómo se identifica la cuenta en la UI: email si hay, si no el número. */
