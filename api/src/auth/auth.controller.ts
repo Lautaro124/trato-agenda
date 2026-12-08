@@ -105,7 +105,7 @@ export class AuthController {
       return;
     }
 
-    res.redirect(`${frontendUrl}${await destinoTrasLogin(this.agentsService, user)}`);
+    res.redirect(`${frontendUrl}${await destinoTrasLogin(this.agentsService, user, this.config.get('ADMIN_EMAILS', { infer: true }))}`);
   }
 
   @Get('me')

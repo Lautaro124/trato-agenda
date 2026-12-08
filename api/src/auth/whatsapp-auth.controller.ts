@@ -164,6 +164,6 @@ export class WhatsappAuthController {
 
   private async entrar(user: User, res: Response): Promise<{ destino: DestinoTrasLogin }> {
     ponerCookieDeSesion(res, this.config, await this.authService.issueSessionToken(user));
-    return { destino: await destinoTrasLogin(this.agentsService, user) };
+    return { destino: await destinoTrasLogin(this.agentsService, user, this.config.get('ADMIN_EMAILS', { infer: true })) };
   }
 }

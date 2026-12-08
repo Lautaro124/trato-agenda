@@ -43,7 +43,7 @@ async function crearApp(entorno: Entorno, opciones: { tieneAgente?: boolean } = 
         provide: EmailService,
         useValue: { ultimoDev: vi.fn().mockReturnValue({ para: 'a@b.com', asunto: 'Asunto', texto: 'Código 654321' }) },
       },
-      { provide: ConfigService, useValue: { get: (clave: string) => valores[clave] } },
+      { provide: ConfigService, useValue: { get: (clave: string) => (clave === 'ADMIN_EMAILS' ? [] : valores[clave]) } },
       { provide: PrismaService, useValue: {} },
     ],
   })
