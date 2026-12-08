@@ -365,7 +365,8 @@ export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: U
               <BadgeEstadoAsistente estado={estadoAsistente} />
             </span>
           )}
-          {whatsapp && (
+          {/* Al admin no se le reclama WhatsApp: sólo se le muestra si lo conectó. */}
+          {whatsapp && (whatsapp.linked || !user.esAdmin) && (
             <span className={cn("whitespace-nowrap", conEstado && whatsapp.linked && "hidden md:inline")}>
               <Badge tone={whatsapp.linked ? "success" : "warning"}>
                 {whatsapp.linked ? (
