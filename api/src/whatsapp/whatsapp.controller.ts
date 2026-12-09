@@ -7,6 +7,7 @@ import { SolicitarCodigoDto } from '../auth/whatsapp-auth.controller.js';
 import type { User } from '../generated/prisma/client.js';
 import { WhatsappService } from './whatsapp.service.js';
 import type { WhatsappStatus } from './whatsapp.types.js';
+import { LECTURA_COMUN, Seccion } from '../equipo/permisos.js';
 
 export class PausarAutomatizacionDto {
   @IsBoolean()
@@ -18,6 +19,7 @@ export class PausarAutomatizacionDto {
 export class WhatsappController {
   constructor(private readonly whatsappService: WhatsappService) {}
 
+  @Seccion(LECTURA_COMUN)
   @Get('status')
   status(@CurrentUser() user: User): Promise<WhatsappStatus> {
     return this.whatsappService.status(user.id);

@@ -50,7 +50,7 @@ async function crear() {
   const logins = new LoginWhatsappService(prisma, config);
 
   /** Lo que haría `JwtAuthGuard` con la cookie: firma + `validate`. */
-  const validar = async (token: string) => strategy.validate(await jwt.verifyAsync<JwtPayload>(token));
+  const validar = async (token: string) => strategy.validate({} as never, await jwt.verifyAsync<JwtPayload>(token));
   const sesion = async () => auth.issueSessionToken((await auth.findById(user.id))!);
   return { auth, jwt, logins, user, validar, sesion };
 }

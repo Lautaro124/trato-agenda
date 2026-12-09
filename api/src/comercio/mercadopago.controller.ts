@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { Env } from '../config/env.js';
 import type { User } from '../generated/prisma/client.js';
 import { CuentaMercadoPagoService, type EstadoCuentaMp } from './cuenta-mercadopago.service.js';
+import { LECTURA_COMUN, Seccion } from '../equipo/permisos.js';
 
 /** Lo que /cuenta lee de `?mp=` al volver de Mercado Pago. */
 type ResultadoConexion = 'conectado' | 'cancelado' | 'error';
@@ -25,6 +26,7 @@ export class MercadoPagoController {
     private readonly config: ConfigService<Env, true>,
   ) {}
 
+  @Seccion(LECTURA_COMUN)
   @Get('estado')
   async estado(@CurrentUser() user: User): Promise<EstadoCuentaMp & { disponible: boolean }> {
     return { disponible: this.cuentas.configurado, ...(await this.cuentas.estado(user.id)) };

@@ -10,6 +10,7 @@ import { SubscriptionService } from '../subscription/subscription.service.js';
 import { CheckpointerService } from './checkpointer.provider.js';
 import { ConversationService, jidDePruebaEnvios } from './conversation.service.js';
 import { MENSAJE_SUSCRIPCION_VENCIDA } from './mensajes.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** Cada prueba es una llamada real al modelo: un tope por cuenta para no quemar costo. */
 const PRUEBAS_POR_HORA = 60;
@@ -28,6 +29,7 @@ class ProbarEnvioDto {
  * arranca un hilo nuevo, separado del banco de pruebas del Home, y como
  * habla el dueño no se registra como consulta sin resolver.
  */
+@Seccion('catalogo')
 @Controller('envios')
 @UseGuards(JwtAuthGuard)
 export class ProbadorEnviosController {

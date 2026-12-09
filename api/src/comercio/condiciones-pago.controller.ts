@@ -21,6 +21,7 @@ import {
 } from './condiciones-pago.rules.js';
 import { CondicionesInvalidasError, CondicionesPagoService } from './condiciones-pago.service.js';
 import { PORCENTAJE_MAX } from './descuentos.rules.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** La forma la termina de validar normalizarCobroManual; acá sólo los topes. */
 export class CobroManualDto {
@@ -59,6 +60,7 @@ export class CondicionesPagoDto {
 }
 
 /** Descuento en efectivo y cobro sin link del comercio (LAU-34); las cuotas van por producto. */
+@Seccion('catalogo')
 @Controller('condiciones-pago')
 @UseGuards(JwtAuthGuard)
 export class CondicionesPagoController {

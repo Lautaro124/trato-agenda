@@ -8,6 +8,7 @@ import { SubscriptionService } from '../subscription/subscription.service.js';
 import { ConversationService, jidDePrueba } from './conversation.service.js';
 import { MENSAJE_SUSCRIPCION_VENCIDA } from './mensajes.js';
 import type { ImagenAEnviar } from './ventas/imagenes-de-la-vuelta.js';
+import { Seccion } from '../equipo/permisos.js';
 
 class EnviarMensajeDto {
   @IsString()
@@ -15,6 +16,7 @@ class EnviarMensajeDto {
   message!: string;
 }
 
+@Seccion('asistente')
 @Controller('conversation')
 @UseGuards(JwtAuthGuard)
 export class ConversationController {

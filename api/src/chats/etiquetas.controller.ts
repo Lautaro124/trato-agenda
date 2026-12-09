@@ -5,8 +5,10 @@ import type { User } from '../generated/prisma/client.js';
 import { EtiquetasService } from './etiquetas.service.js';
 import type { EtiquetaTrato } from './etiquetas.rules.js';
 import { CrearEtiquetaDto, EditarEtiquetaDto, EtiquetasTratoDto, type EtiquetaChatPublica } from './etiquetas.types.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** Las etiquetas manuales de chats del usuario autenticado. Ponerlas en un chat está en `/chats/:id/etiquetas`. */
+@Seccion('chats')
 @Controller('etiquetas')
 @UseGuards(JwtAuthGuard)
 export class EtiquetasController {

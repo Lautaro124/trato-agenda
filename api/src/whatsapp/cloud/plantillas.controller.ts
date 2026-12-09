@@ -15,6 +15,7 @@ import {
   type VariablePropia,
 } from './plantillas.rules.js';
 import { PlantillasWhatsapp, type ConfiguracionPlantillas, type PlantillaPublica } from './plantillas.service.js';
+import { Seccion } from '../../equipo/permisos.js';
 
 /** Un borrador puede estar incompleto: se valida entero al mandarlo a revisión. */
 export class GuardarPlantillaDto {
@@ -55,6 +56,7 @@ export class CambiarVariableDto {
 }
 
 /** Las plantillas de WhatsApp de la cuenta. Todo del usuario autenticado. */
+@Seccion('asistente')
 @Controller('whatsapp/plantillas')
 @UseGuards(JwtAuthGuard)
 export class PlantillasController {

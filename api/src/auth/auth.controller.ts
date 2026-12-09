@@ -9,10 +9,10 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuthService } from './auth.service.js';
 import { CuentaService } from './cuenta.service.js';
 import { EmailRecuperacionService } from './email-recuperacion.service.js';
-import { aUsuarioPublico, type UsuarioPublico } from './auth.types.js';
+import { aUsuarioPublico, aUsuarioPublicoDeMiembro, type UsuarioPublico } from './auth.types.js';
 import { nombreCookie, opcionesDeCookie } from './cookie.js';
 import { COOKIE_CONECTAR, SEGUNDOS_CONECTAR } from './cookies-de-paso.js';
-import { CurrentUser } from './current-user.decorator.js';
+import { CurrentMiembro, CurrentUser } from './current-user.decorator.js';
 import { GoogleAuthGuard, type RequestConConexion } from './guards/google-auth.guard.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { LoginWhatsappService } from './login-whatsapp.service.js';
@@ -22,6 +22,7 @@ import { ReglasDePassword } from './password.dto.js';
 import { MarcarTutorialesDto } from './tutoriales.js';
 import type { User } from '../generated/prisma/client.js';
 import type { Env } from '../config/env.js';
+import { CUALQUIER_MIEMBRO, Seccion, type MiembroDeSesion } from '../equipo/permisos.js';
 
 export class CambiarPasswordDto {
   @ReglasDePassword()
@@ -108,9 +109,11 @@ export class AuthController {
     res.redirect(`${frontendUrl}${await destinoTrasLogin(this.agentsService, user, this.config.get('ADMIN_EMAILS', { infer: true }))}`);
   }
 
+  @Seccion(CUALQUIER_MIEMBRO)
   @Get('me')
   @UseGuards(JwtAuthGuard)
-  async me(@CurrentUser() user: User): Promise<UsuarioPublico> {
+  async me(@CurrentUser() user: User, @CurrentMiembro() miembro: MiembroDeSesion | null): Promise<UsuarioPublico> {
+    if (miembro) return aUsuarioPublicoDeMiembro(user, await this.agentsService.findByUserId(user.id), miembro);
     return aUsuarioPublico(user, await this.agentsService.findByUserId(user.id), {
       emailDisponible: this.emailsRecuperacion.disponible(),
       esAdmin: esAdmin(user, this.config.get('ADMIN_EMAILS', { infer: true })),
@@ -165,6 +168,7 @@ export class AuthController {
    * sin duplicar en un solo UPDATE: dos pestañas que cierran a la vez no se
    * pisan la lista.
    */
+  @Seccion(CUALQUIER_MIEMBRO)
   @Post('tutoriales')
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.NO_CONTENT)

@@ -18,8 +18,10 @@ import {
   type MensajeChat,
 } from './chats.types.js';
 import { EtiquetarChatDto } from './etiquetas.types.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** Módulo de Chats (LAU-81). Todo del usuario autenticado. */
+@Seccion('chats')
 @Controller('chats')
 @UseGuards(JwtAuthGuard)
 export class ChatsController {

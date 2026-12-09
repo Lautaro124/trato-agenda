@@ -19,6 +19,7 @@ import type { User } from '../generated/prisma/client.js';
 import { CalendarService, type EventoListado } from './calendar.service.js';
 import { CrearEventoDto, EditarEventoDto } from './calendar.types.js';
 import { CalendarUnavailableError } from './google-calendar.client.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** Buenos Aires es UTC-3 fijo (sin horario de verano), igual que asume calendar.service.ts. */
 const OFFSET_BUENOS_AIRES = '-03:00';
@@ -36,6 +37,7 @@ function inicioDeHoyEnBuenosAires(): Date {
   return new Date(`${ymd}T00:00:00${OFFSET_BUENOS_AIRES}`);
 }
 
+@Seccion('agenda')
 @Controller('calendar')
 @UseGuards(JwtAuthGuard)
 export class CalendarController {

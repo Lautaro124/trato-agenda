@@ -5,6 +5,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { User } from '../generated/prisma/client.js';
 import { NotificacionesService, type ListadoNotificaciones } from './notificaciones.service.js';
+import { CUALQUIER_MIEMBRO, Seccion } from '../equipo/permisos.js';
 
 class PaginaQuery {
   @IsOptional()
@@ -16,6 +17,7 @@ class PaginaQuery {
 }
 
 /** La campanita del panel. */
+@Seccion(CUALQUIER_MIEMBRO)
 @Controller('notificaciones')
 @UseGuards(JwtAuthGuard)
 export class NotificacionesController {

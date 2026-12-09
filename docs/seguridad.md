@@ -397,6 +397,16 @@ teléfono" (`requestPairingCode` de Baileys). Superficie nueva:
   anuncio y llega al modelo como dato. `DELETE /anuncios/:id` sólo borra
   anuncios propios sin consultas, para no dejar conversaciones sin su anuncio.
 
+## Equipo: empleados con roles (2026-12-09)
+
+- **Modelo**: los empleados son `MiembroEquipo` (no `User`). Su sesión es el mismo JWT firmado con `JWT_SECRET`, con `sub` = la cuenta del dueño, `mid` = el miembro y `sv` = la `sesionVersion` del miembro. `AuthService.sesionDe` exige que el miembro siga en esa cuenta, tenga contraseña y la misma versión; `usuarioDeSesion` (lo que usa conectar Google) rechaza cualquier token con `mid`.
+- **Cerrado por defecto**: `JwtAuthGuard` deja pasar a un miembro sólo si el handler o el controlador tiene `@Seccion(...)` y su rol lo permite (GET/HEAD con "ver"; el resto con "editar"). Un controlador nuevo sin marca queda sólo para el dueño. Plan, pagos, WhatsApp, Mercado Pago, Google, la cuenta, el equipo y el admin no tienen marca. `src/equipo/acceso-endpoints.spec.ts` fija los casos sensibles.
+- **Permisos en cada request**: se leen de la base, así que cambiar un rol o sacar a alguien corre en la request siguiente. Lo guardado pasa por `normalizarPermisos`: secciones o niveles desconocidos no dan acceso.
+- **Links de acceso**: 32 bytes al azar en el fragmento de la URL (no llega a servidores, logs ni Referer; la web lo borra de la barra al leerlo). Se guarda su SHA-256, vence a los 7 días, se marca usado en la misma transacción que guarda la contraseña y uno nuevo anula los anteriores. Usarlo sube la versión de sesión: restablecer el acceso cierra las sesiones previas.
+- **Login**: email + contraseña con scrypt contra `HASH_FALSO` si no existe, mismo 401 siempre, 10 intentos por email cada 15 min y 30 por IP por hora en producción (también para ver/usar links). El email es único entre cuentas.
+- **Lo que ve un miembro de la cuenta**: `/auth/me` le oculta email, teléfono, email de recuperación y avatar del dueño.
+- **Pendiente**: la web no esconde todos los botones de edición en secciones de sólo lectura (muestra un aviso y la API rechaza con 403). No hay registro de qué miembro hizo cada cambio.
+
 ## Code scanning (2026-09-29)
 
 Las alertas abiertas en *Security → Code scanning* se reprodujeron corriendo
