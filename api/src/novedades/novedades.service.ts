@@ -49,6 +49,11 @@ export class NovedadesService {
    * producción, donde la API y la web corren sin TLS (local y e2e). En
    * producción (develop y production de Railway) toda URL tiene que ser https.
    */
+  /** El logo de la plantilla, desde la web de este entorno: develop no depende de lo publicado en producción. */
+  urlLogo(): string {
+    return `${new URL(this.config.get('FRONTEND_URL', { infer: true })).origin}/email/logo-trato.png`;
+  }
+
   origenesHttp(): string[] {
     if (this.config.get('NODE_ENV', { infer: true }) === 'production') return [];
     return [this.config.get('API_PUBLIC_URL', { infer: true }), this.config.get('FRONTEND_URL', { infer: true })].map(

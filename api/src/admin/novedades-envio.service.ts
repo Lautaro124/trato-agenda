@@ -107,7 +107,7 @@ export class NovedadesEnvioService implements OnModuleInit, OnModuleDestroy {
           const email = renderNovedades(
             contenido,
             { nombre: user.name, urlBaja: urls.pagina },
-            { origenesHttp: this.novedades.origenesHttp() },
+            { origenesHttp: this.novedades.origenesHttp(), urlLogo: this.novedades.urlLogo() },
           );
           ok = await this.emails.enviar({
             para: user.email,

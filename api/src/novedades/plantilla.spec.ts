@@ -20,6 +20,13 @@ const EDICION: EdicionNovedades = {
 const DESTINATARIO = { nombre: 'Ana María López', urlBaja: 'https://api.tratoagenda.com/novedades/baja?t=abc' };
 
 describe('renderNovedades', () => {
+  it('usa el logo del entorno si se pasa y el de producción si no', () => {
+    const urlLogo = 'https://develop.tratoagenda.com/email/logo-trato.png';
+    expect(renderNovedades(EDICION, DESTINATARIO, { urlLogo }).html).toContain(`src="${urlLogo}"`);
+    expect(renderNovedades(EDICION, DESTINATARIO).html).toContain('src="https://tratoagenda.com/email/logo-trato.png"');
+    expect(() => renderNovedades(EDICION, DESTINATARIO, { urlLogo: 'javascript:alert(1)' })).toThrow();
+  });
+
   it('arma el asunto, el saludo con el primer nombre y cada novedad con su captura', () => {
     const { asunto, html, texto } = renderNovedades(EDICION, DESTINATARIO);
 

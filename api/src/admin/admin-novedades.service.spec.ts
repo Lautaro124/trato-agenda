@@ -36,7 +36,7 @@ function crear({ contenido = COMPLETA as object, estado = 'borrador', disponible
   } as unknown as PrismaService;
   const enviar = vi.fn().mockResolvedValue(true);
   const emails = { enviar, disponible: () => disponible } as unknown as EmailService;
-  const novedades = { origenesHttp: () => [], urlsDeBaja: (id: string) => ({ pagina: `https://tratoagenda.com/novedades/baja?t=${id}`, unClic: `${API}/novedades/baja?t=${id}` }) };
+  const novedades = { origenesHttp: () => [], urlLogo: () => 'https://tratoagenda.com/email/logo-trato.png', urlsDeBaja: (id: string) => ({ pagina: `https://tratoagenda.com/novedades/baja?t=${id}`, unClic: `${API}/novedades/baja?t=${id}` }) };
   const config = { get: () => API } as unknown as ConfigService<Env, true>;
   return { service: new AdminNovedadesService(prisma, config, emails, novedades as unknown as NovedadesService), tx, enviar };
 }

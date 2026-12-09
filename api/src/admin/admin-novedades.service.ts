@@ -182,7 +182,7 @@ export class AdminNovedadesService {
     return renderNovedades(
       c,
       { nombre: admin.name, urlBaja: this.novedades.urlsDeBaja(admin.id).pagina },
-      { origenesHttp: this.novedades.origenesHttp() },
+      { origenesHttp: this.novedades.origenesHttp(), urlLogo: this.novedades.urlLogo() },
     );
   }
 
@@ -205,7 +205,7 @@ export class AdminNovedadesService {
     const email = renderNovedades(
       contenido,
       { nombre: admin.name, urlBaja: urls.pagina },
-      { origenesHttp: this.novedades.origenesHttp() },
+      { origenesHttp: this.novedades.origenesHttp(), urlLogo: this.novedades.urlLogo() },
     );
     const ok = await this.emails.enviar({
       para: admin.email,

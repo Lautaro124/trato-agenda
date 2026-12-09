@@ -30,6 +30,12 @@ describe('NovedadesService', () => {
     expect(crear({ ...local, NODE_ENV: 'production' }).service.origenesHttp()).toEqual([]);
   });
 
+  it('toma el logo de la web de este entorno', () => {
+    expect(crear({ FRONTEND_URL: 'https://develop.tratoagenda.com/' }).service.urlLogo()).toBe(
+      'https://develop.tratoagenda.com/email/logo-trato.png',
+    );
+  });
+
   it('arma los links de baja de la web y de la API con el token firmado', () => {
     const { service } = crear();
     const token = encodeURIComponent(firmarBaja('cuenta1', SECRETO));

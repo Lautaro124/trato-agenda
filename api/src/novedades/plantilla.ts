@@ -78,6 +78,12 @@ export type OpcionesPlantilla = {
    * y e2e). Nunca se pasa en producción: ver NovedadesService.origenesHttp.
    */
   origenesHttp?: readonly string[];
+  /**
+   * El logo del encabezado. Lo sirve la web de cada entorno (FRONTEND_URL):
+   * con la de producción fija, develop mostraba la imagen rota mientras el
+   * archivo no estaba publicado ahí. Sin él, va el de producción.
+   */
+  urlLogo?: string;
 };
 
 function escapar(texto: string): string {
@@ -202,7 +208,7 @@ export function renderNovedades(
 <tr><td align="center" style="padding:32px 12px;">
   <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;">
     <tr><td style="padding:0 8px 20px 8px;">
-      <a href="${URL_SITIO}" target="_blank" style="text-decoration:none;"><img src="${imagenSrc(`${URL_SITIO}/email/logo-trato.png`)}" width="84" height="29" alt="Trato" style="display:block;border:0;font-family:${FUENTE};font-size:20px;font-weight:bold;color:${COLOR.texto};"></a>
+      <a href="${URL_SITIO}" target="_blank" style="text-decoration:none;"><img src="${imagenSrc(opciones.urlLogo ?? `${URL_SITIO}/email/logo-trato.png`)}" width="84" height="29" alt="Trato" style="display:block;border:0;font-family:${FUENTE};font-size:20px;font-weight:bold;color:${COLOR.texto};"></a>
     </td></tr>
     <tr><td bgcolor="${COLOR.tarjeta}" style="background:${COLOR.tarjeta};border:1px solid ${COLOR.borde};border-radius:16px;overflow:hidden;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
