@@ -25,6 +25,7 @@ import {
   type SuscripcionPublica,
 } from './subscription.types.js';
 import { firmaDeWebhookValida } from './webhook-signature.js';
+import { LECTURA_COMUN, Seccion } from '../equipo/permisos.js';
 
 /** Tipos de notificación de Mercado Pago que nos mueven el estado. */
 const TIPOS_DE_INTERES = ['subscription_preapproval', 'preapproval'];
@@ -38,6 +39,7 @@ export class SubscriptionController {
     private readonly config: ConfigService<Env, true>,
   ) {}
 
+  @Seccion(LECTURA_COMUN)
   @Get()
   @UseGuards(JwtAuthGuard)
   async estado(@CurrentUser() user: User): Promise<SuscripcionPublica> {

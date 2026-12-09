@@ -6,12 +6,14 @@ import { estadoDelAsistente, type EstadoAsistente } from '../horario-atencion/ho
 import { HorarioAtencionService } from '../horario-atencion/horario-atencion.service.js';
 import { SubscriptionService } from '../subscription/subscription.service.js';
 import { WhatsappService } from './whatsapp.service.js';
+import { LECTURA_COMUN, Seccion } from '../equipo/permisos.js';
 
 /**
  * Si el asistente está contestando por WhatsApp ahora (LAU-29), para el badge
  * del header. Junta lo mismo que mira `handleMessagesUpsert` antes de atender:
  * la vinculación, la suscripción y el horario de atención.
  */
+@Seccion(LECTURA_COMUN)
 @Controller('asistente')
 @UseGuards(JwtAuthGuard)
 export class AsistenteController {

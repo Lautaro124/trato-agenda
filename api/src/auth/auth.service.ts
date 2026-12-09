@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { User } from '../generated/prisma/client.js';
 import type { Env } from '../config/env.js';
+import { permisosDeRol, type MiembroDeSesion } from '../equipo/permisos.js';
 import type { JwtPayload, PerfilGoogle } from './auth.types.js';
 import { encryptToken } from './token-crypto.js';
 import { esGoogleIdDev, googleIdDev } from './usuario-dev.js';
@@ -149,9 +150,56 @@ export class AuthService {
    * contraseña o un logout la sube y deja afuera a todas las sesiones previas.
    */
   async usuarioDeSesion(payload: JwtPayload): Promise<User | null> {
-    if (payload.tipo) return null;
+    // La de un miembro no es la sesión del dueño: sólo la acepta `sesionDe`.
+    if (payload.tipo || payload.mid !== undefined) return null;
     const user = await this.findById(payload.sub);
     return user?.sesionVersion === (payload.sv ?? 0) ? user : null;
+  }
+
+  /**
+   * La sesión de la request: la del dueño o la de un miembro del equipo. La de
+   * un miembro devuelve la cuenta del dueño (sobre la que actúa) y sus
+   * permisos; vale mientras siga en esa cuenta, con contraseña y con la misma
+   * versión de sesión. Los permisos se leen en cada request: un cambio del
+   * dueño corre en el momento.
+   */
+  async sesionDe(payload: JwtPayload): Promise<{ user: User; miembro: MiembroDeSesion | null } | null> {
+    if (payload.mid === undefined) {
+      const user = await this.usuarioDeSesion(payload);
+      return user ? { user, miembro: null } : null;
+    }
+    if (payload.tipo || payload.sv === undefined) return null;
+    const miembro = await this.prisma.miembroEquipo.findUnique({
+      where: { id: payload.mid },
+      include: { user: true },
+    });
+    if (
+      !miembro ||
+      miembro.userId !== payload.sub ||
+      miembro.passwordHash === null ||
+      miembro.sesionVersion !== payload.sv
+    ) {
+      return null;
+    }
+    const guardados = await this.prisma.permisosRolEquipo.findUnique({
+      where: { userId_rol: { userId: miembro.userId, rol: miembro.rol } },
+    });
+    return {
+      user: miembro.user,
+      miembro: {
+        id: miembro.id,
+        nombre: miembro.nombre,
+        email: miembro.email,
+        rol: miembro.rol,
+        permisos: permisosDeRol(miembro.rol, guardados?.permisos),
+      },
+    };
+  }
+
+  /** Sesión de un miembro: firmada como la del dueño, con `mid` y la versión del miembro. */
+  emitirSesionDeMiembro(miembro: { id: string; userId: string; sesionVersion: number }): Promise<string> {
+    const payload: JwtPayload = { sub: miembro.userId, mid: miembro.id, sv: miembro.sesionVersion };
+    return this.jwt.signAsync(payload);
   }
 
   /** Como `usuarioDeSesion`, pero desde el token crudo de la cookie. */
@@ -168,6 +216,14 @@ export class AuthService {
   async cerrarSesiones(token: string | undefined): Promise<void> {
     const payload = await this.verificarFirma(token);
     if (!payload || payload.tipo) return;
+    if (payload.mid !== undefined) {
+      // Un miembro cierra sus sesiones, no las del dueño.
+      await this.prisma.miembroEquipo.updateMany({
+        where: { id: payload.mid, userId: payload.sub, sesionVersion: payload.sv ?? -1 },
+        data: { sesionVersion: { increment: 1 } },
+      });
+      return;
+    }
     await this.prisma.user.updateMany({
       where: { id: payload.sub, sesionVersion: payload.sv ?? 0 },
       data: { sesionVersion: { increment: 1 } },

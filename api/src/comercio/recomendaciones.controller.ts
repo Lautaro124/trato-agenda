@@ -11,6 +11,7 @@ import {
   type SinCoincidencia,
 } from './recomendaciones.rules.js';
 import { RecomendacionesService } from './recomendaciones.service.js';
+import { Seccion } from '../equipo/permisos.js';
 
 export class GuardarRecomendacionesDto {
   /** La forma de cada una la valida normalizarConfiguracion (recomendaciones.rules.ts). */
@@ -30,6 +31,7 @@ export class GuardarRecomendacionesDto {
 }
 
 /** Recomendaciones y flujos de la cuenta (LAU-105). El probador está en conversation/. */
+@Seccion('catalogo')
 @Controller('recomendaciones')
 @UseGuards(JwtAuthGuard)
 export class RecomendacionesController {

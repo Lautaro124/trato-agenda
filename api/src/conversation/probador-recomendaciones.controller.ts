@@ -10,6 +10,7 @@ import { SubscriptionService } from '../subscription/subscription.service.js';
 import { CheckpointerService } from './checkpointer.provider.js';
 import { ConversationService, jidDePruebaRecomendaciones } from './conversation.service.js';
 import { MENSAJE_SUSCRIPCION_VENCIDA } from './mensajes.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** Cada prueba es una llamada real al modelo: un tope por cuenta para no quemar costo. */
 const PRUEBAS_POR_HORA = 60;
@@ -31,6 +32,7 @@ type Prueba = { reply: string; recomendaciones: ResultadoRecomendacion[] };
  * pausadas también cuentan acá, para probarlas antes de activarlas en
  * WhatsApp. Cada prueba arranca un hilo nuevo, aparte del Home.
  */
+@Seccion('catalogo')
 @Controller('recomendaciones')
 @UseGuards(JwtAuthGuard)
 export class ProbadorRecomendacionesController {

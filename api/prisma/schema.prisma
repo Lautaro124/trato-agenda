@@ -110,7 +110,9 @@ model User {
   /// Qué etiquetas automáticas de Trato muestra la lista de chats, además
   /// de Todos, Vos y Bot (claves en src/chats/etiquetas.rules.ts). Las demás
   /// son las etiquetas manuales del dueño.
-  etiquetasTrato        String[]              @default(["te_espera", "atajo_convertidos"])
+  etiquetasTrato        String[]                      @default(["te_espera", "atajo_convertidos"])
+  miembrosEquipo        MiembroEquipo[]
+  permisosRolesEquipo   PermisosRolEquipo[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -893,7 +895,7 @@ model SugerenciaMejora {
 /// administrador (src/admin/). `contenido` tiene la forma de EdicionNovedades
 /// de src/novedades/plantilla.ts, ya validada por novedades.rules.ts.
 model EdicionNovedades {
-  id     String @id @default(cuid())
+  id        String @id @default(cuid())
   /// "borrador" | "enviando" | "enviada" | "cancelada". Sólo se edita en borrador.
   estado    String @default("borrador")
   contenido Json
@@ -1415,4 +1417,59 @@ model EnvioPlantilla {
 
   @@id([conversationId, clave])
   @@index([userId])
+}
+
+/// Empleado de una cuenta: entra con email + contraseña y actúa sobre los
+/// datos del dueño (`userId`) con los permisos de su rol. No es un `User`: no
+/// tiene agente, plan ni WhatsApp propios. Reglas en src/equipo/.
+model MiembroEquipo {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  nombre String
+  /// En minúsculas. Único entre todas las cuentas: es con lo que entra.
+  email  String @unique
+  /// Clave del catálogo de roles (src/equipo/permisos.ts).
+  rol    String
+
+  /// scrypt (auth/password.ts). Null hasta que acepta la invitación.
+  passwordHash   String?
+  /// Como `User.sesionVersion`: subirla cierra sus sesiones.
+  sesionVersion  Int       @default(0)
+  ultimoAccesoAt DateTime?
+
+  invitaciones InvitacionEquipo[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+/// Link de un solo uso para que un miembro elija su contraseña: la primera
+/// vez o para restablecer el acceso. Sólo se guarda el hash del token.
+model InvitacionEquipo {
+  id        String        @id @default(cuid())
+  miembroId String
+  miembro   MiembroEquipo @relation(fields: [miembroId], references: [id], onDelete: Cascade)
+  tokenHash String        @unique
+  expiraAt  DateTime
+  usadaAt   DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([miembroId])
+}
+
+/// Lo que el dueño cambió de los permisos por defecto de un rol. Sin fila, el
+/// rol usa los de src/equipo/permisos.ts.
+model PermisosRolEquipo {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rol       String
+  /// { [seccion]: "ver" | "editar" }; una sección ausente es sin acceso.
+  permisos  Json
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, rol])
 }

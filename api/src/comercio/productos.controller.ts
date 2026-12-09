@@ -33,6 +33,7 @@ import {
   type ProductoPublico,
   type ResumenImportacion,
 } from './productos.types.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** Una sola foto por pedido, en memoria y con el tope de peso de la API. */
 const SUBIDA_DE_FOTO = FileInterceptor('imagen', { limits: { fileSize: MAX_BYTES_SUBIDA, files: 1, fields: 0, parts: 1 } });
@@ -48,6 +49,7 @@ function jpeg(datos: Buffer): StreamableFile {
 }
 
 /** Catálogo del asistente de ventas. Todo va scopeado al usuario de la sesión. */
+@Seccion('catalogo')
 @Controller('productos')
 @UseGuards(JwtAuthGuard)
 export class ProductosController {

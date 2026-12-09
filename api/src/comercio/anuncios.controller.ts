@@ -4,6 +4,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { User } from '../generated/prisma/client.js';
 import { AnunciosService, type AnuncioPublico } from './anuncios.service.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** `productoId: null`: el anuncio no es de un producto del catálogo. */
 export class AsociarAnuncioDto {
@@ -31,6 +32,7 @@ export class CrearAnuncioDto {
 }
 
 /** Anuncios desde los que llegaron clientes (LAU-103), scopeados al usuario de la sesión. */
+@Seccion('catalogo')
 @Controller('anuncios')
 @UseGuards(JwtAuthGuard)
 export class AnunciosController {
