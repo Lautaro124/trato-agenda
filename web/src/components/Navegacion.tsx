@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { puedeVer, seccionDeRuta } from "@/lib/equipo";
 import type { Usuario } from "@/lib/session";
 
 export type Pantalla =
@@ -20,7 +21,8 @@ export type Pantalla =
   | "asistente"
   | "plantillas"
   | "rendimiento"
-  | "anuncios";
+  | "anuncios"
+  | "equipo";
 
 type Destino = { tipo: "destino"; pantalla: Pantalla; href: string; label: string; icono?: ReactNode; className?: string };
 type Grupo = { tipo: "grupo"; id: string; label: string; icono: ReactNode; destinos: Destino[] };
@@ -123,6 +125,25 @@ const destino = (pantalla: Pantalla, href: string, label: string, icono?: ReactN
  * Inicio, Tratos y Rendimiento; lo del catálogo se agrupa en Productos.
  */
 export function seccionesDe(user: Usuario): Seccion[] {
+  return soloLoQueVe(user, todasLasSecciones(user));
+}
+
+/** Un miembro del equipo sólo ve las pantallas de su rol; el dueño, todas. */
+function soloLoQueVe(user: Usuario, secciones: Seccion[]): Seccion[] {
+  if (!user.miembro) return secciones;
+  const ve = (d: Destino) => puedeVer(user, seccionDeRuta(d.href));
+  return secciones
+    .map((seccion) =>
+      seccion.flatMap((entrada): (Destino | Grupo)[] => {
+        if (entrada.tipo === "destino") return ve(entrada) ? [entrada] : [];
+        const destinos = entrada.destinos.filter(ve);
+        return destinos.length > 0 ? [{ ...entrada, destinos }] : [];
+      }),
+    )
+    .filter((seccion) => seccion.length > 0);
+}
+
+function todasLasSecciones(user: Usuario): Seccion[] {
   // Las conversaciones de WhatsApp, el control bot/humano (LAU-81) y el estado del trato.
   const inicio = destino("inicio", "/inicio", "Inicio", ICONOS.inicio);
   const configuracion: Seccion = [

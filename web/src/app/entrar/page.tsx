@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { FooterLegal } from "@/components/FooterLegal";
@@ -156,6 +157,10 @@ export default function EntrarPage() {
               >
                 {pending ? "Entrando…" : "Entrar con Google"}
               </Button>
+
+              <Link href="/entrar/equipo" className="mt-4 block text-center text-[13.5px] text-link">
+                ¿Sos parte de un equipo? Entrá con tu email
+              </Link>
 
               {/* Se inlinea en el build: en producción (salvo Railway develop) este bloque ni llega al bundle. */}
               {(process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_ENTORNO_RAILWAY === "develop") && (

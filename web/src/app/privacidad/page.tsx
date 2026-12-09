@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 7 de diciembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 9 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -94,6 +94,13 @@ export default function PrivacidadPage() {
             turnos y los horarios que bloqueás— queda guardada en nuestra base: título, inicio y fin
             de cada evento. Si más adelante querés pagar la suscripción, te pedimos un email para
             Mercado Pago.
+          </p>
+          <p>
+            <Fuerte>Si sumás a tu equipo.</Fuerte> De cada persona que sumás guardamos su nombre, su
+            email, su rol y la huella (scrypt) de la contraseña que elige. El email lo usamos sólo
+            para que entre y, si lo pedís, para mandarle el link de acceso; nunca para publicidad. Del
+            link guardamos sólo una huella: vence a los 7 días y sirve una sola vez. Cada persona ve
+            sólo las secciones de tu cuenta que le abre su rol.
           </p>
           <p>
             <Fuerte>De tu cuenta de Google, si la conectás.</Fuerte> Google es opcional. Al entrar con
@@ -616,6 +623,11 @@ export default function PrivacidadPage() {
             <Punto>
               <Fuerte>Sugerencias que nos mandás:</Fuerte> nuestra copia se borra a los 90 días de
               pasarla a Linear, donde queda como parte de nuestra lista de mejoras.
+            </Punto>
+            <Punto>
+              <Fuerte>Tu equipo:</Fuerte> los datos de cada persona quedan hasta que la sacás del
+              equipo o borrás tu cuenta. La huella de un link de acceso se borra cuando se usa, cuando
+              generás otro o cuando sacás a la persona.
             </Punto>
             <Punto>
               <Fuerte>Tu cuenta:</Fuerte> mientras la tengas abierta.
