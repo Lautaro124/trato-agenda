@@ -51,10 +51,16 @@ export default function EntrarPage() {
 
   // Con cookie viva no tiene sentido mostrar el botón: seguimos el onboarding
   // donde haya quedado (paso 2) o, si ya tiene agente, vamos directo a la Home.
+  // El admin va a su panel.
   useEffect(() => {
     if (status !== "authenticated") return;
     if (user?.debePonerPassword) {
       router.replace("/contrasena");
+      return;
+    }
+    // El admin no necesita el onboarding: va directo a su panel.
+    if (user?.esAdmin) {
+      router.replace("/admin/novedades");
       return;
     }
     const ctrl = new AbortController();

@@ -96,4 +96,4 @@ export function aUsuarioPublico(
 }
 
 /** A dónde manda el front después de cualquier login. */
-export type DestinoTrasLogin = '/inicio' | '/contanos' | '/contrasena';
+export type DestinoTrasLogin = '/inicio' | '/contanos' | '/contrasena' | '/admin/novedades';

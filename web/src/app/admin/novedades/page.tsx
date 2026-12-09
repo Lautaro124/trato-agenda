@@ -34,7 +34,12 @@ export default function AdminNovedadesPage() {
     let vigente = true;
     const cargar = () =>
       listarEdiciones()
-        .then((lista) => vigente && setEdiciones(lista))
+        .then((lista) => {
+          if (!vigente) return;
+          setEdiciones(lista);
+          // Un corte de red en una actualización no deja el error pegado: la siguiente que anda lo limpia.
+          setError(null);
+        })
         .catch((e: Error) => vigente && setError(e.message));
     void cargar();
     // Mientras alguna se manda, el progreso se actualiza solo.
