@@ -256,7 +256,7 @@ function Historico() {
       <div className="mx-auto flex max-w-[960px] flex-col gap-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="mb-1 font-display text-[27px] leading-[1.15] font-bold tracking-[-0.025em] text-ink">Ventas</h1>
+            <h1 className="mb-1 font-display text-[27px] leading-[1.15] font-bold tracking-[-0.025em] text-ink">Tratos</h1>
             <p className="text-sm leading-[1.6] text-ink-secondary">
               Lo que vendió tu asistente: lo cobrado, lo que espera pago y lo que más sale.
             </p>

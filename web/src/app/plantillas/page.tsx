@@ -335,7 +335,7 @@ function Plantillas() {
     <main className="flex w-full flex-1 flex-col gap-6 px-4 pt-6 pb-28 md:px-6 md:pt-8 md:pb-16 xl:px-8">
       <div className={cn("flex flex-wrap items-end justify-between gap-4", editandoEnCelular && "max-md:hidden")}>
         <div className="flex max-w-[600px] flex-col gap-1">
-          <h1 className="font-display text-[30px] leading-tight font-extrabold text-ink">Plantillas</h1>
+          <h1 className="font-display text-[30px] leading-tight font-extrabold text-ink">Mensajes para retomar</h1>
           <p className="text-ink-secondary">
             Los mensajes que podés mandar cuando pasaron más de 24 horas desde que tu cliente te escribió. Meta tiene que
             aprobarlos antes.

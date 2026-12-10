@@ -33,7 +33,7 @@ export function seccionesVisibles(tipo: "agenda" | "ventas" | null): Array<{ cla
       detalle: "Catálogo, preguntas, recomendaciones, envíos, anuncios y descuentos.",
       solo: "ventas",
     },
-    { clave: "asistente", nombre: "Asistente", detalle: "Mensajes del asistente, plantillas y el banco de pruebas." },
+    { clave: "asistente", nombre: "Tu asistente", detalle: "Cómo responde, mensajes para retomar y el banco de pruebas." },
   ];
   return todas.filter((s) => !s.solo || !tipo || s.solo === tipo);
 }
