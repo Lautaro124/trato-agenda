@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { API_URL, apiFetch } from "./api";
-import { primerDestino, puedeVer, seccionDeRuta, type Permisos } from "./equipo";
+import { primerDestino, puedeVerRuta, type Permisos } from "./equipo";
 import type { ClaveTutorial } from "./tutoriales";
 
 /**
@@ -143,7 +143,7 @@ export function useRequireSession(): SessionValue {
   const router = useRouter();
   const pathname = usePathname();
   const { user, status } = session;
-  const fuera = status === "authenticated" && user !== null && !puedeVer(user, seccionDeRuta(pathname));
+  const fuera = status === "authenticated" && user !== null && !puedeVerRuta(user, pathname);
 
   useEffect(() => {
     if (status === "anonymous") router.replace("/entrar");

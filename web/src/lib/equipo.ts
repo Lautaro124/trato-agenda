@@ -74,6 +74,17 @@ export function puedeVer(user: ConMiembro, seccion: SeccionEquipo | null): boole
   return seccion !== null && user.miembro.permisos[seccion] !== undefined;
 }
 
+/**
+ * Rutas del panel que no son de ninguna sección y ve cualquiera, dueño o
+ * equipo. Sólo de la web: la API no tiene nada que chequear ahí.
+ */
+const RUTAS_DE_TODOS = new Set(["ayuda"]);
+
+/** Si puede abrir esa ruta del panel: las de todos, o las de su sección. */
+export function puedeVerRuta(user: ConMiembro, pathname: string): boolean {
+  return RUTAS_DE_TODOS.has(pathname.split("/")[1] ?? "") || puedeVer(user, seccionDeRuta(pathname));
+}
+
 /** Si la sección es de sólo lectura para este miembro (para avisarle en la pantalla). */
 export function soloLectura(user: ConMiembro, seccion: SeccionEquipo | null): boolean {
   return !!user.miembro && seccion !== null && user.miembro.permisos[seccion] === "ver";
