@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { puedeVer, seccionDeRuta } from "@/lib/equipo";
+import { puedeVerRuta } from "@/lib/equipo";
 import type { Usuario } from "@/lib/session";
 
 export type Pantalla =
@@ -22,7 +22,8 @@ export type Pantalla =
   | "plantillas"
   | "rendimiento"
   | "anuncios"
-  | "equipo";
+  | "equipo"
+  | "ayuda";
 
 type Destino = { tipo: "destino"; pantalla: Pantalla; href: string; label: string; icono?: ReactNode; className?: string };
 type Grupo = { tipo: "grupo"; id: string; label: string; icono: ReactNode; destinos: Destino[] };
@@ -96,6 +97,13 @@ const ICONOS = {
       <path d="M2 10h20" />
     </Icono>
   ),
+  ayuda: (
+    <Icono>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14" />
+      <path d="M12 17.5h.01" />
+    </Icono>
+  ),
 };
 
 const destino = (pantalla: Pantalla, href: string, label: string, icono?: ReactNode, className?: string): Destino => ({
@@ -112,7 +120,7 @@ const destino = (pantalla: Pantalla, href: string, label: string, icono?: ReactN
  * tiene calendario ni reuniones, tiene catálogo. Lo que se parece va junto:
  * en Resultados, Tratos (la plata) y Rendimiento (el recorrido de los chats);
  * en Tu asistente, cómo responde y los mensajes para retomar. Plan y pago va
- * aparte, al final.
+ * aparte, al final, con el centro de ayuda debajo.
  */
 export function seccionesDe(user: Usuario): Seccion[] {
   return sinGruposDeUno(soloLoQueVe(user, todasLasSecciones(user)));
@@ -121,7 +129,7 @@ export function seccionesDe(user: Usuario): Seccion[] {
 /** Un miembro del equipo sólo ve las pantallas de su rol; el dueño, todas. */
 function soloLoQueVe(user: Usuario, secciones: Seccion[]): Seccion[] {
   if (!user.miembro) return secciones;
-  const ve = (d: Destino) => puedeVer(user, seccionDeRuta(d.href));
+  const ve = (d: Destino) => puedeVerRuta(user, d.href);
   return secciones
     .map((seccion) =>
       seccion.flatMap((entrada): (Destino | Grupo)[] => {
@@ -159,7 +167,11 @@ function todasLasSecciones(user: Usuario): Seccion[] {
         : []),
     ],
   };
-  const plan: Seccion = [destino("plan", "/plan", "Plan y pago", ICONOS.plan)];
+  // El centro de ayuda lo ve también el equipo: sólo muestra las guías de lo que cada uno puede abrir.
+  const plan: Seccion = [
+    destino("plan", "/plan", "Plan y pago", ICONOS.plan),
+    destino("ayuda", "/ayuda", "Centro de ayuda", ICONOS.ayuda),
+  ];
   if (user.tipoAsistente === "ventas") {
     return [
       [inicio],
