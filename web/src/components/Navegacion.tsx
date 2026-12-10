@@ -75,17 +75,12 @@ const ICONOS = {
       <path d="M12 13v8" />
     </Icono>
   ),
-  ventas: (
-    <Icono>
-      <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
-      <path d="M3 6h18" />
-      <path d="M16 10a4 4 0 0 1-8 0" />
-    </Icono>
-  ),
-  rendimiento: (
+  resultados: (
     <Icono>
       <path d="M3 3v18h18" />
-      <path d="m7 15 4-4 3 3 5-6" />
+      <rect x="7" y="12" width="3" height="6" rx="1" />
+      <rect x="12" y="8" width="3" height="10" rx="1" />
+      <rect x="17" y="5" width="3" height="13" rx="1" />
     </Icono>
   ),
   asistente: (
@@ -93,13 +88,6 @@ const ICONOS = {
       <path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
       <path d="M19 17v4" />
       <path d="M17 19h4" />
-    </Icono>
-  ),
-  plantillas: (
-    <Icono>
-      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-      <path d="M8 8h8" />
-      <path d="M8 12h5" />
     </Icono>
   ),
   plan: (
@@ -121,11 +109,13 @@ const destino = (pantalla: Pantalla, href: string, label: string, icono?: ReactN
 
 /**
  * Las pantallas dependen de qué hace el asistente: una cuenta de ventas no
- * tiene calendario ni reuniones, tiene catálogo. En ventas, arriba van
- * Inicio, Tratos y Rendimiento; lo del catálogo se agrupa en Productos.
+ * tiene calendario ni reuniones, tiene catálogo. Lo que se parece va junto:
+ * en Resultados, Tratos (la plata) y Rendimiento (el recorrido de los chats);
+ * en Tu asistente, cómo responde y los mensajes para retomar. Plan y pago va
+ * aparte, al final.
  */
 export function seccionesDe(user: Usuario): Seccion[] {
-  return soloLoQueVe(user, todasLasSecciones(user));
+  return sinGruposDeUno(soloLoQueVe(user, todasLasSecciones(user)));
 }
 
 /** Un miembro del equipo sólo ve las pantallas de su rol; el dueño, todas. */
@@ -143,27 +133,49 @@ function soloLoQueVe(user: Usuario, secciones: Seccion[]): Seccion[] {
     .filter((seccion) => seccion.length > 0);
 }
 
+/** Un grupo con una sola pantalla no agrupa nada: queda como enlace, con el ícono del grupo. */
+function sinGruposDeUno(secciones: Seccion[]): Seccion[] {
+  return secciones.map((seccion) =>
+    seccion.map((entrada) =>
+      entrada.tipo === "grupo" && entrada.destinos.length === 1 ? { ...entrada.destinos[0], icono: entrada.icono } : entrada,
+    ),
+  );
+}
+
 function todasLasSecciones(user: Usuario): Seccion[] {
   // Las conversaciones de WhatsApp, el control bot/humano (LAU-81) y el estado del trato.
   const inicio = destino("inicio", "/inicio", "Inicio", ICONOS.inicio);
-  const configuracion: Seccion = [
-    destino("asistente", "/asistente", "Asistente", ICONOS.asistente),
-    // Los mensajes que aprueba Meta para después de las 24 h: sólo ventas con la API oficial.
-    ...(user.tipoAsistente === "ventas" && !user.vinculaConBaileys
-      ? [destino("plantillas", "/plantillas", "Plantillas", ICONOS.plantillas)]
-      : []),
-    destino("plan", "/plan", "Plan", ICONOS.plan),
-  ];
+  const asistente: Grupo = {
+    tipo: "grupo",
+    id: "asistente",
+    label: "Tu asistente",
+    icono: ICONOS.asistente,
+    destinos: [
+      // Qué mensajes escribís vos y cuáles redacta el asistente, y el banco de pruebas.
+      destino("asistente", "/asistente", "Cómo responde"),
+      // Las plantillas que aprueba Meta para después de las 24 h: sólo ventas con la API oficial.
+      ...(user.tipoAsistente === "ventas" && !user.vinculaConBaileys
+        ? [destino("plantillas", "/plantillas", "Mensajes para retomar")]
+        : []),
+    ],
+  };
+  const plan: Seccion = [destino("plan", "/plan", "Plan y pago", ICONOS.plan)];
   if (user.tipoAsistente === "ventas") {
     return [
+      [inicio],
       [
-        inicio,
-        // Los pedidos: los que arma el asistente y los tratos que cerrás vos.
-        destino("ventas", "/ventas", "Tratos", ICONOS.ventas),
-        // Cómo les va a los productos en los chats: conversión, etapas y abandono (LAU-30).
-        destino("rendimiento", "/rendimiento", "Rendimiento", ICONOS.rendimiento),
-      ],
-      [
+        {
+          tipo: "grupo",
+          id: "resultados",
+          label: "Resultados",
+          icono: ICONOS.resultados,
+          destinos: [
+            // Los pedidos: los que arma el asistente y los tratos que cerrás vos.
+            destino("ventas", "/ventas", "Tratos"),
+            // Cómo les va a los productos en los chats: conversión, etapas y abandono (LAU-30).
+            destino("rendimiento", "/rendimiento", "Rendimiento"),
+          ],
+        },
         {
           tipo: "grupo",
           id: "productos",
@@ -182,7 +194,8 @@ function todasLasSecciones(user: Usuario): Seccion[] {
           ],
         },
       ],
-      configuracion,
+      [asistente],
+      plan,
     ];
   }
   return [
@@ -191,7 +204,8 @@ function todasLasSecciones(user: Usuario): Seccion[] {
       destino("calendario", "/calendario", "Calendario", ICONOS.calendario),
       destino("reuniones", "/reuniones", "Reuniones", ICONOS.reuniones),
     ],
-    configuracion,
+    [asistente],
+    plan,
   ];
 }
 

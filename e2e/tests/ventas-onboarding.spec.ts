@@ -82,15 +82,20 @@ test.describe('onboarding de un comercio', () => {
     const condiciones = await context.request.get(`${API_URL}/condiciones-pago`);
     expect(((await condiciones.json()) as { cobroManual: unknown }).cobroManual).toBeNull();
 
-    // La navegación de una cuenta de ventas: Inicio, Tratos y Rendimiento arriba, el catálogo agrupado, sin calendario.
+    // La navegación de una cuenta de ventas: Tratos y Rendimiento juntos en Resultados, el catálogo
+    // en Productos, la configuración en Tu asistente y el plan aparte, sin calendario.
     await page.goto('/inicio');
     await expect(page.getByRole('region', { name: 'Tu tienda' })).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Navegación principal' });
+    await expect(nav.getByRole('button', { name: 'Resultados' })).toHaveAttribute('aria-expanded', 'true');
     await expect(nav.getByRole('button', { name: 'Productos' })).toHaveAttribute('aria-expanded', 'true');
+    await expect(nav.getByRole('button', { name: 'Tu asistente' })).toHaveAttribute('aria-expanded', 'true');
     await expect(nav.getByRole('link', { name: 'Catálogo' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Envíos' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Tratos' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Rendimiento' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Cómo responde' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Plan y pago' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Probar asistente' })).toHaveCount(0);
     await expect(nav.getByRole('link', { name: 'Calendario' })).toHaveCount(0);
 
