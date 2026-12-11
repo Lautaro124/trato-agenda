@@ -26,7 +26,7 @@ function textoDe(message: unknown): string {
 
 /**
  * Logger de la app: escribe igual que el de Nest y además manda a Sentry cada
- * `logger.error`. Así los errores de fondo que se atrapan y se loguean (Baileys,
+ * `logger.error`. Así los errores de fondo que se atrapan y se loguean (WhatsApp,
  * el grafo, los barridos, los webhooks) llegan a Sentry sin tocar cada `catch`.
  * Si Sentry no se inicializó (sin DSN), `captureException` no hace nada.
  */

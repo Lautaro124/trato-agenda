@@ -1,18 +1,17 @@
-import { getContentType, isJidStatusBroadcast, normalizeMessageContent, type proto } from '@whiskeysockets/baileys';
 import { normalizarTexto } from './catalogo.rules.js';
 
 /**
  * Anuncios de origen (LAU-103). Cuando un cliente toca un anuncio de Meta
- * (Click-to-WhatsApp), WhatsApp manda los datos del anuncio en
- * `contextInfo.externalAdReply` del primer mensaje. La campaña no viene ni se
- * puede pedir sin la Marketing API: la unidad es el anuncio (`sourceId`).
+ * (Click-to-WhatsApp), la API oficial manda los datos del anuncio en el
+ * `referral` del primer mensaje (ver `whatsapp/cloud/webhook.ts`). La campaña
+ * no viene ni se puede pedir sin la Marketing API: la unidad es el anuncio
+ * (`sourceId`).
  *
- * Un cliente que responde un estado (historia) del negocio no trae
- * `externalAdReply`: trae el estado citado en `contextInfo.quotedMessage`.
- * Se registra igual, como un anuncio de tipo `estado`.
+ * Con Baileys también se registraban como anuncios las respuestas a un estado
+ * (historia) del negocio, de tipo `estado`: esas filas quedan y se ven igual.
  */
 
-/** `sourceType` de un estado del negocio; su `sourceId` lleva PREFIJO_ESTADO para no chocar con un id de Meta. */
+/** `sourceType` de un estado del negocio (de cuando se usaba Baileys); su `sourceId` lleva PREFIJO_ESTADO. */
 export const TIPO_ESTADO = 'estado';
 export const PREFIJO_ESTADO = 'estado:';
 
@@ -20,8 +19,6 @@ export const PREFIJO_ESTADO = 'estado:';
 export const MAX_CARACTERES_TEXTO_ANUNCIO = 300;
 /** Tope de la URL del anuncio que se guarda (sólo se muestra, nunca se descarga). */
 export const MAX_CARACTERES_URL_ANUNCIO = 500;
-/** Una miniatura de WhatsApp pesa pocos KB: más que esto no es una miniatura y no se guarda. */
-export const MAX_BYTES_MINIATURA = 512 * 1024;
 
 export const ASOCIACIONES = ['pendiente', 'automatica', 'manual', 'sin_producto'] as const;
 export type Asociacion = (typeof ASOCIACIONES)[number];
@@ -34,8 +31,6 @@ export type ReferenciaAnuncio = {
   titulo: string | null;
   cuerpo: string | null;
   miniatura: Buffer | null;
-  /** Sólo de un estado: la imagen citada, para bajarla completa (la miniatura es borrosa). */
-  imagen?: proto.Message.IImageMessage;
 };
 
 /** Texto libre de un tercero en una línea, sin caracteres de control y recortado. */
@@ -61,63 +56,6 @@ function urlSegura(url: string | null | undefined): string | null {
   } catch {
     return null;
   }
-}
-
-/** Una miniatura de WhatsApp, si tiene un tamaño de miniatura. */
-function miniaturaDe(bytes: Uint8Array | null | undefined): Buffer | null {
-  return bytes && bytes.length > 0 && bytes.length <= MAX_BYTES_MINIATURA ? Buffer.from(bytes) : null;
-}
-
-/**
- * El anuncio desde el que escribió el cliente, si el mensaje lo trae. Lo
- * busca en el `contextInfo` del contenido principal, sea texto, imagen, audio
- * o un mensaje efímero: primero un anuncio de Meta y, si no, un estado del
- * negocio que el cliente está respondiendo. Sin id no hay cómo reconocerlo y
- * se ignora.
- */
-export function referenciaDeAnuncio(mensaje: proto.IMessage | null | undefined): ReferenciaAnuncio | null {
-  const contenido = normalizeMessageContent(mensaje);
-  const tipo = getContentType(contenido);
-  if (!contenido || !tipo) return null;
-  const valor = contenido[tipo] as { contextInfo?: proto.IContextInfo | null } | null | undefined;
-  const contexto = typeof valor === 'object' && valor ? valor.contextInfo : null;
-  if (!contexto) return null;
-  if (contexto.externalAdReply) return deAnuncio(contexto.externalAdReply);
-  // Un cliente sólo puede responder un estado de quien lo publicó: el del negocio.
-  if (isJidStatusBroadcast(contexto.remoteJid ?? '') && contexto.quotedMessage) return deEstado(contexto);
-  return null;
-}
-
-function deAnuncio(anuncio: proto.ContextInfo.IExternalAdReplyInfo): ReferenciaAnuncio | null {
-  const sourceId = limpiar(anuncio.sourceId, 128);
-  // El prefijo es de los estados: un anuncio que lo trae es inventado.
-  if (!sourceId || sourceId.startsWith(PREFIJO_ESTADO)) return null;
-  return {
-    sourceId,
-    sourceType: limpiar(anuncio.sourceType, 32),
-    sourceUrl: urlSegura(anuncio.sourceUrl),
-    titulo: limpiar(anuncio.title, MAX_CARACTERES_TEXTO_ANUNCIO),
-    cuerpo: limpiar(anuncio.body, MAX_CARACTERES_TEXTO_ANUNCIO),
-    miniatura: miniaturaDe(anuncio.thumbnail),
-  };
-}
-
-/** El estado citado: su epígrafe (o su texto) y su imagen. El id del estado identifica al "anuncio". */
-function deEstado(contexto: proto.IContextInfo): ReferenciaAnuncio | null {
-  const id = limpiar(contexto.stanzaId, 128);
-  const citado = normalizeMessageContent(contexto.quotedMessage);
-  if (!id || !citado) return null;
-  const { imageMessage: imagen, videoMessage: video } = citado;
-  const texto = imagen?.caption ?? video?.caption ?? citado.extendedTextMessage?.text ?? citado.conversation;
-  return {
-    sourceId: `${PREFIJO_ESTADO}${id}`,
-    sourceType: TIPO_ESTADO,
-    sourceUrl: null,
-    titulo: null,
-    cuerpo: limpiar(texto, MAX_CARACTERES_TEXTO_ANUNCIO),
-    miniatura: miniaturaDe(imagen?.jpegThumbnail ?? video?.jpegThumbnail),
-    ...(imagen ? { imagen } : {}),
-  };
 }
 
 /** Lo que se busca en el catálogo con un anuncio: su título y su texto. */

@@ -5,7 +5,6 @@ import { avisoPagoSinAvisar } from '../../notificaciones/avisos.js';
 import { NotificacionesService, type AvisoDePago } from '../../notificaciones/notificaciones.service.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { CanalesWhatsapp, type EstadoCanal } from '../proveedor/canales.service.js';
-import { WhatsappService } from '../whatsapp.service.js';
 import { CloudProveedor, type SesionCloud } from './cloud.proveedor.js';
 import { despachar, EnviosEnCurso, huella } from './despacho.js';
 import { motivoDeCodigo, nombreParaPlantilla, type MotivoAviso } from './plantilla-pago.js';
@@ -39,8 +38,7 @@ function causaDe(motivo: MotivoAviso): Parameters<typeof avisoPagoSinAvisar>[1] 
 }
 
 /**
- * El aviso de pago aprobado al cliente. Por Baileys sale como siempre. Por la
- * API oficial, dentro de la ventana de 24 h va el texto de siempre (o el
+ * El aviso de pago aprobado al cliente, por la API oficial. Dentro de la ventana de 24 h va el texto de siempre (o el
  * propio del dueño); afuera, la plantilla que el dueño activó (la de Trato o
  * una propia), sólo si Meta la tiene aprobada, de utilidad, en el idioma y con
  * el texto esperados.
@@ -57,7 +55,6 @@ export class AvisosDePago implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly canales: CanalesWhatsapp,
-    private readonly whatsapp: WhatsappService,
     private readonly cloud: CloudProveedor,
     private readonly plantillas: PlantillasWhatsapp,
     private readonly notificaciones: NotificacionesService,
@@ -80,9 +77,6 @@ export class AvisosDePago implements OnModuleInit {
   /** true sólo si salió (por la API oficial: si Meta lo aceptó, que no es lo mismo que entregado). */
   async enviar(aviso: AvisoDePago): Promise<boolean> {
     const canal = await this.canales.estado(aviso.userId);
-    if (canal.proveedor !== 'cloud') {
-      return this.whatsapp.enviarAlCliente(aviso.userId, aviso.remoteJid, aviso.texto);
-    }
     return this.enCurso.seguir(aviso.userId, this.enviarPorCloud(canal, aviso));
   }
 

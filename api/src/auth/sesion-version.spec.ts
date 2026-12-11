@@ -76,10 +76,10 @@ describe('versión de sesión', () => {
 
   it('un token de paso nunca vale como sesión', async () => {
     const { auth, user, validar } = await crear();
-    const deAlta = await auth.emitirTokenDePaso(user.id, 'alta', 60);
+    const dePaso = await auth.emitirTokenDePaso(user.id, 'conectar', 60);
 
-    await expect(validar(deAlta)).rejects.toBeInstanceOf(UnauthorizedException);
-    await expect(auth.verificarSesion(deAlta)).resolves.toBeNull();
+    await expect(validar(dePaso)).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(auth.verificarSesion(dePaso)).resolves.toBeNull();
   });
 
   it('cambiar la contraseña invalida las otras sesiones y la nueva de quien la cambió sigue', async () => {

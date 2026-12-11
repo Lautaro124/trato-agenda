@@ -1,7 +1,7 @@
 /**
  * Identificar al cliente sin depender del proveedor (LAU-110). Hoy cada chat
- * es `Conversation.remoteJid`, el JID de Baileys ("5491122334455@s.whatsapp.net",
- * o "…@lid" con el número aparte en `telefono`). Un proveedor oficial
+ * es `Conversation.remoteJid`, con formato de JID de WhatsApp ("5491122334455@s.whatsapp.net",
+ * o "…@lid" con el número aparte en `telefono`, de cuando se usaba Baileys). La API oficial
  * identifica al cliente por su número (`wa_id`): para no duplicar chats ni
  * perder el contexto, ese número se asocia a la conversación que ya existe.
  *
@@ -40,7 +40,7 @@ export function claveDelId(id: string): string {
   return formasDelId(id).at(-1)!;
 }
 
-/** El chat (`remoteJid`) de un cliente nuevo que llega por su número: el mismo formato que usa Baileys. */
+/** El chat (`remoteJid`) de un cliente nuevo que llega por su número, con formato de JID. */
 export function chatDeId(id: string): string {
   return `${id}@s.whatsapp.net`;
 }

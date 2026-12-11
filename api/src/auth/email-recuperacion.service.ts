@@ -38,7 +38,7 @@ export function emailDeVerificacion(codigo: string): { asunto: string; texto: st
 
 /**
  * El email de recuperación de una cuenta (LAU-109): la forma de volver a
- * entrar que no depende de la sesión de Baileys. Sólo queda guardado después
+ * entrar de una cuenta creada con WhatsApp. Sólo queda guardado después
  * de que el titular escribe el código que le llegó ahí, así que nunca se
  * marca como verificado sin prueba.
  *

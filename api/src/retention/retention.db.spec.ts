@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CheckpointerService } from '../conversation/checkpointer.provider.js';
 import type { User } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import type { WhatsappService } from '../whatsapp/whatsapp.service.js';
 import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../../test/base-de-prueba.js';
 import {
   DIAS_RETENCION_AVISOS_LEIDOS,
@@ -55,8 +54,7 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     prisma = crearPrismaDePrueba();
     await prisma.$connect();
     const checkpointer = { saver: { deleteThread: vi.fn() } } as unknown as CheckpointerService;
-    const whatsapp = { descartar: vi.fn() } as unknown as WhatsappService;
-    servicio = new RetentionService(prisma, checkpointer, whatsapp);
+    servicio = new RetentionService(prisma, checkpointer);
     dueno = await crearUsuarioDePrueba(prisma);
   });
 

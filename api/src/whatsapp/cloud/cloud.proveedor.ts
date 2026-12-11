@@ -4,11 +4,9 @@ import {
   Injectable,
   Logger,
   ServiceUnavailableException,
-  type MessageEvent,
   type OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EMPTY, type Observable } from 'rxjs';
 import { decryptToken, encryptToken } from '../../auth/token-crypto.js';
 import type { Env } from '../../config/env.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -71,7 +69,7 @@ export class SinDestinatario extends Error {}
  * Embedded Signup. No hay socket ni QR: Meta manda lo que llega por webhook y
  * se contesta por HTTP. Las cuentas conectadas se cargan al arrancar y se
  * mantienen en memoria (la API corre con una sola réplica), así
- * `sesionVinculada` es sincrónico como el de Baileys.
+ * `sesionVinculada` es sincrónico.
  */
 @Injectable()
 export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
@@ -168,11 +166,6 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
   status(userId: string): Promise<WhatsappStatus> {
     const cuenta = this.porUsuario.get(userId);
     return Promise.resolve({ linked: Boolean(cuenta), phoneNumber: cuenta?.telefono ?? null });
-  }
-
-  /** La vinculación oficial es el popup de Meta, no un stream: no hay eventos que mandar. */
-  linkEvents$(): Observable<MessageEvent> {
-    return EMPTY;
   }
 
   /**
@@ -372,7 +365,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
       return null;
     }
     const waId = idDeWhatsapp(deMi ? evento.para : evento.de)!;
-    // Un chat LID de antes no trae el número en el JID: se guarda aparte, como hace Baileys.
+    // Un chat LID de antes (de cuando se usaba Baileys) no trae el número en el JID: se guarda aparte.
     const telefono = resolucion.chat.endsWith('@lid') ? waId : null;
     const sesion = this.sesionDe(cuenta);
     if (evento.tipo === 'mensaje') {
@@ -566,7 +559,7 @@ export class SesionCloud implements SesionCanal {
     }
   }
 
-  /** El `wa_id` de un chat: el del JID, o el número guardado aparte de un chat LID de Baileys. */
+  /** El `wa_id` de un chat: el del JID, o el número guardado aparte de un chat LID de cuando se usaba Baileys. */
   private async destinatario(chat: string): Promise<string> {
     const [usuario, dominio] = chat.split('@');
     if (dominio === 's.whatsapp.net') {

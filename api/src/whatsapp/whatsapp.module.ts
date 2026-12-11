@@ -8,7 +8,6 @@ import { SubscriptionModule } from '../subscription/subscription.module.js';
 import { AsistenteController } from './asistente.controller.js';
 import { AvisosPorWhatsapp } from './avisos-por-whatsapp.js';
 import { AvisosDePago } from './cloud/avisos-de-pago.service.js';
-import { BaileysProveedor } from './baileys/baileys.proveedor.js';
 import { CloudController, CloudWebhookController } from './cloud/cloud.controller.js';
 import { CloudProveedor } from './cloud/cloud.proveedor.js';
 import { EnviosPlantilla } from './cloud/envios-plantilla.service.js';
@@ -37,7 +36,6 @@ import { WhatsappService } from './whatsapp.service.js';
   controllers: [WhatsappController, AsistenteController, CloudController, CloudWebhookController, PlantillasController],
   providers: [
     WhatsappService,
-    BaileysProveedor,
     CloudProveedor,
     GraphClient,
     CanalesWhatsapp,

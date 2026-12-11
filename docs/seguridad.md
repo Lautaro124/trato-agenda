@@ -278,6 +278,10 @@ mientras la fila está atada a la conversación (que tiene el número):
 
 ## Vincular con código desde el celular (2026-10-11, LAU-11)
 
+> **Histórico:** Baileys se quitó el 2026-12-11; esta superficie (`/whatsapp/link/*`, el código de
+> vinculación) ya no existe. WhatsApp se conecta sólo por la API oficial de Meta (ver
+> [canal-whatsapp.md](canal-whatsapp.md)).
+
 Un celular no puede escanear el QR de su propia pantalla, así que
 `/vincular` y el alta ofrecen el código de "Vincular con el número de
 teléfono" (`requestPairingCode` de Baileys). Superficie nueva:
@@ -319,6 +323,10 @@ teléfono" (`requestPairingCode` de Baileys). Superficie nueva:
   ingrese el código, se borra la fila y no se reintenta.
 
 ## Conexión de WhatsApp: credenciales por clave y reconexión (2026-10-11, LAU-18)
+
+> **Histórico:** con Baileys se quitaron `WhatsappSession` y `WhatsappClave` (migración
+> `20261211120000_quitar_baileys`, que borró las credenciales cifradas). El token de la API oficial
+> vive cifrado en `CuentaWhatsappCloud`.
 
 - **Credenciales de Baileys**: ya no son un solo blob `{ creds, keys }`
   reescrito entero en cada mensaje. `creds` sigue cifrado en

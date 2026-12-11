@@ -113,7 +113,7 @@ la cookie (`web/src/lib/session.tsx`) y el callback vuelve a `FRONTEND_URL/vincu
 
 Google Calendar, la vinculación de WhatsApp y la conversación son reales: el
 refresh token se guarda cifrado y `googleapis` refresca el access token en cada
-llamada (`src/calendar/google-calendar.client.ts`), `/vincular` hace un pairing
-real por Baileys (`src/whatsapp/`) y el asistente contesta con el grafo de
+llamada (`src/calendar/google-calendar.client.ts`), `/vincular` conecta el número
+por la API oficial de Meta (`src/whatsapp/cloud/`) y el asistente contesta con el grafo de
 `src/conversation/`. La cookie de sesión va `sameSite: 'lax'` cuando front y API
 comparten sitio y cae a `'none'` + `secure` cuando no (`src/auth/cookie.ts`).

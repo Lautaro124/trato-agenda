@@ -4,7 +4,7 @@
 
 Trato (`tratoagenda.com`) atiende clientes por WhatsApp con un asistente de IA: agenda turnos o vende productos. Cada cuenta elige un tipo de asistente y no lo cambia después. Login, vinculación, agenda, conversaciones y pagos son integraciones reales; los stubs pertenecen a E2E.
 
-- `api/`: NestJS 12, ESM, Prisma 7, Postgres 16 + pgvector, LangGraph y Baileys.
+- `api/`: NestJS 12, ESM, Prisma 7, Postgres 16 + pgvector, LangGraph y la API oficial de WhatsApp (Cloud API).
 - `web/`: Next.js 16 App Router, React 19, TypeScript y Tailwind v4. Alias `@/*` → `web/src/*`.
 - `e2e/`: Playwright, con stack y base aislados.
 - Textos de interfaz y comentarios en español; usar voseo rioplatense.
@@ -53,11 +53,10 @@ Configuración, variables y despliegue: [README.md](README.md). La API requiere 
 
 ### WhatsApp y despliegue
 
-- Producción en Railway: `main` despliega API y web por separado. API con una sola réplica y sin suspensión: dos procesos compiten por las sesiones Baileys.
+- Producción en Railway: `main` despliega API y web por separado. API con una sola réplica y sin suspensión: el estado de canales, ráfagas y límites vive en memoria.
 - Mantener agrupación y serialización por chat, límites de ráfaga y cancelación antes de efectos; después de comprometer una acción no repetirla.
 - Horario de atención (LAU-29): es de la cuenta y se chequea al recibir, después de la suscripción y antes de las ráfagas. Fuera de horario, silencio salvo conversación en curso; un chat ya iniciado recibe el aviso de vendedor no disponible una vez por cierre (LAU-37), fuera del historial; su zona horaria no cambia la de agenda/ventas.
-- Vinculación por QR o código con SSE. `creds.me` no demuestra vinculación: verificar registro. No reconectar códigos pendientes ni renombrar `Browsers.ubuntu('Chrome')`, necesario para el pairing.
-- Conservar historial desactivado y `markOnlineOnConnect: false`, reintentos, cifrado de claves y espera de guardados antes de transferir una sesión. Métricas sólo con ids y números.
+- WhatsApp sólo por la API oficial de Meta con Embedded Signup ([canal](docs/canal-whatsapp.md)); Baileys se quitó. No confiar en lo que manda el navegador: canjear el código y verificar el número en la WABA. Webhook con `X-Hub-Signature-256` verificado antes de parsear e idempotente por `MensajeRecibido`. Métricas sólo con ids y números.
 - Variables `NEXT_PUBLIC_*` se incorporan en build; pasarlas al build de Docker. Prisma CLI debe seguir disponible en la imagen de producción para migrar.
 
 ## Frontend y diseño

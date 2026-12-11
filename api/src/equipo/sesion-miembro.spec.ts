@@ -62,7 +62,7 @@ describe('sesión de un miembro del equipo', () => {
     await expect(sesion({ sub: DUENO.id, mid: 'miembro-1', sv: 0 })).resolves.toBeNull();
     await expect(sesion({ sub: DUENO.id, mid: 'miembro-1' })).resolves.toBeNull();
     await expect(sesion({ sub: DUENO.id, mid: 'otro', sv: 1 })).resolves.toBeNull();
-    await expect(sesion({ sub: DUENO.id, mid: 'miembro-1', sv: 1, tipo: 'alta' })).resolves.toBeNull();
+    await expect(sesion({ sub: DUENO.id, mid: 'miembro-1', sv: 1, tipo: 'conectar' })).resolves.toBeNull();
     miembro.passwordHash = null as never;
     await expect(sesion({ sub: DUENO.id, mid: 'miembro-1', sv: 1 })).resolves.toBeNull();
   });

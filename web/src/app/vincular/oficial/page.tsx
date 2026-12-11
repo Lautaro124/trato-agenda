@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
-import { ConnectedCard } from "@/components/LinkStateCards";
+import { ConnectedCard } from "@/components/TarjetaConectado";
 import { Button } from "@/components/ui/Button";
 import { apiFetch } from "@/lib/api";
 import { INPUT_FORM } from "@/lib/password";
@@ -32,16 +32,9 @@ export default function VincularOficialPage() {
   const [coexistencia, setCoexistencia] = useState(true);
   const [pin, setPin] = useState("");
   const [paso, setPaso] = useState<Paso>({ tipo: "elegir" });
-  // Las cuentas de antes de la API oficial siguen vinculando por QR o código en /vincular.
-  const porBaileys = user?.vinculaConBaileys === true;
-
-  useEffect(() => {
-    if (status === "authenticated" && porBaileys) router.replace("/vincular");
-  }, [status, porBaileys, router]);
-
   // Si ya está conectado, lo muestra en vez de volver a pedir el alta.
   useEffect(() => {
-    if (status !== "authenticated" || porBaileys) return;
+    if (status !== "authenticated") return;
     let vigente = true;
     apiFetch("/whatsapp/status")
       .then((respuesta) => (respuesta.ok ? (respuesta.json() as Promise<{ linked?: boolean; phoneNumber?: string | null }>) : null))
@@ -52,9 +45,9 @@ export default function VincularOficialPage() {
     return () => {
       vigente = false;
     };
-  }, [status, porBaileys]);
+  }, [status]);
 
-  if (status !== "authenticated" || !user || porBaileys || config === null) {
+  if (status !== "authenticated" || !user || config === null) {
     return (
       <main className="grid min-h-dvh place-items-center bg-page p-6">
         <p className="text-sm text-muted">Cargando…</p>

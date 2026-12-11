@@ -1,8 +1,7 @@
 import { chatEnAtencionHumana, guardarMensajeEnPausa, tomarChat } from '../chats/atencion.js';
-import { ConflictException, ForbiddenException, Injectable, Logger, type MessageEvent, type OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomInt } from 'node:crypto';
-import type { Observable } from 'rxjs';
 import { AnunciosService } from '../comercio/anuncios.service.js';
 import { ImagenesService } from '../comercio/imagenes.service.js';
 import { PreguntasService } from '../comercio/preguntas.service.js';
@@ -18,7 +17,6 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SubscriptionService } from '../subscription/subscription.service.js';
 import { VueltaCancelada, type Cancelacion } from '../conversation/cancelacion.js';
 import { AgrupadorDeRafagas } from './agrupador-rafagas.js';
-import { BaileysProveedor } from './baileys/baileys.proveedor.js';
 import { CloudProveedor, type AltaCloud } from './cloud/cloud.proveedor.js';
 import { CanalesWhatsapp, type EstadoCanal } from './proveedor/canales.service.js';
 import type {
@@ -49,18 +47,6 @@ import {
 } from './ritmo-humano.js';
 import { PREFIJO_TIEMPOS, demoraDeEntrega, resumenDeRafaga } from './metricas.js';
 import type { WhatsappStatus } from './whatsapp.types.js';
-
-// Lo propio de Baileys vive en su proveedor; se reexporta para quien ya lo importaba de acá.
-export {
-  ESPERA_SOCKET_LISTO_MS,
-  MAX_CODIGOS_POR_CUENTA,
-  MAX_CODIGOS_POR_NUMERO_HORA,
-  NAVEGADOR_WHATSAPP,
-  esAltaPendiente,
-  formatearCodigoDeVinculacion,
-  hostDeMedia,
-  jidPropio,
-} from './baileys/baileys.proveedor.js';
 
 /** Lo que recibe un chat ya iniciado que escribe fuera del horario de atención (LAU-37). */
 export const AVISO_FUERA_DE_HORARIO = 'El vendedor que te atendió no está disponible.';
@@ -106,7 +92,7 @@ export const PAUSA_ANTES_DE_FOTOS_MS = 3_000;
  * Audios que se descargan y transcriben a la vez, entre todas las cuentas. Uno
  * de 25 MB ocupa en memoria varias veces su tamaño (partes, Buffer, base64 y el
  * body JSON): sin tope, varios en paralelo pueden tirar la única réplica y con
- * ella todas las sesiones de Baileys. Con el cupo lleno se avisa como un audio
+ * ella la atención de todas las cuentas. Con el cupo lleno se avisa como un audio
  * que no se pudo descargar.
  */
 export const MAX_AUDIOS_EN_CURSO = 3;
@@ -123,12 +109,12 @@ export function plazoDeDescarga(bytes: number): number {
 }
 
 /**
- * Cómo queda en `MensajeRecibido` el id de un mensaje. Los de Baileys, tal
- * cual (así siguen valiendo los ya registrados); los de otro proveedor, con su
- * nombre adelante, así dos proveedores nunca se pisan los ids.
+ * Cómo queda en `MensajeRecibido` el id de un mensaje: con el nombre del
+ * proveedor adelante, así nunca se pisa con otro (ni con los de Baileys, que
+ * iban sin prefijo).
  */
 export function claveDeMensaje(proveedor: IdProveedor, idExterno: string): string {
-  return proveedor === 'baileys' ? idExterno : `${proveedor}:${idExterno}`;
+  return `${proveedor}:${idExterno}`;
 }
 
 /**
@@ -167,7 +153,7 @@ function esperar(ms: number): Promise<void> {
  * La atención de los clientes por WhatsApp, sin importar el proveedor que la
  * transporta (LAU-110): atención humana, suscripción, horario, audios,
  * imágenes, ráfagas por chat y el ritmo de las respuestas. Cada comercio usa
- * el proveedor de su `CanalWhatsapp` (hoy, Baileys), y sólo ése puede recibir
+ * el proveedor de su `CanalWhatsapp` (hoy, la API oficial), y sólo ése puede recibir
  * y contestar: lo que llega por otro se ignora y lo que se armó con otra
  * generación del canal no sale.
  */
@@ -200,14 +186,10 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
     private readonly anuncios: AnunciosService,
     private readonly vision: VisionClient,
     private readonly preguntas: PreguntasService,
-    private readonly baileys: BaileysProveedor,
     private readonly canales: CanalesWhatsapp,
     private readonly cloud: CloudProveedor,
   ) {
-    this.proveedores = new Map<IdProveedor, ProveedorWhatsapp>([
-      [baileys.id, baileys],
-      [cloud.id, cloud],
-    ]);
+    this.proveedores = new Map<IdProveedor, ProveedorWhatsapp>([[cloud.id, cloud]]);
     for (const proveedor of this.proveedores.values()) proveedor.escuchar(this);
     // En el constructor y no como campo: necesita la configuración ya inyectada.
     this.rafagas = new AgrupadorDeRafagas<MensajeEntrante>(
@@ -226,70 +208,16 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
     this.rafagas.cerrar();
   }
 
-  // ─── Vinculación: QR o código con SSE (Baileys) o Embedded Signup (oficial). ─
-
-  /** Stream de eventos de vinculación para un usuario, listo para `@Sse()`. */
-  linkEvents$(userId: string): Observable<MessageEvent> {
-    return this.baileys.linkEvents$(userId);
-  }
-
-  /** Arranca (o resume) la vinculación por QR. Idempotente si ya está conectada. */
-  async startLink(userId: string): Promise<void> {
-    await this.volverABaileys(userId);
-    return this.baileys.startLink(userId);
-  }
-
-  /** Vincular sin QR, desde el mismo celular (ver `BaileysProveedor.pedirCodigo`). */
-  async pedirCodigo(userId: string, telefono: string): Promise<string> {
-    await this.volverABaileys(userId);
-    return this.baileys.pedirCodigo(userId, telefono);
-  }
-
-  /**
-   * Vincular por QR o código es de Baileys y sólo lo conservan las cuentas que
-   * ya lo usaban (`User.vinculaConBaileys`): las nuevas conectan por la API
-   * oficial. Con un número conectado por la oficial tampoco se ofrece: habría
-   * dos emisores para el mismo comercio. Si la cuenta usaba la oficial y la
-   * desconectó, vuelve a Baileys.
-   */
-  private async volverABaileys(userId: string): Promise<void> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { vinculaConBaileys: true } });
-    if (!user?.vinculaConBaileys) {
-      throw new ForbiddenException({
-        message: 'Conectá tu WhatsApp Business con la API oficial de Meta.',
-        motivo: 'solo_api_oficial',
-      });
-    }
-    const canal = await this.canales.estado(userId);
-    if (canal.proveedor === 'baileys') return;
-    if (this.proveedor(canal).sesionVinculada(userId)) {
-      throw new ConflictException('Tu WhatsApp está conectado por la API oficial: desconectalo antes de vincular otro.');
-    }
-    await this.cambiarProveedor(userId, 'baileys');
-  }
+  // ─── Vinculación: Embedded Signup (API oficial) ────────────────────────────
 
   /**
    * Conecta el número por la API oficial (Embedded Signup) y pasa el comercio
-   * a ese proveedor. Lo que esperaba respuesta queda para el dueño, y la
-   * sesión de Baileys se cierra: un solo emisor por comercio.
+   * a ese proveedor. Lo que esperaba respuesta queda para el dueño.
    */
   async conectarCloud(userId: string, alta: AltaCloud): Promise<WhatsappStatus> {
     await this.cloud.conectar(userId, alta);
     await this.cambiarProveedor(userId, 'cloud');
-    await this.baileys.unlink(userId).catch((error: unknown) =>
-      this.logger.warn(`No se pudo cerrar la sesión de Baileys de ${userId} al pasar a la API oficial: ${resumenDeError(error)}`),
-    );
     return this.status(userId);
-  }
-
-  /** El número de un alta que ya es de otra cuenta pasa a esa cuenta (ver `BaileysProveedor.transferirSesion`). */
-  transferirSesion(desde: string, hacia: string): Promise<void> {
-    return this.baileys.transferirSesion(desde, hacia);
-  }
-
-  /** Cierra el socket de un alta abandonada sin tocar el teléfono de nadie. */
-  descartar(userId: string): Promise<void> {
-    return this.baileys.descartar(userId);
   }
 
   // ─── Estado del canal ───────────────────────────────────────────────────────
@@ -355,7 +283,7 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
 
   /**
    * Manda un mensaje del negocio al chat de un cliente (el recordatorio de
-   * pago y, por Baileys, el aviso de pago aprobado) y lo deja en el historial de esa conversación, como si lo
+   * pago) y lo deja en el historial de esa conversación, como si lo
    * hubiera escrito el asistente. Es automático: con la pausa no sale. false
    * si no hay una sesión vinculada.
    */
@@ -506,8 +434,8 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
   }
 
   private proveedor(canal: EstadoCanal): ProveedorWhatsapp {
-    // `CanalesWhatsapp` sólo devuelve proveedores conocidos; Baileys si alguno no está registrado.
-    return this.proveedores.get(canal.proveedor) ?? this.baileys;
+    // `CanalesWhatsapp` sólo devuelve proveedores conocidos; la oficial si alguno no está registrado.
+    return this.proveedores.get(canal.proveedor) ?? this.cloud;
   }
 
   /**
@@ -800,10 +728,8 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
 
   /**
    * Reclama el mensaje por su id (`MensajeRecibido`): false si ya se había
-   * atendido. WhatsApp puede volver a entregarlo, sobre todo el reenvío que
-   * Baileys le pide al teléfono vinculado cuando no pudo descifrar un
-   * mensaje: llega cuando el teléfono se conecta, horas después, aunque el
-   * mensaje ya se hubiera descifrado y contestado. Se reclama antes de
+   * atendido. Meta puede volver a entregar un webhook (lo reintenta si no le
+   * contestamos a tiempo), aunque el mensaje ya se hubiera contestado. Se reclama antes de
    * atenderlo: si algo falla después, no se reintenta, igual que el resto de
    * los efectos ya comprometidos. Sin id o si la base falla, se atiende.
    */
