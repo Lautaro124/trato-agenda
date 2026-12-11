@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { tipoAsistenteDe } from '../../agents/agent-catalog.js';
 import { Limitador } from '../../auth/limitador.js';
-import type { PlantillaWhatsapp } from '../../generated/prisma/client.js';
+import type { PlantillaWhatsapp, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { CloudProveedor, type SesionCloud } from './cloud.proveedor.js';
 import { ErrorDeGraph } from './graph.client.js';
@@ -46,6 +46,8 @@ const MAX_REVISIONES_POR_HORA = 10;
 export type PlantillaPublica = {
   id: string;
   deTrato: boolean;
+  /** Una de Trato que el dueño decidió no usar o reemplazó por la suya. Las propias, siempre false. */
+  descartada: boolean;
   nombre: string;
   envio: Envio;
   texto: string;
@@ -69,7 +71,12 @@ export type DatosPlantilla = { nombre: string; envio: Envio; texto: string };
 /** Lo que hace falta para mandar una plantilla que ya se mandó a revisión. */
 export type PlantillaParaEnviar = { nombre: string; envio: Envio; texto: string; nombreMeta: string };
 
+/** Lo que devuelve personalizar una de Trato: la propia nueva y cómo quedó el aviso de pago. */
+export type Personalizada = { plantilla: PlantillaPublica; activaPago: string | null };
+
 const NEGOCIO_DE_REEMPLAZO = 'nuestro negocio';
+type Transaccion = Prisma.TransactionClient;
+const NO_LA_USAS = 'Elegiste no usar esta plantilla de Trato. Volvé a usarla primero.';
 const CAMBIO_MIENTRAS = 'La plantilla cambió mientras tanto. Actualizá la página y probá de nuevo.';
 
 function resumen(error: unknown): string {
@@ -89,6 +96,10 @@ function aEnvio(envio: string): Envio {
  * de Trato, las propias y sus variables. El estado se le pregunta a Meta cada
  * vez. Un texto mandado a revisión no cambia: para corregirlo tras un rechazo
  * vuelve a borrador y se manda con otro nombre.
+ *
+ * Las de Trato tienen el texto fijo, pero el dueño puede dejar de usarlas
+ * (descartarlas) o personalizarlas: su cambio se guarda como una propia nueva
+ * y la de Trato queda descartada.
  */
 @Injectable()
 export class PlantillasWhatsapp {
@@ -105,11 +116,12 @@ export class PlantillasWhatsapp {
   async configuracion(userId: string): Promise<ConfiguracionPlantillas> {
     await this.exigirVentas(userId);
     const sesion = this.cloud.sesionVinculada(userId);
-    const [negocio, propias, variables, cuenta, enMeta] = await Promise.all([
+    const [negocio, propias, variables, cuenta, descartadas, enMeta] = await Promise.all([
       this.negocio(userId),
       this.prisma.plantillaWhatsapp.findMany({ where: { userId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
       this.variables(userId),
       this.prisma.cuentaWhatsappCloud.findUnique({ where: { userId }, select: { plantillaPago: true } }),
+      this.descartadas(userId),
       sesion
         ? sesion.plantillas().catch((error: unknown) => {
             this.logger.warn(`No se pudieron consultar las plantillas de ${userId}: ${resumen(error)}`);
@@ -127,6 +139,7 @@ export class PlantillasWhatsapp {
         ...PLANTILLAS_DE_TRATO.map(({ nombreMeta, ...plantilla }) => ({
           ...plantilla,
           deTrato: true,
+          descartada: descartadas.has(plantilla.id),
           ...this.enLista(nombreMeta, plantilla.texto, enMeta),
         })),
       ],
@@ -137,13 +150,34 @@ export class PlantillasWhatsapp {
 
   async crear(userId: string, datos: DatosPlantilla): Promise<PlantillaPublica> {
     await this.exigirVentas(userId);
-    if ((await this.prisma.plantillaWhatsapp.count({ where: { userId } })) >= MAX_PLANTILLAS) {
-      throw new ConflictException(`Podés tener hasta ${MAX_PLANTILLAS} plantillas propias.`);
-    }
-    const fila = await this.prisma.plantillaWhatsapp.create({
-      data: { userId, nombre: datos.nombre.trim(), envio: datos.envio, texto: normalizarTexto(datos.texto) },
-    });
+    await this.exigirLugar(userId);
+    const fila = await this.prisma.plantillaWhatsapp.create({ data: this.datosNueva(userId, datos) });
     return this.publica(fila, { estado: 'borrador' });
+  }
+
+  /**
+   * El cambio del dueño a una de Trato: se guarda como una propia nueva, en
+   * borrador, y la de Trato queda descartada. Si era la del aviso de pago, el
+   * aviso se apaga hasta que active otra: la nueva todavía no está aprobada.
+   */
+  async personalizar(userId: string, id: string, datos: DatosPlantilla): Promise<Personalizada> {
+    await this.exigirVentas(userId);
+    this.deTrato(id);
+    await this.exigirLugar(userId);
+    const fila = await this.prisma.$transaction(async (tx) => {
+      const nueva = await tx.plantillaWhatsapp.create({ data: this.datosNueva(userId, datos) });
+      await this.marcarDescartada(tx, userId, id, true);
+      return nueva;
+    });
+    return { plantilla: this.publica(fila, { estado: 'borrador' }), activaPago: await this.activaPago(userId) };
+  }
+
+  /** El dueño deja de usar una de Trato, o vuelve a usarla. Descartarla apaga el aviso de pago si la usaba. */
+  async descartar(userId: string, id: string, descartada: boolean): Promise<{ descartada: boolean; activaPago: string | null }> {
+    await this.exigirVentas(userId);
+    this.deTrato(id);
+    await this.prisma.$transaction((tx) => this.marcarDescartada(tx, userId, id, descartada));
+    return { descartada, activaPago: await this.activaPago(userId) };
   }
 
   /** El nombre se puede cambiar siempre. El envío y el texto, sólo si no están en Meta o Meta no los aceptó. */
@@ -183,10 +217,11 @@ export class PlantillasWhatsapp {
     const sesion = this.sesionDe(userId);
     const deTrato = PLANTILLAS_DE_TRATO.find((plantilla) => plantilla.id === id);
     if (deTrato) {
+      if ((await this.descartadas(userId)).has(id)) throw new ConflictException(NO_LA_USAS);
       this.contarRevision(userId);
       try {
         const estado = await this.cloud.prepararPlantilla(sesion, paraMeta(deTrato, new Map()));
-        return { ...this.publica(deTrato, { estado }), deTrato: true };
+        return { ...this.publica(deTrato, { estado }), deTrato: true, descartada: false };
       } catch (error) {
         throw this.errorDeRevision(userId, error);
       }
@@ -232,6 +267,7 @@ export class PlantillasWhatsapp {
     } else {
       const sesion = this.sesionDe(userId);
       const plantilla = await this.paraEnviar(userId, id, sesion);
+      if (!plantilla && (await this.descartadas(userId)).has(id)) throw new ConflictException(NO_LA_USAS);
       if (!plantilla) throw new NotFoundException('No encontramos esa plantilla.');
       if (plantilla.envio !== 'pago') throw new ConflictException('Esta plantilla la mandás vos desde un chat.');
       if ((await this.estado(sesion, plantilla)) !== 'aprobada') {
@@ -244,8 +280,7 @@ export class PlantillasWhatsapp {
       });
       if (count === 0) throw new ConflictException('Tu WhatsApp cambió: actualizá la página y probá de nuevo.');
     }
-    const cuenta = await this.prisma.cuentaWhatsappCloud.findUnique({ where: { userId }, select: { plantillaPago: true } });
-    return { activaPago: cuenta?.plantillaPago ?? null };
+    return { activaPago: await this.activaPago(userId) };
   }
 
   // ─── Variables propias ──────────────────────────────────────────────────────
@@ -301,10 +336,10 @@ export class PlantillasWhatsapp {
     return plantilla?.envio === 'pago' ? plantilla : null;
   }
 
-  /** Una de Trato, o una propia que se mandó a revisión en la WABA de la sesión. */
+  /** Una de Trato que el dueño no descartó, o una propia que se mandó a revisión en la WABA de la sesión. */
   async paraEnviar(userId: string, id: string, sesion: SesionCloud): Promise<PlantillaParaEnviar | null> {
     const deTrato = PLANTILLAS_DE_TRATO.find((plantilla) => plantilla.id === id);
-    if (deTrato) return deTrato;
+    if (deTrato) return (await this.descartadas(userId)).has(id) ? null : deTrato;
     const fila = await this.prisma.plantillaWhatsapp.findFirst({ where: { id, userId } });
     if (!fila?.nombreMeta || !this.esDeLaWaba(fila, sesion)) return null;
     return { nombre: fila.nombre, envio: aEnvio(fila.envio), texto: fila.texto, nombreMeta: fila.nombreMeta };
@@ -338,6 +373,43 @@ export class PlantillasWhatsapp {
     if (!agent || tipoAsistenteDe(agent) !== 'ventas') {
       throw new ForbiddenException('Las plantillas son para cuentas de ventas.');
     }
+  }
+
+  private async exigirLugar(userId: string): Promise<void> {
+    if ((await this.prisma.plantillaWhatsapp.count({ where: { userId } })) >= MAX_PLANTILLAS) {
+      throw new ConflictException(`Podés tener hasta ${MAX_PLANTILLAS} plantillas propias.`);
+    }
+  }
+
+  private datosNueva(userId: string, datos: DatosPlantilla) {
+    return { userId, nombre: datos.nombre.trim(), envio: datos.envio, texto: normalizarTexto(datos.texto) };
+  }
+
+  /** Sólo las de Trato se descartan o personalizan: las propias se editan o se borran. */
+  private deTrato(id: string): void {
+    if (!PLANTILLAS_DE_TRATO.some((plantilla) => plantilla.id === id)) {
+      throw new NotFoundException('No encontramos esa plantilla de Trato.');
+    }
+  }
+
+  private async descartadas(userId: string): Promise<Set<string>> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { plantillasTratoDescartadas: true } });
+    return new Set(user?.plantillasTratoDescartadas ?? []);
+  }
+
+  /** En una sola sentencia: dos cambios a la vez no se pisan la lista. */
+  private async marcarDescartada(tx: Transaccion, userId: string, id: string, descartada: boolean): Promise<void> {
+    if (descartada) {
+      await tx.$executeRaw`UPDATE "User" SET "plantillasTratoDescartadas" = array_append(array_remove("plantillasTratoDescartadas", ${id}), ${id}) WHERE "id" = ${userId}`;
+      await tx.cuentaWhatsappCloud.updateMany({ where: { userId, plantillaPago: id }, data: { plantillaPago: null } });
+    } else {
+      await tx.$executeRaw`UPDATE "User" SET "plantillasTratoDescartadas" = array_remove("plantillasTratoDescartadas", ${id}) WHERE "id" = ${userId}`;
+    }
+  }
+
+  private async activaPago(userId: string): Promise<string | null> {
+    const cuenta = await this.prisma.cuentaWhatsappCloud.findUnique({ where: { userId }, select: { plantillaPago: true } });
+    return cuenta?.plantillaPago ?? null;
   }
 
   private sesionDe(userId: string): SesionCloud {
@@ -379,7 +451,7 @@ export class PlantillasWhatsapp {
     { id, nombre, envio, texto }: Pick<PlantillaWhatsapp, 'id' | 'nombre' | 'envio' | 'texto'>,
     { estado, rechazo = null }: { estado: EstadoDeLaPlantilla; rechazo?: MotivoRechazo | null },
   ): PlantillaPublica {
-    return { id, deTrato: false, nombre, envio: aEnvio(envio), texto, estado, rechazo };
+    return { id, deTrato: false, descartada: false, nombre, envio: aEnvio(envio), texto, estado, rechazo };
   }
 
   private contarRevision(userId: string): void {

@@ -181,6 +181,13 @@ Fuentes: [plantillas](https://developers.facebook.com/documentation/business-mes
 en `plantillas.rules.ts`, con copia en `web/src/lib/plantillas.ts`). Las de Trato están en el código; las
 del dueño, en `PlantillaWhatsapp`.
 
+El texto de una de Trato no cambia (Meta aprueba ese texto con ese nombre), pero el dueño decide si la
+usa. Puede descartarla (`PUT :id/descartada`), y así no aparece en los chats, no se activa ni se manda
+a revisión, y se apaga el aviso de pago si la usaba. También puede personalizarla: si la edita y guarda
+(`POST :id/personalizar`), su versión queda como una propia en borrador y la de Trato, descartada, en
+una sola transacción. Las descartadas están en `User.plantillasTratoDescartadas`, y vuelve a usarlas
+cuando quiera.
+
 Al conectar el número por primera vez, o con otra WABA (las plantillas son de cada WABA), una cuenta de
 ventas recibe el aviso `configurar_plantillas`, que lleva a `/plantillas`. Reconectar la misma WABA no
 lo repite, y una falla del aviso no frena la conexión (`WhatsappService.conectarCloud`).

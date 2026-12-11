@@ -63,7 +63,9 @@ export function MandarPlantillaDialog({
     };
   }, []);
 
-  const disponibles = config?.plantillas.filter(({ envio, estado }) => envio === "manual" && estado === "aprobada") ?? [];
+  const disponibles = config?.plantillas.filter(
+      ({ envio, estado, descartada }) => envio === "manual" && estado === "aprobada" && !descartada,
+    ) ?? [];
   const sinConfirmar = config?.plantillas.some(({ estado }) => estado === "sin_verificar") ?? false;
   const plantilla = disponibles.find((opcion) => opcion.id === elegida) ?? disponibles[0];
   const usadas = new Set(plantilla ? variablesUsadas(plantilla.texto) : []);

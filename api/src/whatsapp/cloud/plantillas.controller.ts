@@ -14,7 +14,12 @@ import {
   type TipoVariable,
   type VariablePropia,
 } from './plantillas.rules.js';
-import { PlantillasWhatsapp, type ConfiguracionPlantillas, type PlantillaPublica } from './plantillas.service.js';
+import {
+  PlantillasWhatsapp,
+  type ConfiguracionPlantillas,
+  type Personalizada,
+  type PlantillaPublica,
+} from './plantillas.service.js';
 import { Seccion } from '../../equipo/permisos.js';
 
 /** Un borrador puede estar incompleto: se valida entero al mandarlo a revisión. */
@@ -34,6 +39,11 @@ export class GuardarPlantillaDto {
 export class ActivarPlantillaDto {
   @IsBoolean()
   activa!: boolean;
+}
+
+export class DescartarPlantillaDto {
+  @IsBoolean()
+  descartada!: boolean;
 }
 
 export class CrearVariableDto {
@@ -109,6 +119,22 @@ export class PlantillasController {
   @HttpCode(HttpStatus.OK)
   mandarARevision(@CurrentUser() user: User, @Param('id') id: string): Promise<PlantillaPublica> {
     return this.plantillas.mandarARevision(user.id, id);
+  }
+
+  /** Sólo las de Trato: el cambio se guarda como una propia nueva y la de Trato deja de usarse. */
+  @Post(':id/personalizar')
+  personalizar(@CurrentUser() user: User, @Param('id') id: string, @Body() dto: GuardarPlantillaDto): Promise<Personalizada> {
+    return this.plantillas.personalizar(user.id, id, dto);
+  }
+
+  /** Sólo las de Trato: el dueño decide no usarla, o vuelve a usarla. */
+  @Put(':id/descartada')
+  descartar(
+    @CurrentUser() user: User,
+    @Param('id') id: string,
+    @Body() dto: DescartarPlantillaDto,
+  ): Promise<{ descartada: boolean; activaPago: string | null }> {
+    return this.plantillas.descartar(user.id, id, dto.descartada);
   }
 
   /** El dueño acepta usarla en el aviso de pago: Meta puede cobrarle cada mensaje. */

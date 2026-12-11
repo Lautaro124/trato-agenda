@@ -68,6 +68,11 @@ model User {
   /// emails de la cuenta (códigos de acceso, avisos de seguridad).
   novedadesBajaAt DateTime?
 
+  /// Plantillas de WhatsApp de Trato (ids de PLANTILLAS_DE_TRATO) que la cuenta
+  /// decidió no usar, o que reemplazó por una versión propia. No se mandan ni
+  /// se activan hasta que vuelva a elegirlas.
+  plantillasTratoDescartadas String[] @default([])
+
   canalWhatsapp         CanalWhatsapp?
   avisosPago            AvisoPago[]
   plantillasWhatsapp    PlantillaWhatsapp[]
