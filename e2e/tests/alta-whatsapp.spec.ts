@@ -22,8 +22,8 @@ test.describe('sin alta por QR', () => {
 
   test('la API no arranca altas por QR', async ({ request }) => {
     expect((await request.post(`${API_URL}/auth/whatsapp/alta`)).status()).toBe(410);
-    // Sin la cookie del alta, el resto de las rutas no tienen a quién atender.
-    expect((await request.post(`${API_URL}/auth/whatsapp/alta/finalizar`)).status()).toBe(401);
-    expect((await request.get(`${API_URL}/auth/whatsapp/alta/stream`)).status()).toBe(401);
+    // El resto de los pasos del alta ya no existen.
+    expect((await request.post(`${API_URL}/auth/whatsapp/alta/finalizar`)).status()).toBe(404);
+    expect((await request.get(`${API_URL}/auth/whatsapp/alta/stream`)).status()).toBe(404);
   });
 });
