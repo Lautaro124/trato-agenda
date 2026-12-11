@@ -3,6 +3,14 @@
 # lint de los propios workflows.
 # Corre en cada PR, en cada push a main y una vez por semana, porque aparecen
 # CVEs nuevos sobre dependencias que no cambiaron.
+#
+# Repo privado: Code scanning (CodeQL y la subida de SARIF) y Dependency Review
+# necesitan GitHub Code Security, que en un repo privado se paga. Los jobs
+# miran si el repo es público o si la variable de repo CODE_SECURITY vale `on`
+# (Settings → Secrets and variables → Actions → Variables): si no, CodeQL se
+# reemplaza por Semgrep, los SARIF quedan como artifact y las licencias se
+# revisan sobre el lockfile. Además, para no gastar los minutos de Actions de
+# un repo privado, Grype y ZAP corren en PRs sólo cuando apuntan a main.
 name: Seguridad
 
 on:
@@ -56,6 +64,11 @@ jobs:
         run: |
           { npm audit --package-lock-only --json || true; } | node ../.github/scripts/npm-audit-con-excepciones.mjs high
 
+      - name: Licencias GPL/AGPL en el lockfile
+        # Mismo criterio que deny-licenses de Dependency Review, que en un repo
+        # privado no corre sin Code Security.
+        run: node ../.github/scripts/licencias-prohibidas.mjs
+
       - name: Firmas de los paquetes del registry
         # Verifica las firmas y atestaciones de procedencia de lo que npm baja.
         run: |
@@ -64,6 +77,9 @@ jobs:
 
   codeql:
     name: CodeQL
+    # Code scanning sólo está incluido en repos públicos (ver arriba). La
+    # licencia de CodeQL tampoco cubre analizar código privado sin Code Security.
+    if: github.event.repository.visibility == 'public' || vars.CODE_SECURITY == 'on'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -95,6 +111,62 @@ jobs:
         with:
           category: /language:javascript-typescript
 
+  semgrep:
+    name: Análisis estático (Semgrep)
+    # Reemplazo de CodeQL cuando el repo es privado sin Code Security. Semgrep
+    # CE corre local en el runner: no sube código ni resultados a ningún lado.
+    if: ${{ !(github.event.repository.visibility == 'public' || vars.CODE_SECURITY == 'on') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Imagen oficial fijada por digest; Dependabot no la ve, subirla a mano.
+      SEMGREP_IMAGE: semgrep/semgrep:1.188.0@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Semgrep
+        # Mismas exclusiones que CodeQL (ver su job). Reglas del registry para
+        # TS/JS, Node, React y los propios workflows; --metrics=off para no
+        # mandar telemetría.
+        run: |
+          mkdir -p semgrep-out
+          docker run --rm -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" semgrep scan \
+            --config p/javascript --config p/typescript --config p/nodejs \
+            --config p/react --config p/github-actions \
+            --exclude api/src/generated --exclude docs/agentes-whatsapp.html \
+            --metrics=off --disable-version-check \
+            --sarif-output=semgrep-out/semgrep.sarif \
+            --json-output=semgrep-out/semgrep.json
+
+      - name: Fallar con hallazgos de severidad ERROR
+        # Los WARNING/INFO quedan en el reporte y como avisos en el PR; sólo
+        # los ERROR (equivalentes a high/critical) frenan.
+        run: |
+          # Las rutas vienen del PR: se escapan como pide la sintaxis de los
+          # comandos de workflow, para que un nombre de archivo con saltos de
+          # línea no pueda inyectar otros comandos.
+          jq -r '
+            def msg: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+            def prop: msg | gsub(":"; "%3A") | gsub(","; "%2C");
+            .results[]
+            | "::\(if .extra.severity == "ERROR" then "error" else "warning" end) file=\(.path | prop),line=\(.start.line)::\(.check_id | msg)"
+          ' semgrep-out/semgrep.json
+          errores="$(jq '[.results[] | select(.extra.severity == "ERROR")] | length' semgrep-out/semgrep.json)"
+          echo "Hallazgos ERROR: $errores"
+          test "$errores" -eq 0
+
+      - name: Reporte de Semgrep
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: semgrep-reporte
+          path: semgrep-out/
+          if-no-files-found: ignore
+          retention-days: 14
+
   secretos:
     name: Secretos filtrados (TruffleHog)
     runs-on: ubuntu-latest
@@ -119,7 +191,11 @@ jobs:
     # viene prendido: sin él la action falla con "not supported". Se prende
     # junto con la variable de repo DEPENDENCY_REVIEW=on (Settings → Secrets
     # and variables → Actions → Variables); hasta entonces el job se saltea.
-    if: github.event_name == 'pull_request' && vars.DEPENDENCY_REVIEW == 'on'
+    # En un repo privado además necesita Code Security (CODE_SECURITY=on); sin
+    # eso, las licencias las revisa el job npm-audit sobre el lockfile.
+    if: >-
+      github.event_name == 'pull_request' && vars.DEPENDENCY_REVIEW == 'on' &&
+      (github.event.repository.visibility == 'public' || vars.CODE_SECURITY == 'on')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -141,6 +217,10 @@ jobs:
 
   imagenes:
     name: Vulnerabilidades de la imagen (${{ matrix.servicio }})
+    # Repo privado: en PRs sólo cuando apuntan a main, por los minutos.
+    if: >-
+      github.event.repository.visibility == 'public' ||
+      github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -186,14 +266,30 @@ jobs:
           output-format: sarif
 
       - name: Subir resultados a Code scanning
-        if: always() && steps.grype.outputs.sarif != ''
+        if: >-
+          always() && steps.grype.outputs.sarif != '' &&
+          (github.event.repository.visibility == 'public' || vars.CODE_SECURITY == 'on')
         uses: github/codeql-action/upload-sarif@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
         with:
           sarif_file: ${{ steps.grype.outputs.sarif }}
           category: imagen-${{ matrix.servicio }}
 
+      - name: Resultados como artifact (repo privado sin Code scanning)
+        if: >-
+          always() && steps.grype.outputs.sarif != '' &&
+          !(github.event.repository.visibility == 'public' || vars.CODE_SECURITY == 'on')
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: grype-${{ matrix.servicio }}
+          path: ${{ steps.grype.outputs.sarif }}
+          retention-days: 14
+
   zap:
     name: OWASP ZAP (baseline dinámico)
+    # Repo privado: en PRs sólo cuando apuntan a main, por los minutos.
+    if: >-
+      github.event.repository.visibility == 'public' ||
+      github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
