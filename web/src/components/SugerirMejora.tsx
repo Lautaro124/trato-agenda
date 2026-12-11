@@ -259,7 +259,7 @@ export function PanelSugerencia({ onCerrar }: Readonly<{ onCerrar: () => void }>
                 autoComplete="off"
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? `${idAyuda} ${idError}` : idAyuda}
-                placeholder="Ej.: me gustaría que el asistente le mande un recordatorio al cliente el día antes del turno."
+                placeholder="Ej.: me gustaría que el asistente me avise cuando un cliente pide hablar con una persona."
                 className="min-h-[150px] resize-none rounded-md border border-line-strong bg-page px-3.5 py-3 text-[14.5px] leading-normal text-ink outline-none placeholder:text-muted focus:border-[var(--color-semantic-border-focus)] aria-[invalid=true]:border-danger"
               />
               <div className="flex items-start gap-3 text-xs text-ink-secondary">
