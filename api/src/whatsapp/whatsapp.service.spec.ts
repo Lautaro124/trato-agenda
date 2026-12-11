@@ -196,7 +196,10 @@ function crearServicio(usuarios: UsuarioMock[] = []) {
         return Promise.resolve({ count });
       }),
     },
-    cuentaWhatsappCloud: { findMany: vi.fn().mockResolvedValue([]), deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    cuentaWhatsappCloud: {
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     // Sin fila: la cuenta usa la API oficial y no está en pausa.
     canalWhatsapp: {
       findUnique: vi.fn().mockResolvedValue(null),
@@ -246,6 +249,7 @@ function crearServicio(usuarios: UsuarioMock[] = []) {
     { paraEnviar: vi.fn() } as unknown as PreguntasService,
     canales,
     cloud,
+    notificaciones,
   );
   const canal = new CanalDePrueba(service);
   canalesDePrueba.set(service, canal);
@@ -1304,5 +1308,61 @@ describe('WhatsappService — API oficial (Cloud API)', () => {
     expect(conectar).toHaveBeenCalledOnce();
     expect((await canales.estado('user-1')).proveedor).toBe('cloud');
     expect(status).toMatchObject({ linked: true, proveedor: 'cloud' });
+  });
+
+  const ALTA = { codigo: 'c', wabaId: '1', phoneNumberId: '2', coexistencia: true };
+
+  function conectado() {
+    const servicio = crearServicio();
+    vi.spyOn(cloudDe(servicio.service), 'conectar').mockResolvedValue({ linked: true, phoneNumber: '549' });
+    vi.spyOn(cloudDe(servicio.service), 'status').mockResolvedValue({ linked: true, phoneNumber: '549' });
+    return servicio;
+  }
+
+  it('la primera conexión con Meta le avisa a un asistente de ventas que configure sus plantillas', async () => {
+    const { service, notificaciones } = conectado();
+
+    await service.conectarCloud('user-1', ALTA);
+
+    expect(notificaciones.avisar).toHaveBeenCalledOnce();
+    expect(notificaciones.avisar).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ tipo: 'configurar_plantillas', enlace: '/plantillas', clave: 'configurar-plantillas' }),
+    );
+  });
+
+  it('también avisa si cambió de cuenta de WhatsApp Business, pero no al reconectar la misma', async () => {
+    const { service, notificaciones, prisma } = conectado();
+    vi.mocked(prisma.cuentaWhatsappCloud.findUnique).mockResolvedValueOnce({ wabaId: '1' } as never);
+    await service.conectarCloud('user-1', ALTA);
+    expect(notificaciones.avisar).not.toHaveBeenCalled();
+
+    vi.mocked(prisma.cuentaWhatsappCloud.findUnique).mockResolvedValueOnce({ wabaId: 'otra' } as never);
+    await service.conectarCloud('user-1', ALTA);
+    expect(notificaciones.avisar).toHaveBeenCalledOnce();
+  });
+
+  it('a un asistente de agenda no le avisa: no tiene pantalla de plantillas', async () => {
+    const { service, notificaciones, prisma } = conectado();
+    vi.mocked(prisma.agent.findUnique).mockResolvedValue({ tipoAsistente: 'agenda' } as never);
+
+    await service.conectarCloud('user-1', ALTA);
+
+    expect(notificaciones.avisar).not.toHaveBeenCalled();
+  });
+
+  it('si el aviso falla, la conexión igual queda hecha', async () => {
+    const { service, notificaciones } = conectado();
+    vi.mocked(notificaciones.avisar).mockRejectedValueOnce(new Error('db caída'));
+
+    await expect(service.conectarCloud('user-1', ALTA)).resolves.toMatchObject({ linked: true, proveedor: 'cloud' });
+  });
+
+  it('si Meta rechaza la conexión, no avisa nada', async () => {
+    const { service, notificaciones } = crearServicio();
+    vi.spyOn(cloudDe(service), 'conectar').mockRejectedValue(new Error('rechazada'));
+
+    await expect(service.conectarCloud('user-1', ALTA)).rejects.toThrow('rechazada');
+    expect(notificaciones.avisar).not.toHaveBeenCalled();
   });
 });

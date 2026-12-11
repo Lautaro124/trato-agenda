@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  avisoConfigurarPlantillas,
   avisoConsultaDerivada,
   avisoPedidoManual,
   avisoStock,
@@ -59,6 +60,12 @@ describe('avisos', () => {
     });
     expect(aviso.cuerpo).toContain(`"${'x'.repeat(LARGO_MAX_CONSULTA)}"`);
     expect(aviso.cuerpo).not.toContain('x'.repeat(LARGO_MAX_CONSULTA + 1));
+  });
+
+  it('el aviso de configurar plantillas lleva a Mensajes para retomar y no se repite sin leer', () => {
+    const aviso = avisoConfigurarPlantillas();
+    expect(aviso).toMatchObject({ tipo: 'configurar_plantillas', enlace: '/plantillas', clave: 'configurar-plantillas' });
+    expect(aviso.cuerpo).toContain('Mensajes para retomar');
   });
 
   it('por WhatsApp va el título y el cuerpo', () => {

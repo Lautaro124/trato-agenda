@@ -181,6 +181,10 @@ Fuentes: [plantillas](https://developers.facebook.com/documentation/business-mes
 en `plantillas.rules.ts`, con copia en `web/src/lib/plantillas.ts`). Las de Trato están en el código; las
 del dueño, en `PlantillaWhatsapp`.
 
+Al conectar el número por primera vez, o con otra WABA (las plantillas son de cada WABA), una cuenta de
+ventas recibe el aviso `configurar_plantillas`, que lleva a `/plantillas`. Reconectar la misma WABA no
+lo repite, y una falla del aviso no frena la conexión (`WhatsappService.conectarCloud`).
+
 **Variables.** En Trato van por nombre (`{nombre}`) y a Meta, numeradas: cada aparición es un parámetro.
 
 | Tipo | Con qué se completa |

@@ -10,6 +10,8 @@ import { VisionClient } from '../comercio/vision.client.js';
 import type { Env } from '../config/env.js';
 import { ConversationService } from '../conversation/conversation.service.js';
 import { HorarioAtencionService } from '../horario-atencion/horario-atencion.service.js';
+import { avisoConfigurarPlantillas } from '../notificaciones/avisos.js';
+import { NotificacionesService } from '../notificaciones/notificaciones.service.js';
 import { esFotoDePregunta, type ImagenAEnviar } from '../conversation/ventas/imagenes-de-la-vuelta.js';
 import { tipoAsistenteDe } from '../agents/agent-catalog.js';
 import { resumenDeError } from '../agents/openrouter.client.js';
@@ -188,6 +190,7 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
     private readonly preguntas: PreguntasService,
     private readonly canales: CanalesWhatsapp,
     private readonly cloud: CloudProveedor,
+    private readonly notificaciones: NotificacionesService,
   ) {
     this.proveedores = new Map<IdProveedor, ProveedorWhatsapp>([[cloud.id, cloud]]);
     for (const proveedor of this.proveedores.values()) proveedor.escuchar(this);
@@ -212,12 +215,30 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
 
   /**
    * Conecta el número por la API oficial (Embedded Signup) y pasa el comercio
-   * a ese proveedor. Lo que esperaba respuesta queda para el dueño.
+   * a ese proveedor. Lo que esperaba respuesta queda para el dueño. Si es la
+   * primera conexión o cambió de cuenta de WhatsApp Business, le avisa que
+   * arme sus plantillas: son de cada cuenta de Meta.
    */
   async conectarCloud(userId: string, alta: AltaCloud): Promise<WhatsappStatus> {
+    const previa = await this.prisma.cuentaWhatsappCloud.findUnique({ where: { userId }, select: { wabaId: true } });
     await this.cloud.conectar(userId, alta);
     await this.cambiarProveedor(userId, 'cloud');
+    if (previa?.wabaId !== alta.wabaId) await this.avisarConfigurarPlantillas(userId);
     return this.status(userId);
+  }
+
+  /**
+   * Sólo a los asistentes de ventas, los únicos con la pantalla de plantillas.
+   * Best effort: el número ya quedó conectado aunque el aviso falle.
+   */
+  private async avisarConfigurarPlantillas(userId: string): Promise<void> {
+    try {
+      const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true } });
+      if (!agent || tipoAsistenteDe(agent) !== 'ventas') return;
+      await this.notificaciones.avisar(userId, avisoConfigurarPlantillas());
+    } catch (error) {
+      this.logger.warn(`No se pudo avisar a ${userId} que configure sus plantillas: ${(error as Error).name}`);
+    }
   }
 
   // ─── Estado del canal ───────────────────────────────────────────────────────

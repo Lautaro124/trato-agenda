@@ -792,7 +792,8 @@ model Notificacion {
 
   /// "venta_pagada" | "pedido_manual" | "stock_bajo" | "stock_agotado" |
   /// "consulta_derivada" | "mercadopago_desconectado" | "whatsapp_desconectado" |
-  /// "cupo_chats"
+  /// "cupo_chats" | "aviso_pago_no_enviado" | "plantilla_no_entregada" |
+  /// "configurar_plantillas"
   tipo   String
   titulo String
   cuerpo String
