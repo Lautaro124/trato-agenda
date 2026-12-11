@@ -7,8 +7,8 @@ niega ser automático si se lo preguntan— y se encarga de la gestión. Tiene d
 módulos, y cada cuenta elige uno al crearse.
 
 El de **turnos** revisa la agenda y da, mueve y cancela turnos, sobre una agenda
-propia o sobre Google Calendar. La cuenta se crea con Google o sólo escaneando
-el QR de WhatsApp.
+propia o sobre Google Calendar. La cuenta se crea con Google y el WhatsApp del
+negocio se conecta por la API oficial de Meta.
 
 El de **ventas** es para un comercio: busca en su
 catálogo (búsqueda híbrida de texto + embeddings en pgvector), informa precio y
@@ -20,8 +20,8 @@ Monorepo:
 
 | Carpeta | Qué es |
 | ------- | ------ |
-| `api/` | Backend NestJS 12 + Prisma 7 + Postgres 16 con pgvector. Login real con Google OAuth2 o sólo con WhatsApp (QR + contraseña para el alta, número + contraseña para volver, código al chat propio para recuperarla), sesión en cookie `httpOnly`. Ver [`api/README.md`](api/README.md). |
-| `web/` | Frontend Next.js 16 (App Router) + React 19 + Tailwind v4. Onboarding: alta con WhatsApp o con Google, y vinculación de WhatsApp por QR. |
+| `api/` | Backend NestJS 12 + Prisma 7 + Postgres 16 con pgvector. Login real con Google OAuth2, o con número + contraseña en las cuentas creadas con WhatsApp antes de la API oficial (recuperación por email), sesión en cookie `httpOnly`. Ver [`api/README.md`](api/README.md). |
+| `web/` | Frontend Next.js 16 (App Router) + React 19 + Tailwind v4. Onboarding: alta con Google y conexión de WhatsApp Business por la API oficial (Embedded Signup). |
 | `e2e/` | Tests end to end con Playwright contra el stack de docker compose, con un OpenRouter y un Mercado Pago falsos. Ver [Tests E2E](#tests-e2e-playwright). |
 | `docker-compose.yml` | Levanta `db` (:5432), `api` (:4000) y `web` (:3000). |
 | `docker-compose.e2e.yml` | Override para los E2E: suma el OpenRouter falso y el Mercado Pago falso, y prende el login de desarrollo. |
@@ -137,7 +137,7 @@ está pendiente.
 | `LINEAR_PROJECT_ID` | Opcional. Id (UUID) del proyecto donde quedan esos issues (ej. "Trato"); tiene que ser del mismo equipo. Sin ella se crean en el equipo, sin proyecto. |
 | `LINEAR_API_URL` | Opcional. Endpoint GraphQL de Linear. Por defecto `https://api.linear.app/graphql`. |
 | `MERCADOLIBRE_CLIENT_ID` / `MERCADOLIBRE_CLIENT_SECRET` | Opcionales, van juntas. Una app de [developers.mercadolibre.com.ar](https://developers.mercadolibre.com.ar): con ellas la importación rápida (plan único) pide un token de aplicación y lee las publicaciones por la API oficial, con variantes (cada una se importa como un producto) y SKU. Si la búsqueda de la API no responde, una tienda (`/tienda/…`) se lee sacando los ids de publicación de su página. Sin ellas Mercado Libre rechaza la API y muestra una verificación de cuenta en lugar de la página: no se importa nada de Mercado Libre (el log dice `mercadolibre_no_disponible/sin_credenciales`). En la práctica Mercado Libre restringe también la búsqueda y las publicaciones de otros vendedores, y responde 403 a sus páginas desde un servidor (`…+pagina_denegada`): la web avisa que esos productos se cargan a mano. |
-| `META_APP_ID` / `META_APP_SECRET` / `META_WHATSAPP_CONFIG_ID` / `META_WEBHOOK_VERIFY_TOKEN` | Opcionales, van las cuatro juntas. La app de Meta para la API oficial de WhatsApp (Cloud API con Embedded Signup): el id de la app, su secreto, el id de la configuración de Facebook Login for Business (variación "WhatsApp Embedded Signup") y el token que se carga como "Verify token" del webhook (16 caracteres o más: `openssl rand -hex 24`). El webhook es `<API_PUBLIC_URL>/whatsapp/cloud/webhook`, con los campos `messages`, `account_update` y, para Coexistence, `smb_message_echoes`. Sin ellas sólo existe la vinculación por QR o código. Ver [docs/canal-whatsapp.md](docs/canal-whatsapp.md). |
+| `META_APP_ID` / `META_APP_SECRET` / `META_WHATSAPP_CONFIG_ID` / `META_WEBHOOK_VERIFY_TOKEN` | Van las cuatro juntas; sin ellas el asistente no tiene WhatsApp. La app de Meta para la API oficial de WhatsApp (Cloud API con Embedded Signup): el id de la app, su secreto, el id de la configuración de Facebook Login for Business (variación "WhatsApp Embedded Signup") y el token que se carga como "Verify token" del webhook (16 caracteres o más: `openssl rand -hex 24`). El webhook es `<API_PUBLIC_URL>/whatsapp/cloud/webhook`, con los campos `messages`, `account_update` y, para Coexistence, `smb_message_echoes`. Sin ellas no se puede conectar WhatsApp. Ver [docs/canal-whatsapp.md](docs/canal-whatsapp.md). |
 | `META_PLANTILLA_PAGO_AUTOMATICA` | Opcional. Sólo con `true`, al conectar por primera vez una cuenta con la API oficial se crea en su WABA la plantilla del aviso de pago, si no existe. Apagada por defecto: escribe en la cuenta de Meta del comercio. No activa el envío ni toca las cuentas ya conectadas. Ver [docs/canal-whatsapp.md](docs/canal-whatsapp.md#aviso-de-pago-aprobado). |
 | `META_GRAPH_URL` / `META_GRAPH_VERSION` | Opcionales. Base y versión de la Graph API; por defecto `https://graph.facebook.com` y `v27.0`. En producción la URL tiene que ser https. |
 | `MERCADOLIBRE_API_URL` | Opcional. Por defecto `https://api.mercadolibre.com`; en producción tiene que ser https. Sólo la cambia el stub de los e2e. |
@@ -435,11 +435,11 @@ Sin DSN el servicio no envía eventos. No guardar credenciales reales en
 
 ### Dos límites que conviene tener presentes
 
-- **La API no escala a más de una réplica.** `WhatsappService.onModuleInit` resume
-  todas las sesiones vinculadas al arrancar; con dos réplicas habría dos sockets
-  de Baileys peleándose la misma sesión. Por lo mismo, `sleepApplication` está en
-  `false`: el socket tiene que seguir vivo entre mensajes. Los límites de abuso
-  del alta y del login con WhatsApp (`api/src/auth/limitador.ts`) también viven
+- **La API no escala a más de una réplica.** El estado de cada canal de WhatsApp
+  (`CanalesWhatsapp`), las cuentas de la API oficial y las ráfagas por chat viven
+  en memoria; con dos réplicas cada una tendría el suyo. `sleepApplication` está
+  en `false`: los webhooks de Meta tienen que encontrarla despierta. Los límites de abuso
+  del login con WhatsApp (`api/src/auth/limitador.ts`) también viven
   en memoria por esta misma razón, y leen la IP real porque `main.ts` pone
   `trust proxy` en 1 (el proxy de Railway): si se agrega otro proxy adelante,
   hay que subir ese número. Lo mismo vale para los barridos del comercio (el
