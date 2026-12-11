@@ -71,8 +71,9 @@ export default function AdminNovedadesPage() {
       }
     >
       <p className="max-w-[640px] text-sm leading-[1.6] text-ink-secondary">
-        Cada edición es un email con lo nuevo de Trato. Se manda a las cuentas de Google que no se
-        dieron de baja, de a poco para no superar el límite diario de Gmail.
+        Cada edición es un email con lo nuevo de Trato. Se manda a las cuentas de Google y a los
+        miembros de equipo que ya eligieron su contraseña, salvo a quien se dio de baja, de a poco
+        para no superar el límite diario de Gmail.
       </p>
 
       {error ? (

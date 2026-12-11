@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Limitador } from '../auth/limitador.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { firmarBaja, verificarBaja } from './baja-token.js';
+import { firmarBaja, verificarBaja, type DestinatarioBaja } from './baja-token.js';
 
 const QUINCE_MINUTOS_MS = 15 * 60_000;
 /** De sobra para una persona; frena a quien pruebe tokens en masa. */
@@ -36,8 +36,8 @@ export class NovedadesService {
     return this.config.get('JWT_SECRET', { infer: true });
   }
 
-  urlsDeBaja(userId: string): UrlsDeBaja {
-    const t = encodeURIComponent(firmarBaja(userId, this.secreto()));
+  urlsDeBaja(destinatario: DestinatarioBaja): UrlsDeBaja {
+    const t = encodeURIComponent(firmarBaja(destinatario, this.secreto()));
     return {
       pagina: `${this.config.get('FRONTEND_URL', { infer: true })}/novedades/baja?t=${t}`,
       unClic: `${this.config.get('API_PUBLIC_URL', { infer: true })}/novedades/baja?t=${t}`,
@@ -61,24 +61,30 @@ export class NovedadesService {
     );
   }
 
-  private validar(token: unknown, ip: string): string {
+  private validar(token: unknown, ip: string): DestinatarioBaja {
     if (!this.porIp.permitir(ip)) {
       throw new HttpException('Demasiados intentos: probá en unos minutos.', HttpStatus.TOO_MANY_REQUESTS);
     }
-    const userId = verificarBaja(token, this.secreto());
-    if (!userId) throw new BadRequestException('El link de baja no es válido.');
-    return userId;
+    const destinatario = verificarBaja(token, this.secreto());
+    if (!destinatario) throw new BadRequestException('El link de baja no es válido.');
+    return destinatario;
+  }
+
+  /** La baja de una cuenta o de un miembro de equipo, según el token. */
+  private async marcarBaja({ tipo, id }: DestinatarioBaja, baja: Date | null, soloSiNoEstaba: boolean): Promise<void> {
+    const where = soloSiNoEstaba ? { id, novedadesBajaAt: null } : { id };
+    const data = { novedadesBajaAt: baja };
+    if (tipo === 'miembro') await this.prisma.miembroEquipo.updateMany({ where, data });
+    else await this.prisma.user.updateMany({ where, data });
   }
 
   /** Conserva la fecha de la primera baja si ya estaba dada. */
   async darDeBaja(token: unknown, ip: string): Promise<void> {
-    const id = this.validar(token, ip);
-    await this.prisma.user.updateMany({ where: { id, novedadesBajaAt: null }, data: { novedadesBajaAt: new Date() } });
+    await this.marcarBaja(this.validar(token, ip), new Date(), true);
   }
 
   async volverASuscribir(token: unknown, ip: string): Promise<void> {
-    const id = this.validar(token, ip);
-    await this.prisma.user.updateMany({ where: { id }, data: { novedadesBajaAt: null } });
+    await this.marcarBaja(this.validar(token, ip), null, false);
   }
 
   async imagen(id: string): Promise<Buffer> {

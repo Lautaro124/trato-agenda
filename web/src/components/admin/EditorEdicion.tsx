@@ -355,7 +355,7 @@ export function EditorEdicion({ id }: Readonly<{ id: string }>) {
       if (!(await listaParaMandar())) return;
       const total = await contarDestinatarios();
       const ok = await confirmar({
-        titulo: `¿Mandar esta edición a ${total} ${total === 1 ? "cuenta" : "cuentas"}?`,
+        titulo: `¿Mandar esta edición a ${total} ${total === 1 ? "persona" : "personas"}?`,
         texto: "Sale de a poco, respetando el límite diario de Gmail. Una vez que empieza, ya no se puede editar.",
         confirmar: "Sí, mandar a todos",
         tono: "cuidado",

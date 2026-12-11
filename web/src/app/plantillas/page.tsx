@@ -18,6 +18,7 @@ import {
   activarPlantilla,
   cambiarVariable,
   crearPlantilla,
+  descartarPlantilla,
   eliminarPlantilla,
   eliminarVariable,
   esEditable,
@@ -25,6 +26,7 @@ import {
   LARGO_MAX_NOMBRE,
   mandarARevision,
   obtenerPlantillas,
+  personalizarPlantilla,
   valoresDeEjemplo,
   type ConfiguracionPlantillas,
   type DatosPlantilla,
@@ -72,7 +74,7 @@ function cambiosEntre(config: ConfiguracionPlantillas, guardada: ConfiguracionPl
   return {
     plantillas: config.plantillas.filter((plantilla) => {
       const previa = guardada.plantillas.find(({ id }) => id === plantilla.id);
-      return !plantilla.deTrato && previa !== undefined && !iguales(plantilla, previa);
+      return previa !== undefined && !iguales(plantilla, previa);
     }),
     variables: config.variables.filter((variable) => {
       const previa = guardada.variables.find(({ clave }) => clave === variable.clave);
@@ -225,7 +227,43 @@ function Plantillas() {
     );
   };
 
-  const guardarPendientes = async () => {
+  /** Una de Trato cambiada se guarda como propia nueva: la de Trato queda descartada y se pasa a la nueva. */
+  const personalizar = async (enviada: Plantilla): Promise<string> => {
+    const { plantilla: nueva, activaPago } = await personalizarPlantilla(enviada.id, enviada);
+    const conNueva = (previa: ConfiguracionPlantillas, original: Plantilla | undefined): ConfiguracionPlantillas => ({
+      ...previa,
+      activaPago,
+      plantillas: [
+        ...previa.plantillas.filter(({ deTrato }) => !deTrato),
+        nueva,
+        ...previa.plantillas
+          .filter(({ deTrato }) => deTrato)
+          .map((p) => (p.id === enviada.id ? { ...(original ?? p), descartada: true } : p)),
+      ],
+    });
+    const original = guardada.plantillas.find(({ id }) => id === enviada.id);
+    setGuardada((previa) => previa && conNueva(previa, original));
+    setConfig((previa) => previa && conNueva(previa, original));
+    if (elegida === enviada.id || actual?.id === enviada.id) setElegida(nueva.id);
+    return nueva.id;
+  };
+
+  /** Antes de reemplazar alguna de Trato, el dueño confirma. */
+  const confirmarPersonalizar = async (): Promise<boolean> => {
+    const deTrato = cambios.plantillas.filter(({ deTrato }) => deTrato);
+    if (deTrato.length === 0) return true;
+    const usaPago = deTrato.some(({ id }) => id === config.activaPago);
+    return confirmar({
+      titulo: "¿Guardar como plantilla tuya?",
+      texto:
+        "Tus cambios se guardan en una plantilla nueva, que Meta tiene que revisar antes de usarla. La de Trato deja de usarse; podés volver a usarla cuando quieras." +
+        (usaPago ? " El aviso de pago se apaga hasta que actives tu versión aprobada." : ""),
+      confirmar: "Sí, guardar",
+    });
+  };
+
+  /** Guarda lo que se ve. Devuelve qué id nuevo tomó cada plantilla de Trato que se personalizó. */
+  const guardarPendientes = async (): Promise<Map<string, string>> => {
     const vacia = cambios.variables.find(({ valor }) => !valor.trim());
     if (vacia) throw new ErrorDeApi(`«${vacia.etiqueta}» no puede quedar vacía.`);
     for (const enviada of cambios.variables) {
@@ -235,11 +273,19 @@ function Plantillas() {
       setGuardada((previa) => previa && { ...previa, variables: previa.variables.map((v) => poner(v)) });
       setConfig((previa) => previa && { ...previa, variables: previa.variables.map((v) => poner(v, enviada.valor)) });
     }
-    for (const enviada of cambios.plantillas) recibir(await guardarPlantilla(enviada), enviada);
+    const nuevas = new Map<string, string>();
+    for (const enviada of cambios.plantillas) {
+      if (enviada.deTrato) nuevas.set(enviada.id, await personalizar(enviada));
+      else recibir(await guardarPlantilla(enviada), enviada);
+    }
+    return nuevas;
   };
 
   const guardar = async () => {
-    if (await hacer(guardarPendientes, "No pudimos guardar los cambios. Probá de nuevo.")) avisar("Cambios guardados.", "exito");
+    if (!(await confirmarPersonalizar())) return;
+    if (await hacer(async () => {
+        await guardarPendientes();
+      }, "No pudimos guardar los cambios. Probá de nuevo.")) avisar("Cambios guardados.", "exito");
   };
 
   const agregar = (datos: DatosPlantilla) =>
@@ -279,13 +325,28 @@ function Plantillas() {
   };
 
   const revisar = async (plantilla: Plantilla) => {
+    if (!(await confirmarPersonalizar())) return;
     const ok = await hacer(async () => {
       // A Meta va lo guardado: primero se guarda lo que se ve.
-      await guardarPendientes();
-      recibir(await mandarARevision(plantilla.id), plantilla);
+      const nuevas = await guardarPendientes();
+      const id = nuevas.get(plantilla.id) ?? plantilla.id;
+      recibir(await mandarARevision(id), { ...plantilla, id, deTrato: id === plantilla.id && plantilla.deTrato });
     }, "Meta no respondió. Actualizá la página en unos minutos para ver si se creó.");
     if (ok) avisar("Listo. Actualizá la página más tarde para ver si Meta la aprobó.", "exito");
   };
+
+  /** Dejar de usar una de Trato (o volver a usarla). Lo que se había cambiado sin guardar se descarta. */
+  const descartar = (plantilla: Plantilla, descartada: boolean) =>
+    hacer(async () => {
+      const { activaPago } = await descartarPlantilla(plantilla.id, descartada);
+      const original = guardada.plantillas.find(({ id }) => id === plantilla.id) ?? plantilla;
+      enAmbas((previa) => ({
+        ...previa,
+        activaPago,
+        plantillas: previa.plantillas.map((p) => (p.id === plantilla.id ? { ...original, descartada } : p)),
+      }));
+      avisar(descartada ? "Listo, ya no la usás." : "Listo, la volviste a usar.", "exito");
+    }, "No pudimos guardar el cambio. Probá de nuevo.");
 
   const activar = (id: string, activa: boolean) =>
     hacer(async () => {
@@ -452,6 +513,7 @@ function Plantillas() {
                   negocio={config.negocio}
                   conectada={config.conectada}
                   activa={config.activaPago === actual.id}
+                  modificada={cambios.plantillas.some(({ id }) => id === actual.id)}
                   ocupado={ocupado}
                   insertar={insertar}
                   onCambio={cambiarActual}
@@ -467,6 +529,7 @@ function Plantillas() {
                   onEliminar={() => void eliminar(actual)}
                   onRevision={() => void revisar(actual)}
                   onActivar={(activa) => void activar(actual.id, activa)}
+                  onDescartar={(descartada) => void descartar(actual, descartada)}
                 />
               </div>
             </div>

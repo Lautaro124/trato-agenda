@@ -16,6 +16,7 @@ export const TIPOS_NOTIFICACION = [
   'cupo_chats',
   'aviso_pago_no_enviado',
   'plantilla_no_entregada',
+  'configurar_plantillas',
 ] as const;
 
 export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number];
@@ -219,6 +220,24 @@ export function avisoPlantillaSinEntregar(clave: string, cobroDeMeta: boolean): 
       : 'WhatsApp no pudo entregarle al cliente una plantilla que mandaste. La sacamos del chat.',
     enlace: '/inicio',
     clave: `plantilla:${clave}`,
+  };
+}
+
+/**
+ * Recién conectó su número a la API oficial (o lo pasó a otra cuenta de
+ * WhatsApp Business): las plantillas son de cada cuenta de Meta, así que hay
+ * que armarlas desde el panel para poder retomar chats de más de 24 h.
+ */
+export function avisoConfigurarPlantillas(): Aviso {
+  return {
+    tipo: 'configurar_plantillas',
+    titulo: 'Configurá tus mensajes para retomar',
+    cuerpo:
+      'Tu WhatsApp ya está conectado con Meta. Pasadas 24 horas desde el último mensaje de un cliente, ' +
+      'WhatsApp sólo deja escribirle con plantillas aprobadas por Meta. Armalas desde Mensajes para ' +
+      'retomar, así tu asistente puede volver a escribirles.',
+    enlace: '/plantillas',
+    clave: 'configurar-plantillas',
   };
 }
 
