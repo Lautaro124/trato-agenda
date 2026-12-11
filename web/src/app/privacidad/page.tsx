@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 1 de diciembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 9 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -96,6 +96,13 @@ export default function PrivacidadPage() {
             Mercado Pago.
           </p>
           <p>
+            <Fuerte>Si sumás a tu equipo.</Fuerte> De cada persona que sumás guardamos su nombre, su
+            email, su rol y la huella (scrypt) de la contraseña que elige. El email lo usamos sólo
+            para que entre y, si lo pedís, para mandarle el link de acceso; nunca para publicidad. Del
+            link guardamos sólo una huella: vence a los 7 días y sirve una sola vez. Cada persona ve
+            sólo las secciones de tu cuenta que le abre su rol.
+          </p>
+          <p>
             <Fuerte>De tu cuenta de Google, si la conectás.</Fuerte> Google es opcional. Al entrar con
             Google, o al conectarlo después, te pedimos estos permisos, y ninguno más:
           </p>
@@ -122,7 +129,12 @@ export default function PrivacidadPage() {
             turnos y lo que ves en el historial de tu panel. Cuando conectás WhatsApp Business desde
             Meta, guardamos además los identificadores de tu cuenta de WhatsApp Business y de tu número,
             y el permiso que nos das para atenderlo, cifrado. Podés quitarlo cuando quieras desde Trato o
-            desde la configuración de tu cuenta de Meta.
+            desde la configuración de tu cuenta de Meta. También guardamos cuándo te escribió por última
+            vez cada cliente, para saber si Meta permite mandarle un mensaje libre, y el resultado de
+            cada aviso de pago, sin su nombre, su número ni el texto. Guardamos las plantillas que
+            escribís y los valores y ejemplos de sus variables: no pongas ahí datos de tus clientes. De
+            cada plantilla que mandás desde un chat guardamos el resultado, sin esos datos; el mensaje
+            queda en la conversación.
           </p>
           <p>
             <Fuerte>Si atendés un chat vos.</Fuerte> En la pantalla Chats de tu panel ves el texto de
@@ -193,6 +205,16 @@ export default function PrivacidadPage() {
             completo en «Datos de la venta» (más abajo): es una estimación para ayudarte a atender
             mejor a ese cliente, no se usa para publicidad ni se comparte, y no decide nada sobre
             él.
+          </p>
+          <p>
+            <Fuerte>Novedades de Trato.</Fuerte> Cuando sumamos o cambiamos algo importante, te
+            podemos mandar un email contándolo al email de la cuenta de Google con la que entrás.
+            Son sólo novedades del propio servicio, nunca publicidad de terceros, y no usamos para
+            esto tu email de recuperación. Cada uno trae un link para darte de baja con un clic (o
+            escribinos y lo hacemos nosotros); la baja no afecta los emails de tu cuenta, como los
+            códigos de acceso o los avisos de seguridad. Guardamos la fecha en que te diste de baja
+            y, por cada email de novedades, si ya te lo mandamos, para no repetirlo; se borra junto
+            con tu cuenta.
           </p>
           <p>
             <Fuerte>De tu calendario leemos lo mínimo.</Fuerte> Para calcular tu disponibilidad
@@ -467,7 +489,11 @@ export default function PrivacidadPage() {
             <Punto>
               <Fuerte>WhatsApp (Meta)</Fuerte>: los mensajes entre tus clientes y tu asistente viajan
               por la API oficial de WhatsApp Business (Cloud API), con el permiso que le das a Trato
-              desde tu cuenta de Meta.
+              desde tu cuenta de Meta. Cuando mandás una plantilla a revisión, Meta recibe el texto y
+              los ejemplos de sus variables. Cuando se envía (desde un chat, o con un pago aprobado si lo
+              activás), recibe el número del cliente y los datos que use la plantilla: su primer nombre
+              (si lo tenemos), el nombre de tu negocio, el total y el detalle del pedido, y los valores
+              que escribiste.
             </Punto>
             <Punto>
               <Fuerte>Mercado Pago</Fuerte>: el cobro de la suscripción y, si lo conectás, el de tus
@@ -475,9 +501,11 @@ export default function PrivacidadPage() {
               el link de pago. Es quien maneja los datos de pago; nosotros no los vemos.
             </Punto>
             <Punto>
-              <Fuerte>Resend</Fuerte>: el envío de los emails de tu cuenta, sólo si sumás un email de
-              recuperación. Le llegan esa dirección y el texto del email (el código de acceso o el
-              aviso de un cambio en tu cuenta); nunca tus conversaciones, tu agenda ni tus ventas.
+              <Fuerte>Google Workspace (Gmail)</Fuerte>: el envío de los emails de tu cuenta, sólo si
+              sumás un email de recuperación, y de los emails de novedades, sólo al email de tu
+              cuenta de Google. Le llegan esa dirección y el texto del email (el código de acceso, el
+              aviso de un cambio en tu cuenta o las novedades); nunca tus conversaciones, tu agenda
+              ni tus ventas.
             </Punto>
             <Punto>
               <Fuerte>Railway Corporation</Fuerte>: la infraestructura donde corren la aplicación y la
@@ -539,6 +567,15 @@ export default function PrivacidadPage() {
               no contestar dos veces el mismo mensaje. Se borran a los 30 días.
             </Punto>
             <Punto>
+              <Fuerte>Resultado de los avisos de pago y hora del último mensaje:</Fuerte> el resultado
+              se conserva con el pedido, y la hora, con la conversación.
+            </Punto>
+            <Punto>
+              <Fuerte>Plantillas de WhatsApp:</Fuerte> las plantillas y sus variables se conservan hasta
+              que las borrás o eliminás tu cuenta. Las que mandaste a revisión siguen en tu cuenta de
+              Meta. El resultado de cada envío se conserva con la conversación.
+            </Punto>
+            <Punto>
               <Fuerte>Anuncios:</Fuerte> los datos de cada anuncio desde el que te escribieron se
               conservan mientras tu cuenta exista; no tienen datos de tus clientes, sólo cuántas
               consultas llegaron desde cada uno.
@@ -586,6 +623,11 @@ export default function PrivacidadPage() {
             <Punto>
               <Fuerte>Sugerencias que nos mandás:</Fuerte> nuestra copia se borra a los 90 días de
               pasarla a Linear, donde queda como parte de nuestra lista de mejoras.
+            </Punto>
+            <Punto>
+              <Fuerte>Tu equipo:</Fuerte> los datos de cada persona quedan hasta que la sacás del
+              equipo o borrás tu cuenta. La huella de un link de acceso se borra cuando se usa, cuando
+              generás otro o cuando sacás a la persona.
             </Punto>
             <Punto>
               <Fuerte>Tu cuenta:</Fuerte> mientras la tengas abierta.

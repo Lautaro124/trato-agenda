@@ -63,6 +63,11 @@ model User {
   /// catálogo de claves vive en src/auth/tutoriales.ts.
   tutorialesVistos String[] @default([])
 
+  /// Cuándo pidió no recibir más los emails de novedades del producto (el link
+  /// de baja del pie, ver src/novedades/). Null = los recibe. No toca los
+  /// emails de la cuenta (códigos de acceso, avisos de seguridad).
+  novedadesBajaAt DateTime?
+
   /// Cuenta de antes de la API oficial que ya usaba WhatsApp por QR o código
   /// (Baileys): sólo esas pueden volver a vincular así. Las nuevas conectan
   /// WhatsApp Business por Embedded Signup.
@@ -70,6 +75,10 @@ model User {
 
   whatsappSession       WhatsappSession?
   canalWhatsapp         CanalWhatsapp?
+  avisosPago            AvisoPago[]
+  plantillasWhatsapp    PlantillaWhatsapp[]
+  variablesPlantilla    VariablePlantilla[]
+  enviosPlantilla       EnvioPlantilla[]
   whatsappCloud         CuentaWhatsappCloud?
   agent                 Agent?
   conversaciones        Conversation[]
@@ -84,6 +93,7 @@ model User {
   cuentaMercadoPago     CuentaMercadoPago?
   notificaciones        Notificacion[]
   sugerencias           SugerenciaMejora[]
+  enviosNovedades       EnvioNovedad[]
   condicionesPago       CondicionesPago?
   etapasChat            EtapaChat[]
   interesProductos      InteresProducto[]
@@ -100,7 +110,9 @@ model User {
   /// Qué etiquetas automáticas de Trato muestra la lista de chats, además
   /// de Todos, Vos y Bot (claves en src/chats/etiquetas.rules.ts). Las demás
   /// son las etiquetas manuales del dueño.
-  etiquetasTrato        String[]              @default(["te_espera", "atajo_convertidos"])
+  etiquetasTrato        String[]                      @default(["te_espera", "atajo_convertidos"])
+  miembrosEquipo        MiembroEquipo[]
+  permisosRolesEquipo   PermisosRolEquipo[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -266,9 +278,10 @@ model Conversation {
   /// y reusado en los siguientes para no volver a pedirlo.
   nombreCliente String?
 
-  messages Message[]
-  turnos   Turno[]
-  ventas   Venta[]
+  messages        Message[]
+  turnos          Turno[]
+  enviosPlantilla EnvioPlantilla[]
+  ventas          Venta[]
 
   etapaChat        EtapaChat?
   interesProductos InteresProducto[]
@@ -294,6 +307,10 @@ model Conversation {
   /// panel. Vale mientras no haya un pedido más nuevo; reglas en
   /// src/chats/trato.rules.ts.
   tratoCanceladoAt DateTime?
+
+  /// Último mensaje del cliente por la API oficial (hora de Meta): de acá
+  /// sale la ventana de 24 h para textos libres. Null = ninguno registrado.
+  ultimoEntranteCloudAt DateTime?
 
   /// Cuándo se guardó el último mensaje del chat: ordena la lista de Chats.
   /// Lo mantiene un trigger de la base sobre "Message" (migración
@@ -734,8 +751,9 @@ model Venta {
   /// producto, contexto }]. Misma retención que el nombre.
   notas      Json?
 
-  items   ItemVenta[]
-  eventos EventoVenta[]
+  items     ItemVenta[]
+  eventos   EventoVenta[]
+  avisoPago AvisoPago?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -871,6 +889,60 @@ model SugerenciaMejora {
 
   @@index([userId, createdAt])
   @@index([enviadaAt])
+}
+
+/// Una edición del email de novedades del producto, armada en el panel de
+/// administrador (src/admin/). `contenido` tiene la forma de EdicionNovedades
+/// de src/novedades/plantilla.ts, ya validada por novedades.rules.ts.
+model EdicionNovedades {
+  id        String @id @default(cuid())
+  /// "borrador" | "enviando" | "enviada" | "cancelada". Sólo se edita en borrador.
+  estado    String @default("borrador")
+  contenido Json
+
+  /// Contadores del envío: `total` se fija al tocar "Enviar".
+  total    Int @default(0)
+  enviados Int @default(0)
+  fallidos Int @default(0)
+
+  envioIniciadoAt  DateTime?
+  envioTerminadoAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  envios EnvioNovedad[]
+
+  @@index([estado])
+}
+
+/// A qué cuenta se le manda (o mandó) cada edición. La fila única evita mandar
+/// dos veces la misma edición a la misma cuenta, aunque la API se reinicie. No
+/// guarda la dirección: se lee del usuario al momento de mandar.
+model EnvioNovedad {
+  id        String           @id @default(cuid())
+  edicionId String
+  edicion   EdicionNovedades @relation(fields: [edicionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "pendiente" | "enviado" | "fallido" | "omitido" (se dio de baja o ya no tiene email).
+  estado    String    @default("pendiente")
+  enviadoAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([edicionId, userId])
+  @@index([edicionId, estado])
+}
+
+/// Captura subida desde el panel para un email de novedades. Se sirve sin
+/// sesión en GET /novedades/imagenes/:id (la cargan los clientes de correo);
+/// el id es un cuid. JPEG normalizado por procesarImagen, sin metadatos.
+model ImagenNovedad {
+  id        String   @id @default(cuid())
+  datos     Bytes
+  ancho     Int
+  alto      Int
+  createdAt DateTime @default(now())
 }
 
 /// Cómo puede pagar el cliente de un comercio que vende (LAU-34): el descuento
@@ -1234,6 +1306,170 @@ model CuentaWhatsappCloud {
   /// El número sigue en la app WhatsApp Business del celular (Coexistence).
   coexistencia Boolean @default(false)
 
+  /// Desde cuándo se usa este número: lo que el cliente escribió antes fue a
+  /// otro (o por Baileys) y no abre la ventana de 24 h de éste.
+  numeroDesde DateTime @default(now())
+
+  /// La plantilla que el dueño activó para el aviso de pago fuera de la
+  /// ventana de 24 h (Meta la cobra): "trato-pago" o el id de una
+  /// PlantillaWhatsapp. Null = apagado. Vale para esta WABA: con otra, vuelve a null.
+  plantillaPago String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/// El aviso de pago aprobado de una venta por la API oficial. Una fila por
+/// venta, creada antes de llamar a Meta: es lo que impide mandarlo dos veces.
+/// Sin teléfono, nombre, texto ni errores del proveedor.
+model AvisoPago {
+  ventaId String @id
+  venta   Venta  @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "enviando" | "aceptado" (Meta lo tomó, todavía no es entregado) |
+  /// "entregado" | "fallido" | "no_enviado" | "incierto" (no se sabe si salió:
+  /// no se reintenta)
+  estado String  @default("enviando")
+  /// "texto" | "plantilla"; null si no se llegó a mandar.
+  medio  String?
+  /// Un código de cloud/plantilla-pago.ts, nunca el mensaje de Meta.
+  motivo String?
+
+  /// SHA-256 del id del mensaje, para los estados del webhook. El id no se
+  /// guarda: puede llevar adentro el número del cliente.
+  idExternoHash String? @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([estado])
+}
+
+/// Una plantilla de WhatsApp que escribió el dueño. Las de Trato están en el
+/// código (whatsapp/cloud/plantillas.rules.ts). El estado no se guarda: se le
+/// pregunta a Meta, que puede cambiarlo sola.
+model PlantillaWhatsapp {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Sólo lo ve el dueño.
+  nombre String
+  /// "manual" (desde un chat) | "pago" (cuando se aprueba un pago)
+  envio  String @default("manual")
+  /// Con las variables entre llaves ({nombre}). Mandada a revisión no cambia:
+  /// Meta aprueba este texto.
+  texto  String
+
+  /// Con qué nombre y en qué WABA se mandó a revisión. Null = borrador. Cada
+  /// envío a revisión usa un nombre nuevo.
+  nombreMeta String? @unique
+  wabaId     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+/// Una variable propia del dueño para sus plantillas.
+model VariablePlantilla {
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Cómo va en el texto, sin llaves: "punto_de_retiro".
+  clave    String
+  etiqueta String
+  /// "fija": siempre va `valor`. "enviar": el dueño la escribe en cada envío, y
+  /// `valor` es sólo el ejemplo que Meta pide para revisar.
+  tipo     String
+  valor    String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, clave])
+}
+
+/// Una plantilla que el dueño mandó desde un chat. Se crea antes de llamar a
+/// Meta: es lo que impide mandarla dos veces. Sin teléfono, texto ni valores.
+model EnvioPlantilla {
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /// La llave de idempotencia que genera la web.
+  clave          String
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "enviando" | "aceptado" | "entregado" | "fallido" | "incierto". Si seguro
+  /// no salió, la fila se borra y se puede reintentar.
+  estado        String  @default("enviando")
+  /// Un código de cloud/plantilla-pago.ts, nunca el mensaje de Meta.
+  motivo        String?
+  /// SHA-256 del id del mensaje, como en AvisoPago.
+  idExternoHash String? @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([conversationId, clave])
+  @@index([userId])
+}
+
+/// Empleado de una cuenta: entra con email + contraseña y actúa sobre los
+/// datos del dueño (`userId`) con los permisos de su rol. No es un `User`: no
+/// tiene agente, plan ni WhatsApp propios. Reglas en src/equipo/.
+model MiembroEquipo {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  nombre String
+  /// En minúsculas. Único entre todas las cuentas: es con lo que entra.
+  email  String @unique
+  /// Clave del catálogo de roles (src/equipo/permisos.ts).
+  rol    String
+
+  /// scrypt (auth/password.ts). Null hasta que acepta la invitación.
+  passwordHash   String?
+  /// Como `User.sesionVersion`: subirla cierra sus sesiones.
+  sesionVersion  Int       @default(0)
+  ultimoAccesoAt DateTime?
+
+  invitaciones InvitacionEquipo[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+/// Link de un solo uso para que un miembro elija su contraseña: la primera
+/// vez o para restablecer el acceso. Sólo se guarda el hash del token.
+model InvitacionEquipo {
+  id        String        @id @default(cuid())
+  miembroId String
+  miembro   MiembroEquipo @relation(fields: [miembroId], references: [id], onDelete: Cascade)
+  tokenHash String        @unique
+  expiraAt  DateTime
+  usadaAt   DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([miembroId])
+}
+
+/// Lo que el dueño cambió de los permisos por defecto de un rol. Sin fila, el
+/// rol usa los de src/equipo/permisos.ts.
+model PermisosRolEquipo {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rol       String
+  /// { [seccion]: "ver" | "editar" }; una sección ausente es sin acceso.
+  permisos  Json
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, rol])
 }

@@ -15,9 +15,12 @@ import { ImportacionModule } from './importacion/importacion.module.js';
 import { validateEnv } from './config/env.js';
 import { ConversationModule } from './conversation/conversation.module.js';
 import { MejorasModule } from './mejoras/mejoras.module.js';
+import { EquipoModule } from './equipo/equipo.module.js';
 import { NotificacionesModule } from './notificaciones/notificaciones.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RetentionModule } from './retention/retention.module.js';
+import { NovedadesModule } from './novedades/novedades.module.js';
+import { AdminModule } from './admin/admin.module.js';
 import { SubscriptionModule } from './subscription/subscription.module.js';
 import { WhatsappModule } from './whatsapp/whatsapp.module.js';
 
@@ -35,12 +38,15 @@ import { WhatsappModule } from './whatsapp/whatsapp.module.js';
     ImportacionModule,
     ConversationModule,
     NotificacionesModule,
+    EquipoModule,
     MejorasModule,
     SubscriptionModule,
     HorarioAtencionModule,
     WhatsappModule,
     ChatsModule,
     RetentionModule,
+    NovedadesModule,
+    AdminModule,
   ],
   controllers: [AppController],
   providers: [

@@ -181,7 +181,7 @@ export class DevAuthController {
       dto.telefono,
     );
     ponerCookieDeSesion(res, this.config, await this.authService.issueSessionToken(user));
-    return { destino: await destinoTrasLogin(this.agentsService, user) };
+    return { destino: await destinoTrasLogin(this.agentsService, user, this.config.get('ADMIN_EMAILS', { infer: true })) };
   }
 
   /**

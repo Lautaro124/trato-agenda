@@ -72,7 +72,8 @@ export default function InicioPage() {
         <BandejaChats
           ventas={user.tipoAsistente === "ventas"}
           // Una tienda sin chats todavía: lo que le falta para que el asistente venda.
-          sinChats={user.tipoAsistente === "ventas" ? <ColumnaVentas /> : undefined}
+          // Los pasos para armar la tienda (Mercado Pago, WhatsApp) son del dueño: un miembro del equipo no los ve.
+          sinChats={user.tipoAsistente === "ventas" && !user.miembro ? <ColumnaVentas /> : undefined}
         />
       </main>
     </div>

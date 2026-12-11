@@ -13,6 +13,7 @@ import {
   GenerateAgentDto,
   type AgentPublico,
 } from './agents.types.js';
+import { LECTURA_COMUN, Seccion } from '../equipo/permisos.js';
 
 @Controller('agents')
 @UseGuards(JwtAuthGuard)
@@ -20,6 +21,7 @@ export class AgentsController {
   constructor(private readonly agentsService: AgentsService) {}
 
   /** Le permite al front saber si este usuario ya completó el onboarding. */
+  @Seccion(LECTURA_COMUN)
   @Get('me')
   async me(@CurrentUser() user: User): Promise<AgentPublico | null> {
     const agent = await this.agentsService.findByUserId(user.id);
@@ -40,6 +42,7 @@ export class AgentsController {
   }
 
   /** Edita reuniones (nombre, duración, precio) sin repetir el onboarding. */
+  @Seccion('agenda')
   @Put('me/tipos-evento')
   async actualizarTiposEvento(
     @CurrentUser() user: User,
@@ -67,6 +70,7 @@ export class AgentsController {
   }
 
   /** Los mensajes que el dueño escribe a mano en /asistente (saludo, link de pago, etc.). */
+  @Seccion('asistente')
   @Put('me/mensajes')
   async actualizarMensajes(@CurrentUser() user: User, @Body() dto: ActualizarMensajesDto): Promise<AgentPublico> {
     const agent = await this.agentsService.actualizarMensajes(user.id, dto);

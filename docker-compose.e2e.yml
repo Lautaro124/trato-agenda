@@ -96,9 +96,12 @@ services:
       LINEAR_API_KEY: ""
       LINEAR_TEAM_ID: ""
       LINEAR_PROJECT_ID: ""
-      # Sin Resend, por lo mismo: los emails de la cuenta quedan en memoria y los
+      # Sin SMTP, por lo mismo: los emails de la cuenta quedan en memoria y los
       # specs los leen de /auth/dev/ultimo-email.
-      EMAIL_API_KEY: ""
+      SMTP_USER: ""
+      SMTP_PASS: ""
+      # El admin del panel de novedades: un usuario dev fijo (tests/admin-novedades.spec.ts).
+      ADMIN_EMAILS: "admin-novedades@trato.local"
     depends_on:
       openrouter-stub:
         condition: service_healthy

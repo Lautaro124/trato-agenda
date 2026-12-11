@@ -8,6 +8,7 @@ import {
   CambiarAtencionDto,
   CambiarTratoDto,
   EnviarMensajeDto,
+  EnviarPlantillaDto,
   type CambioDeAtencion,
   type ChatResumen,
   type DetalleChat,
@@ -17,8 +18,10 @@ import {
   type MensajeChat,
 } from './chats.types.js';
 import { EtiquetarChatDto } from './etiquetas.types.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** Módulo de Chats (LAU-81). Todo del usuario autenticado. */
+@Seccion('chats')
 @Controller('chats')
 @UseGuards(JwtAuthGuard)
 export class ChatsController {
@@ -76,5 +79,11 @@ export class ChatsController {
   @Post(':id/mensajes')
   enviar(@CurrentUser() user: User, @Param('id') id: string, @Body() dto: EnviarMensajeDto): Promise<MensajeChat> {
     return this.chats.enviar(user.id, id, dto);
+  }
+
+  /** Una plantilla aprobada por Meta: lo único que sale pasadas 24 h desde el último mensaje del cliente. */
+  @Post(':id/plantillas')
+  enviarPlantilla(@CurrentUser() user: User, @Param('id') id: string, @Body() dto: EnviarPlantillaDto): Promise<MensajeChat> {
+    return this.chats.enviarPlantilla(user.id, id, dto);
   }
 }

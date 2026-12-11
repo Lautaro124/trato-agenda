@@ -1,8 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import nodemailer, { type Transporter } from 'nodemailer';
 import type { Env } from '../config/env.js';
 
-export type Email = { para: string; asunto: string; texto: string };
+export type Email = {
+  para: string;
+  asunto: string;
+  texto: string;
+  /** HTML propio (las novedades). Sin él, se arma uno simple desde `texto`. */
+  html?: string;
+  /** Encabezados extra, como `List-Unsubscribe`. */
+  encabezados?: Record<string, string>;
+};
 
 const TIMEOUT_MS = 10_000;
 
@@ -13,21 +22,24 @@ function aHtml(texto: string): string {
 }
 
 /**
- * Emails transaccionales de la cuenta (LAU-109) por la API HTTP de Resend: el
- * canal para verificar el email de recuperación y para mandar códigos de
- * acceso sin depender de la sesión de Baileys.
+ * Emails transaccionales de la cuenta (LAU-109) por SMTP (Gmail de Google
+ * Workspace): el canal para verificar el email de recuperación y para mandar
+ * códigos de acceso sin depender de la sesión de WhatsApp.
  *
- * Sin `EMAIL_API_KEY` en producción no manda nada y `disponible()` da false
- * (la web no ofrece sumar un email). Fuera de producción, sin key, guarda el
- * último email por destinatario en memoria para los E2E y el login dev.
+ * Sin `SMTP_USER`/`SMTP_PASS` en producción no manda nada y `disponible()` da
+ * false (la web no ofrece sumar un email). Fuera de producción, sin
+ * credenciales, guarda el último email por destinatario en memoria para los
+ * E2E y el login dev.
  *
- * Nunca loguea direcciones, asuntos ni cuerpos: los cuerpos llevan códigos de
- * acceso. Sólo el status del proveedor.
+ * Siempre cifrado: TLS directo en el 465 y STARTTLS obligatorio en cualquier
+ * otro puerto. Nunca loguea direcciones, asuntos, cuerpos ni la respuesta del
+ * servidor (puede repetir el destinatario): sólo el código del error.
  */
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
   private readonly ultimosDev = new Map<string, Email>();
+  private transporte: Transporter | null = null;
 
   constructor(private readonly config: ConfigService<Env, true>) {}
 
@@ -35,44 +47,65 @@ export class EmailService {
     return this.config.get('NODE_ENV', { infer: true }) === 'production';
   }
 
-  private apiKey(): string {
-    return this.config.get('EMAIL_API_KEY', { infer: true });
+  private configurado(): boolean {
+    return Boolean(this.config.get('SMTP_USER', { infer: true }) && this.config.get('SMTP_PASS', { infer: true }));
+  }
+
+  private obtenerTransporte(): Transporter {
+    if (!this.transporte) {
+      const port = this.config.get('SMTP_PORT', { infer: true });
+      this.transporte = nodemailer.createTransport({
+        host: this.config.get('SMTP_HOST', { infer: true }),
+        port,
+        secure: port === 465,
+        requireTLS: port !== 465,
+        auth: {
+          user: this.config.get('SMTP_USER', { infer: true }),
+          pass: this.config.get('SMTP_PASS', { infer: true }),
+        },
+        connectionTimeout: TIMEOUT_MS,
+        greetingTimeout: TIMEOUT_MS,
+        socketTimeout: TIMEOUT_MS,
+        logger: false,
+        debug: false,
+      });
+    }
+    return this.transporte;
   }
 
   /** Si hay por dónde mandar emails. */
   disponible(): boolean {
-    return Boolean(this.apiKey()) || !this.enProduccion();
+    return this.configurado() || !this.enProduccion();
   }
 
-  /** true si el proveedor lo aceptó (o quedó guardado en dev). Nunca lanza. */
+  /** true si el servidor lo aceptó (o quedó guardado en dev). Nunca lanza. */
   async enviar(email: Email): Promise<boolean> {
-    const apiKey = this.apiKey();
-    if (!apiKey) {
+    if (!this.configurado()) {
       if (this.enProduccion()) return false;
       this.ultimosDev.set(email.para.toLowerCase(), email);
       return true;
     }
+    const replyTo = this.config.get('EMAIL_REPLY_TO', { infer: true });
     try {
-      const res = await fetch(`${this.config.get('EMAIL_API_URL', { infer: true })}/emails`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          from: this.config.get('EMAIL_FROM', { infer: true }),
-          to: [email.para],
-          subject: email.asunto,
-          text: email.texto,
-          html: aHtml(email.texto),
-        }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+      const info = await this.obtenerTransporte().sendMail({
+        from: this.config.get('EMAIL_FROM', { infer: true }),
+        to: email.para,
+        ...(replyTo ? { replyTo } : {}),
+        subject: email.asunto,
+        text: email.texto,
+        html: email.html ?? aHtml(email.texto),
+        ...(email.encabezados ? { headers: email.encabezados } : {}),
       });
-      if (!res.ok) {
-        // Sin el cuerpo: puede repetir la dirección del destinatario.
-        this.logger.warn(`El proveedor de email rechazó un envío (HTTP ${res.status}).`);
+      if ((info.rejected ?? []).length > 0) {
+        this.logger.warn('El servidor SMTP rechazó al destinatario de un envío.');
         return false;
       }
       return true;
     } catch (error) {
-      this.logger.warn(`No se pudo mandar un email: ${(error as Error).name}`);
+      const codigo = (error as { code?: unknown }).code;
+      this.logger.warn(
+        `No se pudo mandar un email: ${typeof codigo === 'string' ? codigo : (error as Error).name}`,
+      );
       return false;
     }
   }

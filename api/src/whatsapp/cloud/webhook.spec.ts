@@ -62,8 +62,38 @@ describe('eventosDelWebhook', () => {
     expect(eventos[0]).toMatchObject({ contenido: { tipo: 'otro' } });
   });
 
-  it('ignora los estados de envío y lo que no es de WhatsApp Business', () => {
-    expect(eventosDelWebhook(cambio('messages', { metadata: METADATA, statuses: [{ id: 'x', status: 'read' }] }))).toEqual([]);
+  it('saca si un envío llegó o falló, sólo con el código del error', () => {
+    const base = { tipo: 'estado', phoneNumberId: METADATA.phone_number_id };
+    const eventos = eventosDelWebhook(
+      cambio('messages', {
+        metadata: METADATA,
+        statuses: [
+          { id: 'a', status: 'sent' },
+          { id: 'b', status: 'delivered', recipient_id: '5491122334455' },
+          { id: 'c', status: 'read' },
+          { id: 'd', status: 'failed', recipient_id: '5491122334455', errors: [{ code: 131047, message: 'privado' }] },
+          { id: 'e', status: 'failed', errors: [{ code: '1' }] },
+          { status: 'failed' },
+          null,
+        ],
+      }),
+    );
+    expect(eventos).toEqual([
+      { ...base, id: 'b', estado: 'entregado', codigo: null },
+      { ...base, id: 'c', estado: 'entregado', codigo: null },
+      { ...base, id: 'd', estado: 'fallido', codigo: 131047 },
+      { ...base, id: 'e', estado: 'fallido', codigo: null },
+    ]);
+  });
+
+  it('marca lo que generó WhatsApp, que no lo escribió el cliente', () => {
+    const eventos = eventosDelWebhook(
+      cambio('messages', { metadata: METADATA, messages: [{ from: '549', id: 'a', type: 'system', system: {} }] }),
+    );
+    expect(eventos[0]).toMatchObject({ contenido: { tipo: 'otro' }, sistema: true });
+  });
+
+  it('ignora lo que no es de WhatsApp Business', () => {
     expect(eventosDelWebhook({ object: 'page', entry: [] })).toEqual([]);
     expect(eventosDelWebhook(null)).toEqual([]);
     expect(eventosDelWebhook(cambio('messages', { metadata: { phone_number_id: 'abc' }, messages: [{}] }))).toEqual([]);

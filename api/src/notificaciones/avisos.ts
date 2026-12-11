@@ -14,6 +14,8 @@ export const TIPOS_NOTIFICACION = [
   'mercadopago_desconectado',
   'whatsapp_desconectado',
   'cupo_chats',
+  'aviso_pago_no_enviado',
+  'plantilla_no_entregada',
 ] as const;
 
 export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number];
@@ -174,6 +176,49 @@ export function avisoWhatsappParaVolverAVincular(): Aviso {
       'vincular escaneando el QR.',
     enlace: '/vincular',
     clave: 'whatsapp-vincular',
+  };
+}
+
+/**
+ * Al cliente no le llegó (o no se sabe si le llegó) el aviso de que su pago
+ * se aprobó. Sin datos del cliente: están en Ventas, con el enlace.
+ */
+export function avisoPagoSinAvisar(
+  ventaId: string,
+  causa: 'plantilla' | 'cobro_meta' | 'incierto' | 'otra',
+): Aviso {
+  const que = {
+    plantilla:
+      'Pasaron más de 24 horas desde su último mensaje y la plantilla de WhatsApp no está lista para usarse. ' +
+      'Revisala en Plantillas. El pago está registrado.',
+    cobro_meta:
+      'Meta no lo entregó por un problema con el medio de pago de tu cuenta de WhatsApp Business. ' +
+      'Revisalo en el Administrador de WhatsApp. El pago está registrado.',
+    incierto:
+      'WhatsApp no confirmó el envío. No lo repetimos para no mandarlo dos veces: revisá el chat. ' +
+      'El pago está registrado.',
+    otra: 'WhatsApp no pudo mandar el mensaje. El pago está registrado: avisale vos al cliente.',
+  }[causa];
+  return {
+    tipo: 'aviso_pago_no_enviado',
+    titulo: causa === 'incierto' ? 'No sabemos si el cliente recibió el aviso de pago' : 'El cliente no recibió el aviso de pago',
+    cuerpo: que,
+    enlace: causa === 'plantilla' ? '/plantillas' : `/ventas?venta=${ventaId}`,
+    clave: `aviso-pago:${ventaId}`,
+  };
+}
+
+/** Una plantilla que el dueño mandó desde un chat y Meta no entregó. Sin datos del cliente. */
+export function avisoPlantillaSinEntregar(clave: string, cobroDeMeta: boolean): Aviso {
+  return {
+    tipo: 'plantilla_no_entregada',
+    titulo: 'No se entregó una plantilla',
+    cuerpo: cobroDeMeta
+      ? 'Meta no la entregó por un problema con el medio de pago de tu cuenta de WhatsApp Business. ' +
+        'Revisalo en el Administrador de WhatsApp. La sacamos del chat.'
+      : 'WhatsApp no pudo entregarle al cliente una plantilla que mandaste. La sacamos del chat.',
+    enlace: '/inicio',
+    clave: `plantilla:${clave}`,
   };
 }
 

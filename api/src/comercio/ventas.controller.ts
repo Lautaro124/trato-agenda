@@ -33,6 +33,7 @@ import {
   type DetalleVentaPublica,
   type VentaPublica,
 } from './ventas.types.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** Un rango de fechas mal armado es un 400 con el motivo, no un 500. */
 async function conRango<T>(accion: () => Promise<T>): Promise<T> {
@@ -45,6 +46,7 @@ async function conRango<T>(accion: () => Promise<T>): Promise<T> {
 }
 
 /** Pagos del asistente de ventas y las acciones del dueño sobre sus pedidos. */
+@Seccion('ventas')
 @Controller('ventas')
 export class VentasController {
   private readonly logger = new Logger(VentasController.name);

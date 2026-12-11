@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { API_URL, apiFetch } from "./api";
+import { primerDestino, puedeVerRuta, type Permisos } from "./equipo";
 import type { ClaveTutorial } from "./tutoriales";
 
 /**
@@ -41,6 +42,10 @@ export type Usuario = {
   debeSumarEmailRecuperacion: boolean;
   /** Cuenta de antes de la API oficial: vincula por QR o código. Las nuevas sólo conectan WhatsApp Business. */
   vinculaConBaileys: boolean;
+  /** Puede entrar al panel de administrador (ADMIN_EMAILS). Sólo muestra el acceso: la API lo vuelve a chequear. */
+  esAdmin: boolean;
+  /** La sesión es de un empleado del equipo: su rol y qué secciones ve. Null para el dueño. */
+  miembro: { nombre: string; email: string; rol: string; permisos: Permisos } | null;
 };
 
 /**
@@ -128,16 +133,24 @@ export function useSession(): SessionValue {
   return ctx;
 }
 
-/** Igual que useSession, pero patea a /entrar si no hay sesión. */
+/**
+ * Igual que useSession, pero patea a /entrar si no hay sesión, y a un miembro
+ * del equipo lo saca de las pantallas que su rol no ve. Mientras redirige
+ * devuelve "loading": la pantalla no llega a pedir lo que la API le negaría.
+ */
 export function useRequireSession(): SessionValue {
   const session = useSession();
   const router = useRouter();
+  const pathname = usePathname();
+  const { user, status } = session;
+  const fuera = status === "authenticated" && user !== null && !puedeVerRuta(user, pathname);
 
   useEffect(() => {
-    if (session.status === "anonymous") router.replace("/entrar");
-  }, [session.status, router]);
+    if (status === "anonymous") router.replace("/entrar");
+    else if (fuera && user) router.replace(primerDestino(user));
+  }, [status, fuera, user, router]);
 
-  return session;
+  return useMemo(() => (fuera ? { ...session, status: "loading" as const } : session), [fuera, session]);
 }
 
 /** "+5491122334455" para mostrar; el número se guarda sin "+". */
@@ -148,14 +161,16 @@ export function telefonoVisible(telefono: string): string {
 /**
  * Ya escaneó el QR: el número se escribe al abrir la sesión de WhatsApp, sea
  * una cuenta de Google o una creada sólo con WhatsApp. A esa cuenta no hay que
- * mandarla a /vincular.
+ * mandarla a /vincular. El admin tampoco necesita vincular: entra a administrar,
+ * no a atender clientes; si quiere, igual puede hacerlo desde Vinculación.
  */
 export function yaVinculoWhatsapp(user: Usuario): boolean {
-  return user.phoneNumber !== null;
+  return user.esAdmin || user.phoneNumber !== null;
 }
 
 /** Cómo se identifica la cuenta en la UI: email si hay, si no el número. */
 export function identificador(user: Usuario): string {
+  if (user.miembro) return user.miembro.nombre;
   if (user.email) return user.email;
   if (user.phoneNumber) return telefonoVisible(user.phoneNumber);
   return user.name ?? "Tu cuenta";

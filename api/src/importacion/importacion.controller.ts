@@ -5,8 +5,10 @@ import type { User } from '../generated/prisma/client.js';
 import { ImportacionService } from './importacion.service.js';
 import { ConfirmarDto, ExtraerDto } from './importacion.types.js';
 import type { ResultadoConfirmacion, ResultadoExtraccion } from './modelo.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** Importación rápida de productos desde enlaces (LAU-31): plan Pro, cuentas de ventas. */
+@Seccion('catalogo')
 @Controller('importacion')
 @UseGuards(JwtAuthGuard)
 export class ImportacionController {

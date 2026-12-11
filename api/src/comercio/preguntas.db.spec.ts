@@ -75,7 +75,7 @@ describe.skipIf(!hayBaseDePrueba)('preguntas del pedido (Postgres real)', () => 
       { crearPreferencia: vi.fn() } as unknown as MercadoPagoClient,
       { tokenDe: vi.fn() } as unknown as CuentaMercadoPagoService,
       config,
-      { avisar: vi.fn(), avisarAlCliente: vi.fn() } as unknown as NotificacionesService,
+      { avisar: vi.fn(), avisarAlCliente: vi.fn(), avisarPagoAlCliente: vi.fn() } as unknown as NotificacionesService,
       new RegistroPerformanceService(prisma),
       { asistenteActivo: vi.fn() } as unknown as SubscriptionService,
       { puedeEscribir: vi.fn() } as unknown as HorarioAtencionService,

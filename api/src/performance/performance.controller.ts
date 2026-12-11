@@ -5,8 +5,10 @@ import { RangoInvalidoError } from '../comercio/historico.rules.js';
 import type { User } from '../generated/prisma/client.js';
 import { LecturaPerformanceService } from './lectura.service.js';
 import { FiltrosPerformanceQuery, type PerformancePublica } from './performance.types.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** El rendimiento de los productos y de los chats de una cuenta de ventas (LAU-30). */
+@Seccion('rendimiento')
 @Controller('performance')
 export class PerformanceController {
   constructor(private readonly lectura: LecturaPerformanceService) {}

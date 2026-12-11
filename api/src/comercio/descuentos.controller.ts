@@ -4,8 +4,10 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { User } from '../generated/prisma/client.js';
 import { DescuentosService } from './descuentos.service.js';
 import { ActivarPromocionDto, PromocionDto, type DescuentoPublico } from './descuentos.types.js';
+import { Seccion } from '../equipo/permisos.js';
 
 /** Promos del asistente de ventas (todo el catálogo o una categoría), scopeadas al usuario de la sesión. */
+@Seccion('catalogo')
 @Controller('descuentos')
 @UseGuards(JwtAuthGuard)
 export class DescuentosController {

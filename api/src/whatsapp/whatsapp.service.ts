@@ -354,8 +354,8 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
   }
 
   /**
-   * Manda un mensaje del negocio al chat de un cliente (el aviso de pago
-   * aprobado) y lo deja en el historial de esa conversación, como si lo
+   * Manda un mensaje del negocio al chat de un cliente (el recordatorio de
+   * pago y, por Baileys, el aviso de pago aprobado) y lo deja en el historial de esa conversación, como si lo
    * hubiera escrito el asistente. Es automático: con la pausa no sale. false
    * si no hay una sesión vinculada.
    */

@@ -57,6 +57,7 @@ import {
   type ConsultaSinResolverVista,
   type ZonaVista,
 } from './envios.service.js';
+import { Seccion } from '../equipo/permisos.js';
 
 export class ConfiguracionEnviosDto {
   @IsOptional()
@@ -186,6 +187,7 @@ async function conErrores<T>(accion: () => Promise<T>): Promise<T> {
 }
 
 /** Configuración y zonas del módulo de envíos (LAU-102). El probador está en probador-envios.controller.ts. */
+@Seccion('catalogo')
 @Controller('envios')
 @UseGuards(JwtAuthGuard)
 export class EnviosController {

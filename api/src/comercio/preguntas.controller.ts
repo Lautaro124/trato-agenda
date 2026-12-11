@@ -20,6 +20,7 @@ import type { User } from '../generated/prisma/client.js';
 import { MAX_BYTES_SUBIDA } from './imagenes.rules.js';
 import { MAX_PREGUNTAS, type PreguntaPedido } from './preguntas-pedido.rules.js';
 import { PreguntasService } from './preguntas.service.js';
+import { Seccion } from '../equipo/permisos.js';
 
 export class GuardarPreguntasDto {
   /** La forma de cada una la valida normalizarPreguntas (preguntas-pedido.rules.ts). */
@@ -32,6 +33,7 @@ export class GuardarPreguntasDto {
 const SUBIDA = FileInterceptor('imagen', { limits: { fileSize: MAX_BYTES_SUBIDA, files: 1, fields: 0, parts: 1 } });
 
 /** Preguntas del pedido de la cuenta (LAU-100). */
+@Seccion('catalogo')
 @Controller('preguntas')
 @UseGuards(JwtAuthGuard)
 export class PreguntasController {

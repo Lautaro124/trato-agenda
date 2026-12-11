@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CampanaNotificaciones } from "@/components/CampanaNotificaciones";
 import { BadgeEstadoAsistente, useEstadoAsistente } from "@/components/EstadoAsistente";
@@ -13,6 +14,7 @@ import { Wordmark } from "@/components/Wordmark";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { usePreferenciasNavegacion } from "@/lib/navegacion";
+import { nombreDeRol, seccionDeRuta, soloLectura } from "@/lib/equipo";
 import { identificador, iniciales, useSession, type Usuario } from "@/lib/session";
 import { useAbrirTutorial } from "@/lib/tutorial";
 
@@ -110,7 +112,9 @@ function MenuCuenta({ user, active, contraida, onSugerir, abrirTutorial, onNaveg
         )}
         <span className={cn("flex min-w-0 flex-1 flex-col leading-tight", contraida && "sr-only")}>
           <span className="truncate text-[13.5px] font-semibold text-ink">{identificador(user)}</span>
-          <span className="text-xs text-ink-secondary">Cuenta y vinculación</span>
+          <span className="text-xs text-ink-secondary">
+            {user.miembro ? `Equipo · ${nombreDeRol(user.miembro.rol)}` : "Cuenta y vinculación"}
+          </span>
         </span>
         {!contraida && <FlechaMenu abierto={abierto} />}
       </button>
@@ -120,9 +124,26 @@ function MenuCuenta({ user, active, contraida, onSugerir, abrirTutorial, onNaveg
           role="menu"
           className="absolute bottom-full left-0 z-10 mb-2 w-52 overflow-hidden rounded-md border border-line bg-card shadow-md"
         >
-          {enlace("/vincular", "vinculacion", "Vinculación")}
-          {enlace("/cuenta", "cuenta", "Cuenta")}
-          {/* En el celular el botón del encabezado no entra: se llega desde acá. */}
+          {/* Lo de la cuenta es del dueño: un miembro del equipo no lo ve (la API tampoco lo deja). */}
+          {!user.miembro && (
+            <>
+              {enlace("/vincular", "vinculacion", "Vinculación")}
+              {enlace("/cuenta", "cuenta", "Cuenta")}
+              {enlace("/equipo", "equipo", "Equipo")}
+            </>
+          )}
+          {user.esAdmin && (
+            <Link
+              href="/admin/novedades"
+              role="menuitem"
+              onClick={() => setAbierto(false)}
+              className="block px-4 py-2.5 text-[13.5px] text-ink-secondary hover:bg-sunken"
+            >
+              Novedades (admin)
+            </Link>
+          )}
+          {/* En el celular el botón del encabezado no entra: se llega desde acá. Las sugerencias son del dueño. */}
+          {!user.miembro && (
           <button
             type="button"
             role="menuitem"
@@ -135,6 +156,7 @@ function MenuCuenta({ user, active, contraida, onSugerir, abrirTutorial, onNaveg
             <Lamparita size={15} />
             Sugerir mejora
           </button>
+          )}
           {/* Sólo en las pantallas que tienen recorrido guiado. */}
           {abrirTutorial && (
             <button
@@ -185,6 +207,9 @@ export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: U
   const idNav = useId();
   const idCajon = useId();
 
+  const pathname = usePathname();
+  // Un miembro con "ver" en esta sección: la API le rechaza los cambios, así que se lo avisamos.
+  const lectura = soloLectura(user, seccionDeRuta(pathname));
   const secciones = seccionesDe(user);
   const ubicacion = ubicacionDe(secciones, active);
   const { contraida, gruposCerrados } = prefs;
@@ -305,7 +330,8 @@ export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: U
           </button>
         </div>
         <Navegacion id={idNav} contraida={contraida} tutorial="navegacion" {...propsNavegacion} />
-        <IndicadorPrueba contraida={contraida} />
+        {/* La prueba y el plan son del dueño. */}
+        {!user.miembro && <IndicadorPrueba contraida={contraida} />}
         <MenuCuenta user={user} active={active} contraida={contraida} onSugerir={abrirSugerencia} abrirTutorial={abrirTutorial} />
       </aside>
 
@@ -329,7 +355,7 @@ export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: U
         <Link href="/inicio" className="md:hidden">
           <Wordmark size={21} />
         </Link>
-        <PastillaPrueba />
+        {!user.miembro && <PastillaPrueba />}
 
         {ubicacion && (
           <p className="hidden min-w-0 items-center gap-2 text-[13.5px] md:flex">
@@ -346,7 +372,12 @@ export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: U
         )}
 
         <div className="ml-auto flex items-center gap-3 sm:gap-4">
-          <BotonSugerirMejora abierto={sugerenciaAbierta} onAbrir={abrirSugerencia} />
+          {lectura && (
+            <span title="Tu rol puede ver esta sección, pero no cambiarla." className="whitespace-nowrap">
+              <Badge tone="info">Sólo lectura</Badge>
+            </span>
+          )}
+          {!user.miembro && <BotonSugerirMejora abierto={sugerenciaAbierta} onAbrir={abrirSugerencia} />}
           <span data-tutorial="notificaciones" className="inline-flex">
             <CampanaNotificaciones />
           </span>
@@ -355,7 +386,8 @@ export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: U
               <BadgeEstadoAsistente estado={estadoAsistente} />
             </span>
           )}
-          {whatsapp && (
+          {/* Al admin no se le reclama WhatsApp: sólo se le muestra si lo conectó. */}
+          {whatsapp && (whatsapp.linked || !user.esAdmin) && (
             <span className={cn("whitespace-nowrap", conEstado && whatsapp.linked && "hidden md:inline")}>
               <Badge tone={whatsapp.linked ? "success" : "warning"}>
                 {whatsapp.linked ? (
@@ -406,7 +438,7 @@ export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: U
               </button>
             </div>
             <Navegacion id={`${idNav}-cajon`} contraida={false} onNavegar={() => setCajonAbierto(false)} {...propsNavegacion} />
-            <IndicadorPrueba contraida={false} onNavegar={() => setCajonAbierto(false)} />
+            {!user.miembro && <IndicadorPrueba contraida={false} onNavegar={() => setCajonAbierto(false)} />}
             <MenuCuenta
               user={user}
               active={active}

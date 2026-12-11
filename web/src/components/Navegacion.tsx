@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { puedeVerRuta } from "@/lib/equipo";
 import type { Usuario } from "@/lib/session";
 
 export type Pantalla =
@@ -18,8 +19,11 @@ export type Pantalla =
   | "plan"
   | "cuenta"
   | "asistente"
+  | "plantillas"
   | "rendimiento"
-  | "anuncios";
+  | "anuncios"
+  | "equipo"
+  | "ayuda";
 
 type Destino = { tipo: "destino"; pantalla: Pantalla; href: string; label: string; icono?: ReactNode; className?: string };
 type Grupo = { tipo: "grupo"; id: string; label: string; icono: ReactNode; destinos: Destino[] };
@@ -72,17 +76,12 @@ const ICONOS = {
       <path d="M12 13v8" />
     </Icono>
   ),
-  ventas: (
-    <Icono>
-      <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
-      <path d="M3 6h18" />
-      <path d="M16 10a4 4 0 0 1-8 0" />
-    </Icono>
-  ),
-  rendimiento: (
+  resultados: (
     <Icono>
       <path d="M3 3v18h18" />
-      <path d="m7 15 4-4 3 3 5-6" />
+      <rect x="7" y="12" width="3" height="6" rx="1" />
+      <rect x="12" y="8" width="3" height="10" rx="1" />
+      <rect x="17" y="5" width="3" height="13" rx="1" />
     </Icono>
   ),
   asistente: (
@@ -98,6 +97,13 @@ const ICONOS = {
       <path d="M2 10h20" />
     </Icono>
   ),
+  ayuda: (
+    <Icono>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14" />
+      <path d="M12 17.5h.01" />
+    </Icono>
+  ),
 };
 
 const destino = (pantalla: Pantalla, href: string, label: string, icono?: ReactNode, className?: string): Destino => ({
@@ -111,26 +117,77 @@ const destino = (pantalla: Pantalla, href: string, label: string, icono?: ReactN
 
 /**
  * Las pantallas dependen de qué hace el asistente: una cuenta de ventas no
- * tiene calendario ni reuniones, tiene catálogo. En ventas, arriba van
- * Inicio, Tratos y Rendimiento; lo del catálogo se agrupa en Productos.
+ * tiene calendario ni reuniones, tiene catálogo. Lo que se parece va junto:
+ * en Resultados, Tratos (la plata) y Rendimiento (el recorrido de los chats);
+ * en Tu asistente, cómo responde y los mensajes para retomar. Plan y pago va
+ * aparte, al final, con el centro de ayuda debajo.
  */
 export function seccionesDe(user: Usuario): Seccion[] {
+  return sinGruposDeUno(soloLoQueVe(user, todasLasSecciones(user)));
+}
+
+/** Un miembro del equipo sólo ve las pantallas de su rol; el dueño, todas. */
+function soloLoQueVe(user: Usuario, secciones: Seccion[]): Seccion[] {
+  if (!user.miembro) return secciones;
+  const ve = (d: Destino) => puedeVerRuta(user, d.href);
+  return secciones
+    .map((seccion) =>
+      seccion.flatMap((entrada): (Destino | Grupo)[] => {
+        if (entrada.tipo === "destino") return ve(entrada) ? [entrada] : [];
+        const destinos = entrada.destinos.filter(ve);
+        return destinos.length > 0 ? [{ ...entrada, destinos }] : [];
+      }),
+    )
+    .filter((seccion) => seccion.length > 0);
+}
+
+/** Un grupo con una sola pantalla no agrupa nada: queda como enlace, con el ícono del grupo. */
+function sinGruposDeUno(secciones: Seccion[]): Seccion[] {
+  return secciones.map((seccion) =>
+    seccion.map((entrada) =>
+      entrada.tipo === "grupo" && entrada.destinos.length === 1 ? { ...entrada.destinos[0], icono: entrada.icono } : entrada,
+    ),
+  );
+}
+
+function todasLasSecciones(user: Usuario): Seccion[] {
   // Las conversaciones de WhatsApp, el control bot/humano (LAU-81) y el estado del trato.
   const inicio = destino("inicio", "/inicio", "Inicio", ICONOS.inicio);
-  const configuracion: Seccion = [
-    destino("asistente", "/asistente", "Asistente", ICONOS.asistente),
-    destino("plan", "/plan", "Plan", ICONOS.plan),
+  const asistente: Grupo = {
+    tipo: "grupo",
+    id: "asistente",
+    label: "Tu asistente",
+    icono: ICONOS.asistente,
+    destinos: [
+      // Qué mensajes escribís vos y cuáles redacta el asistente, y el banco de pruebas.
+      destino("asistente", "/asistente", "Cómo responde"),
+      // Las plantillas que aprueba Meta para después de las 24 h: sólo ventas con la API oficial.
+      ...(user.tipoAsistente === "ventas" && !user.vinculaConBaileys
+        ? [destino("plantillas", "/plantillas", "Mensajes para retomar")]
+        : []),
+    ],
+  };
+  // El centro de ayuda lo ve también el equipo: sólo muestra las guías de lo que cada uno puede abrir.
+  const plan: Seccion = [
+    destino("plan", "/plan", "Plan y pago", ICONOS.plan),
+    destino("ayuda", "/ayuda", "Centro de ayuda", ICONOS.ayuda),
   ];
   if (user.tipoAsistente === "ventas") {
     return [
+      [inicio],
       [
-        inicio,
-        // Los pedidos: los que arma el asistente y los tratos que cerrás vos.
-        destino("ventas", "/ventas", "Tratos", ICONOS.ventas),
-        // Cómo les va a los productos en los chats: conversión, etapas y abandono (LAU-30).
-        destino("rendimiento", "/rendimiento", "Rendimiento", ICONOS.rendimiento),
-      ],
-      [
+        {
+          tipo: "grupo",
+          id: "resultados",
+          label: "Resultados",
+          icono: ICONOS.resultados,
+          destinos: [
+            // Los pedidos: los que arma el asistente y los tratos que cerrás vos.
+            destino("ventas", "/ventas", "Tratos"),
+            // Cómo les va a los productos en los chats: conversión, etapas y abandono (LAU-30).
+            destino("rendimiento", "/rendimiento", "Rendimiento"),
+          ],
+        },
         {
           tipo: "grupo",
           id: "productos",
@@ -149,7 +206,8 @@ export function seccionesDe(user: Usuario): Seccion[] {
           ],
         },
       ],
-      configuracion,
+      [asistente],
+      plan,
     ];
   }
   return [
@@ -158,7 +216,8 @@ export function seccionesDe(user: Usuario): Seccion[] {
       destino("calendario", "/calendario", "Calendario", ICONOS.calendario),
       destino("reuniones", "/reuniones", "Reuniones", ICONOS.reuniones),
     ],
-    configuracion,
+    [asistente],
+    plan,
   ];
 }
 

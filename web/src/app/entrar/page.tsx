@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { FooterLegal } from "@/components/FooterLegal";
@@ -51,10 +52,16 @@ export default function EntrarPage() {
 
   // Con cookie viva no tiene sentido mostrar el botón: seguimos el onboarding
   // donde haya quedado (paso 2) o, si ya tiene agente, vamos directo a la Home.
+  // El admin va a su panel.
   useEffect(() => {
     if (status !== "authenticated") return;
     if (user?.debePonerPassword) {
       router.replace("/contrasena");
+      return;
+    }
+    // El admin no necesita el onboarding: va directo a su panel.
+    if (user?.esAdmin) {
+      router.replace("/admin/novedades");
       return;
     }
     const ctrl = new AbortController();
@@ -150,6 +157,10 @@ export default function EntrarPage() {
               >
                 {pending ? "Entrando…" : "Entrar con Google"}
               </Button>
+
+              <Link href="/entrar/equipo" className="mt-4 block text-center text-[13.5px] text-link">
+                ¿Sos parte de un equipo? Entrá con tu email
+              </Link>
 
               {/* Se inlinea en el build: en producción (salvo Railway develop) este bloque ni llega al bundle. */}
               {(process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_ENTORNO_RAILWAY === "develop") && (

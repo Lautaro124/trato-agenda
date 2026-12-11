@@ -1,5 +1,6 @@
 import { tipoAsistenteDe } from '../agents/agent-catalog.js';
 import type { User } from '../generated/prisma/client.js';
+import type { MiembroDeSesion, Permisos } from '../equipo/permisos.js';
 import { tutorialesVistos, type Tutorial } from './tutoriales.js';
 
 /** Datos que devuelve Google después del consentimiento. */
@@ -27,6 +28,11 @@ export type JwtPayload = {
    * primer cambio de contraseña o logout, que las invalida.
    */
   sv?: number;
+  /**
+   * Sesión de un miembro del equipo (src/equipo/): `sub` es la cuenta del
+   * dueño y `sv` la `sesionVersion` del miembro, no la del dueño.
+   */
+  mid?: string;
 };
 
 /** Vista pública del usuario: nunca incluye el refresh token de Google. */
@@ -50,6 +56,10 @@ export type UsuarioPublico = Pick<User, 'id' | 'email' | 'name' | 'avatarUrl' | 
   debeSumarEmailRecuperacion: boolean;
   /** Cuenta vieja que vincula por QR o código; las nuevas sólo conectan por la API oficial. */
   vinculaConBaileys: boolean;
+  /** Puede entrar al panel de administrador (ADMIN_EMAILS). Sólo muestra el acceso: la API lo vuelve a chequear. */
+  esAdmin: boolean;
+  /** La sesión es de un empleado: qué rol tiene y qué secciones ve. Null para el dueño. */
+  miembro: { nombre: string; email: string; rol: string; permisos: Permisos } | null;
 };
 
 /**
@@ -71,7 +81,7 @@ export function debeSumarEmailRecuperacion(
 export function aUsuarioPublico(
   user: User,
   agent: { tipoAsistente: string } | null = null,
-  { emailDisponible = false }: { emailDisponible?: boolean } = {},
+  { emailDisponible = false, esAdmin = false }: { emailDisponible?: boolean; esAdmin?: boolean } = {},
 ): UsuarioPublico {
   const tipoAsistente = agent ? tipoAsistenteDe(agent) : null;
   return {
@@ -89,8 +99,35 @@ export function aUsuarioPublico(
     puedeSumarEmailRecuperacion: emailDisponible && user.phoneNumber !== null,
     debeSumarEmailRecuperacion: debeSumarEmailRecuperacion(user, emailDisponible),
     vinculaConBaileys: user.vinculaConBaileys,
+    esAdmin,
+    miembro: null,
+  };
+}
+
+/**
+ * Lo que ve un miembro del equipo de la cuenta: lo necesario para la
+ * navegación, sin los datos de contacto ni el acceso del dueño.
+ */
+export function aUsuarioPublicoDeMiembro(
+  user: User,
+  agent: { tipoAsistente: string } | null,
+  miembro: MiembroDeSesion,
+): UsuarioPublico {
+  return {
+    ...aUsuarioPublico(user, agent),
+    email: null,
+    name: miembro.nombre,
+    avatarUrl: null,
+    phoneNumber: null,
+    emailRecuperacion: null,
+    tienePassword: true,
+    debePonerPassword: false,
+    puedeSumarEmailRecuperacion: false,
+    debeSumarEmailRecuperacion: false,
+    esAdmin: false,
+    miembro: { nombre: miembro.nombre, email: miembro.email, rol: miembro.rol, permisos: miembro.permisos },
   };
 }
 
 /** A dónde manda el front después de cualquier login. */
-export type DestinoTrasLogin = '/inicio' | '/contanos' | '/contrasena';
+export type DestinoTrasLogin = '/inicio' | '/contanos' | '/contrasena' | '/admin/novedades';
