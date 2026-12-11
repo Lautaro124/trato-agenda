@@ -321,7 +321,15 @@ jobs:
           } > api/.env
 
       - name: Levantar el stack
-        run: $COMPOSE up --build -d
+        # Docker Hub a veces corta el login de las imágenes base (504 en
+        # auth.docker.io): se reintenta con espera creciente antes de fallar.
+        run: |
+          for intento in 1 2 3; do
+            if $COMPOSE up --build -d; then exit 0; fi
+            echo "Falló el intento $intento de levantar el stack." >&2
+            sleep $((intento * 30))
+          done
+          exit 1
 
       - name: Esperar a la API y al front
         run: |
