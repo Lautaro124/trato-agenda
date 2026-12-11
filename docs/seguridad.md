@@ -523,8 +523,11 @@ de compose con un `api/.env` de mentira generado en el momento.
   las excepciones de `.github/npm-audit-excepciones.json`: cada una cubre un solo
   GHSA de un paquete, en las carpetas que lista (`en`), sólo mientras no haya parche y hasta su fecha `revisar`;
   pasado cualquiera de los dos, el job vuelve a fallar. El paso de producción no
-  admite excepciones.
+  admite excepciones. También rechaza licencias GPL/AGPL en todo el lockfile
+  (`.github/scripts/licencias-prohibidas.mjs`; LGPL se admite por sharp).
 - CodeQL (`security-extended`) sobre TypeScript y sobre los propios workflows.
+  Con el repo privado y sin Code Security lo reemplaza Semgrep CE (ver
+  *Repo privado* abajo).
 - TruffleHog sobre los commits nuevos (y todo el historial en el cron).
 - Dependency Review en PRs: frena dependencias nuevas vulnerables o con
   licencias GPL/AGPL. Queda salteado hasta que se prenda el Dependency graph y
@@ -537,6 +540,22 @@ de compose con un `api/.env` de mentira generado en el momento.
   quedan como artifact `zap-reportes`. Limitación: el stack corre en modo dev, así
   que las cabeceras y errores no son idénticos a producción.
 - actionlint sobre los workflows.
+
+**Repo privado.** En un repo privado sin GitHub Code Security (pago) no hay Code
+scanning ni Dependency Review, y la licencia de CodeQL no cubre analizar código
+privado. Los jobs lo detectan con `github.event.repository.visibility` o con la
+variable de repo `CODE_SECURITY=on` (prenderla si se contrata Code Security):
+
+- CodeQL se saltea y corre Semgrep CE (imagen fijada por digest, reglas
+  `p/javascript`, `p/typescript`, `p/nodejs`, `p/react`, `p/github-actions`,
+  sin telemetría). Falla con hallazgos `ERROR`; el resto queda como aviso y en
+  el artifact `semgrep-reporte`. La imagen no la actualiza Dependabot.
+- Grype sigue fallando desde *high*, pero el SARIF queda como artifact
+  `grype-<servicio>` en vez de subirse a *Security → Code scanning*.
+- Dependency Review se saltea; las licencias las cubre `npm-audit` y las
+  vulnerabilidades, `npm audit`.
+- Grype y ZAP corren en PRs sólo si apuntan a `main` (más push a `main`, cron y
+  manual), para no agotar los 2000 minutos mensuales de Actions del plan Free.
 
 **`dependabot.yml`**: PRs semanales agrupados para npm (`api`, `web`,
 mensual para `e2e`), las imágenes base de Docker y las Actions.
@@ -555,3 +574,7 @@ de supply chain (tags reescritos) en 2026.
 3. *Settings → Secrets and variables → Actions → Variables*: crear
    `DEPENDENCY_REVIEW` con valor `on`, que activa el job de Dependency Review
    (sin el Dependency graph prendido ese job falla).
+4. Con el repo privado: los rulesets y la protección de ramas no se aplican en
+   el plan Free (hace falta Pro), y secret scanning/push protection necesitan
+   Secret Protection; TruffleHog sigue cubriendo los secretos en CI. Si se
+   contrata Code Security, crear la variable `CODE_SECURITY` con valor `on`.
