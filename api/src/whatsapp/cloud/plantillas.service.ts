@@ -166,7 +166,7 @@ export class PlantillasWhatsapp {
     await this.exigirLugar(userId);
     const fila = await this.prisma.$transaction(async (tx) => {
       const nueva = await tx.plantillaWhatsapp.create({ data: this.datosNueva(userId, datos) });
-      await this.marcarDescartada(tx, userId, id, true);
+      await this.descartarEn(tx, userId, id);
       return nueva;
     });
     return { plantilla: this.publica(fila, { estado: 'borrador' }), activaPago: await this.activaPago(userId) };
@@ -176,7 +176,7 @@ export class PlantillasWhatsapp {
   async descartar(userId: string, id: string, descartada: boolean): Promise<{ descartada: boolean; activaPago: string | null }> {
     await this.exigirVentas(userId);
     this.deTrato(id);
-    await this.prisma.$transaction((tx) => this.marcarDescartada(tx, userId, id, descartada));
+    await this.prisma.$transaction((tx) => (descartada ? this.descartarEn(tx, userId, id) : this.volverAUsarEn(tx, userId, id)));
     return { descartada, activaPago: await this.activaPago(userId) };
   }
 
@@ -397,14 +397,14 @@ export class PlantillasWhatsapp {
     return new Set(user?.plantillasTratoDescartadas ?? []);
   }
 
-  /** En una sola sentencia: dos cambios a la vez no se pisan la lista. */
-  private async marcarDescartada(tx: Transaccion, userId: string, id: string, descartada: boolean): Promise<void> {
-    if (descartada) {
-      await tx.$executeRaw`UPDATE "User" SET "plantillasTratoDescartadas" = array_append(array_remove("plantillasTratoDescartadas", ${id}), ${id}) WHERE "id" = ${userId}`;
-      await tx.cuentaWhatsappCloud.updateMany({ where: { userId, plantillaPago: id }, data: { plantillaPago: null } });
-    } else {
-      await tx.$executeRaw`UPDATE "User" SET "plantillasTratoDescartadas" = array_remove("plantillasTratoDescartadas", ${id}) WHERE "id" = ${userId}`;
-    }
+  /** La lista se cambia en una sola sentencia: dos cambios a la vez no se pisan. También apaga el aviso de pago si la usaba. */
+  private async descartarEn(tx: Transaccion, userId: string, id: string): Promise<void> {
+    await tx.$executeRaw`UPDATE "User" SET "plantillasTratoDescartadas" = array_append(array_remove("plantillasTratoDescartadas", ${id}), ${id}) WHERE "id" = ${userId}`;
+    await tx.cuentaWhatsappCloud.updateMany({ where: { userId, plantillaPago: id }, data: { plantillaPago: null } });
+  }
+
+  private async volverAUsarEn(tx: Transaccion, userId: string, id: string): Promise<void> {
+    await tx.$executeRaw`UPDATE "User" SET "plantillasTratoDescartadas" = array_remove("plantillasTratoDescartadas", ${id}) WHERE "id" = ${userId}`;
   }
 
   private async activaPago(userId: string): Promise<string | null> {

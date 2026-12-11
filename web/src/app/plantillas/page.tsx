@@ -283,7 +283,9 @@ function Plantillas() {
 
   const guardar = async () => {
     if (!(await confirmarPersonalizar())) return;
-    if (await hacer(async () => void (await guardarPendientes()), "No pudimos guardar los cambios. Probá de nuevo.")) avisar("Cambios guardados.", "exito");
+    if (await hacer(async () => {
+        await guardarPendientes();
+      }, "No pudimos guardar los cambios. Probá de nuevo.")) avisar("Cambios guardados.", "exito");
   };
 
   const agregar = (datos: DatosPlantilla) =>

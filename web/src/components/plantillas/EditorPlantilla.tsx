@@ -108,6 +108,43 @@ function FilaVariable({
   );
 }
 
+/** Copiar, y según de quién sea, eliminarla o dejar de usarla. */
+function Acciones({
+  plantilla,
+  ocupado,
+  onDuplicar,
+  onEliminar,
+  onDescartar,
+}: Readonly<{
+  plantilla: Plantilla;
+  ocupado: boolean;
+  onDuplicar: () => void;
+  onEliminar: () => void;
+  onDescartar: (descartada: boolean) => void;
+}>) {
+  return (
+    <div className="-ml-3 flex flex-wrap gap-1">
+      <button type="button" disabled={ocupado} onClick={onDuplicar} className={cn(ACCION, "text-primary-hover hover:bg-primary-subtle")}>
+        {plantilla.deTrato ? "Hacer una copia" : "Duplicar"}
+      </button>
+      {plantilla.deTrato ? (
+        <button
+          type="button"
+          disabled={ocupado}
+          onClick={() => onDescartar(!plantilla.descartada)}
+          className={cn(ACCION, plantilla.descartada ? "text-primary-hover hover:bg-primary-subtle" : "text-ink-secondary hover:bg-sunken")}
+        >
+          {plantilla.descartada ? "Volver a usarla" : "No usar esta plantilla"}
+        </button>
+      ) : (
+        <button type="button" disabled={ocupado} onClick={onEliminar} className={cn(ACCION, "text-danger-text hover:bg-danger-subtle")}>
+          Eliminar
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * Una plantilla: cómo se manda, el texto y con qué se completa cada variable.
  * Las propias que ya están en Meta no se editan (se copian), salvo el valor de
@@ -183,26 +220,13 @@ export function EditorPlantilla({
         >
           {explicacionDe(plantilla, conectada)}
         </output>
-        <div className="-ml-3 flex flex-wrap gap-1">
-          <button type="button" disabled={ocupado} onClick={onDuplicar} className={cn(ACCION, "text-primary-hover hover:bg-primary-subtle")}>
-            {plantilla.deTrato ? "Hacer una copia" : "Duplicar"}
-          </button>
-          {!plantilla.deTrato && (
-            <button type="button" disabled={ocupado} onClick={onEliminar} className={cn(ACCION, "text-danger-text hover:bg-danger-subtle")}>
-              Eliminar
-            </button>
-          )}
-          {plantilla.deTrato && (
-            <button
-              type="button"
-              disabled={ocupado}
-              onClick={() => onDescartar(!plantilla.descartada)}
-              className={cn(ACCION, plantilla.descartada ? "text-primary-hover hover:bg-primary-subtle" : "text-ink-secondary hover:bg-sunken")}
-            >
-              {plantilla.descartada ? "Volver a usarla" : "No usar esta plantilla"}
-            </button>
-          )}
-        </div>
+        <Acciones
+          plantilla={plantilla}
+          ocupado={ocupado}
+          onDuplicar={onDuplicar}
+          onEliminar={onEliminar}
+          onDescartar={onDescartar}
+        />
       </div>
 
       {plantilla.deTrato && modificada && (
