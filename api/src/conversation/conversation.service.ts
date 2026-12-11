@@ -57,7 +57,7 @@ export const PREFIJO_JID_DE_PRUEBA = WEB_TEST_JID_PREFIX;
  * true si `remoteJid` es del banco de pruebas del Home (quien habla es el
  * propio dueño, no un cliente de WhatsApp) — el prefijo sólo lo arma
  * conversation.controller.ts a partir del usuario autenticado, así que un
- * remoteJid real de Baileys nunca puede tomar este valor.
+ * remoteJid real de WhatsApp nunca puede tomar este valor.
  */
 export function esConversacionDePrueba(remoteJid: string): boolean {
   return remoteJid.startsWith(WEB_TEST_JID_PREFIX);

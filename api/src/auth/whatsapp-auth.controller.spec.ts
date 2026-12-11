@@ -6,8 +6,6 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentsService } from '../agents/agents.service.js';
-import { WhatsappService } from '../whatsapp/whatsapp.service.js';
-import { AltaWhatsappService } from './alta-whatsapp.service.js';
 import { AuthService } from './auth.service.js';
 import { CodigoAccesoService } from './codigo-acceso.service.js';
 import { EmailRecuperacionService } from './email-recuperacion.service.js';
@@ -29,11 +27,9 @@ async function crearApp() {
     controllers: [WhatsappAuthController],
     providers: [
       { provide: AuthService, useValue: { issueSessionToken: vi.fn().mockResolvedValue('jwt') } },
-      { provide: AltaWhatsappService, useValue: {} },
       { provide: CodigoAccesoService, useValue: codigos },
       { provide: LoginWhatsappService, useValue: logins },
       { provide: EmailRecuperacionService, useValue: emailsRecuperacion },
-      { provide: WhatsappService, useValue: {} },
       { provide: AgentsService, useValue: { findByUserId: vi.fn().mockResolvedValue({ id: 'agent-1' }) } },
       { provide: ConfigService, useValue: { get: (clave: string) => valores[clave] } },
     ],

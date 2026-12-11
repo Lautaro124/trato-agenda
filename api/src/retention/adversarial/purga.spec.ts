@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { CheckpointerService } from '../../conversation/checkpointer.provider.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
-import type { WhatsappService } from '../../whatsapp/whatsapp.service.js';
 import { RetentionService } from '../retention.service.js';
 
 function servicioConDatos(altasPendientes: { id: string }[] = []) {
@@ -22,7 +21,6 @@ function servicioConDatos(altasPendientes: { id: string }[] = []) {
       }),
     },
     user: {
-      findMany: vi.fn().mockResolvedValue(altasPendientes),
       deleteMany: vi.fn().mockResolvedValue({ count: altasPendientes.length }),
     },
     venta: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -33,9 +31,7 @@ function servicioConDatos(altasPendientes: { id: string }[] = []) {
   const deleteThread = vi.fn().mockResolvedValue(undefined);
   const checkpointer = { saver: { deleteThread } } as unknown as CheckpointerService;
 
-  const whatsapp = { descartar: vi.fn().mockResolvedValue(undefined) } as unknown as WhatsappService;
-
-  return { servicio: new RetentionService(prisma, checkpointer, whatsapp), prisma, deleteThread, whatsapp };
+  return { servicio: new RetentionService(prisma, checkpointer), prisma, deleteThread };
 }
 
 describe('purga de retención — adversarial (matriz E)', () => {
@@ -56,14 +52,13 @@ describe('purga de retención — adversarial (matriz E)', () => {
     expect(prisma.conversation.findMany).toHaveBeenCalledTimes(2);
   });
 
-  it('descarta las altas por WhatsApp sin terminar: cierra su socket y borra sólo usuarios sin identidad', async () => {
-    const { servicio, prisma, whatsapp } = servicioConDatos([{ id: 'alta-1' }]);
+  it('borra las altas por WhatsApp que nunca terminaron: sólo usuarios sin identidad', async () => {
+    const { servicio, prisma } = servicioConDatos([{ id: 'alta-1' }]);
 
     await servicio.purgar();
 
-    expect(whatsapp.descartar).toHaveBeenCalledWith('alta-1');
     const where = vi.mocked(prisma.user.deleteMany).mock.calls[0][0]!.where!;
-    expect(where).toMatchObject({ googleId: null, phoneNumber: null, id: { in: ['alta-1'] } });
+    expect(where).toMatchObject({ googleId: null, phoneNumber: null });
   });
 
   it('un fallo al borrar un checkpoint no aborta la purga del resto', async () => {

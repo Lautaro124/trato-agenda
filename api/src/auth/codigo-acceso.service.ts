@@ -51,11 +51,10 @@ export function emailConCodigo(codigo: string): { asunto: string; texto: string 
 }
 
 /**
- * Volver a entrar al panel con una cuenta de WhatsApp. El código sale por los
- * dos canales que la cuenta probó tener: el chat propio del titular ("Vos"),
- * por la sesión de Baileys que atiende a sus clientes, y el email de
- * recuperación verificado (LAU-109), que no depende de esa sesión. Con
- * WhatsApp desconectado alcanza con el email.
+ * Volver a entrar al panel con una cuenta de WhatsApp. El código sale por el
+ * email de recuperación verificado (LAU-109) y, si el proveedor del comercio
+ * puede escribirle a su propio número, por el chat propio del titular ("Vos").
+ * La API oficial no puede, así que hoy sólo sale por email.
  *
  * Nunca revela si un número tiene cuenta: pedir un código contesta igual en
  * los dos casos. Se guarda sólo el hash, vence a los 10 minutos, admite 5

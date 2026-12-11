@@ -97,7 +97,7 @@ export type Env = {
   WHATSAPP_ESCRIBIENDO_VENCE_SEGUNDOS: number;
   /**
    * App de Meta para la API oficial de WhatsApp (Cloud API con Embedded
-   * Signup). Las cuatro van juntas; vacías = sólo Baileys, como siempre. El id
+   * Signup). Las cuatro van juntas; vacías = no se puede conectar WhatsApp. El id
    * de la app y el de la configuración son públicos (los usa el SDK del
    * navegador); el secreto y el token de verificación, no.
    */

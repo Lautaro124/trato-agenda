@@ -5,7 +5,7 @@
  * igual que agenda-rules.ts o subscription.rules.ts.
  *
  * El problema que resuelven: `User.phoneNumber` guarda los dígitos que entrega
- * Baileys, y en Argentina WhatsApp mete un 9 entre el código de país y el
+ * WhatsApp, y en Argentina WhatsApp mete un 9 entre el código de país y el
  * número (5491122334455) que nadie dicta cuando dice su teléfono. México tiene
  * el mismo caso con el 1 de los números viejos. Sin esto, quien escribe su
  * número como lo dice no encuentra su cuenta.
