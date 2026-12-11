@@ -30,6 +30,8 @@ type MotivoRechazo = "promocion" | "formato" | "contenido" | "otro";
 export type Plantilla = {
   id: string;
   deTrato: boolean;
+  /** Una de Trato que el dueño eligió no usar o reemplazó por la suya. */
+  descartada: boolean;
   nombre: string;
   envio: Envio;
   texto: string;
@@ -103,7 +105,12 @@ const ETIQUETAS_ESTADO: Record<EstadoPlantilla, { texto: string; tono: Tono }> =
   sin_verificar: { texto: "Sin confirmar", tono: "neutral" },
 };
 
-export function etiquetaDeEstado({ estado, deTrato }: Pick<Plantilla, "estado" | "deTrato">): { texto: string; tono: Tono } {
+export function etiquetaDeEstado({
+  estado,
+  deTrato,
+  descartada,
+}: Pick<Plantilla, "estado" | "deTrato" | "descartada">): { texto: string; tono: Tono } {
+  if (descartada) return { texto: "No la usás", tono: "neutral" };
   if (deTrato && estado === "no_existe") return { texto: "Sin preparar", tono: "warning" };
   return ETIQUETAS_ESTADO[estado] ?? ETIQUETAS_ESTADO.no_disponible;
 }
@@ -115,29 +122,32 @@ const RECHAZOS: Record<MotivoRechazo, string> = {
   otro: "Meta la rechazó. Revisá el texto y volvé a mandarla a revisión.",
 };
 
-export function explicacionDe({ estado, deTrato, rechazo }: Plantilla, conectada: boolean): string {
+export function explicacionDe({ estado, deTrato, descartada, rechazo }: Plantilla, conectada: boolean): string {
+  if (descartada) return "Elegiste no usarla: no aparece en los chats ni sale en los avisos de pago. Podés volver a usarla cuando quieras.";
   switch (estado) {
     case "borrador":
       return "Todavía no se puede usar. Cuando esté lista, mandala a revisión.";
     case "aprobada":
       return deTrato
-        ? "Meta la aprobó. Para cambiar el texto, hacé una copia."
+        ? "Meta la aprobó. Si cambiás el texto, se guarda como una plantilla tuya que Meta tiene que revisar, y ésta deja de usarse."
         : "Meta la aprobó. Para cambiar el texto, duplicala y mandá la copia a revisión. Ésta se puede seguir usando.";
     case "pendiente":
       return "Meta la está revisando. Todavía no se puede usar.";
     case "rechazada":
-      return deTrato ? "Meta la rechazó. Podés hacer una copia y cambiar el texto." : RECHAZOS[rechazo ?? "otro"];
+      return deTrato ? "Meta la rechazó. Podés cambiar el texto: se guarda como una plantilla tuya." : RECHAZOS[rechazo ?? "otro"];
     case "pausada":
       return "Meta la pausó. No se puede usar hasta que la reactive.";
     case "deshabilitada":
-      return "Meta la deshabilitó y ya no se puede usar. Podés hacer una copia y cambiar el texto.";
+      return deTrato
+        ? "Meta la deshabilitó y ya no se puede usar. Podés cambiar el texto: se guarda como una plantilla tuya."
+        : "Meta la deshabilitó y ya no se puede usar. Podés hacer una copia y cambiar el texto.";
     case "no_existe":
       return deTrato
-        ? "Trato ya tiene el texto. Preparala para que Meta la revise."
+        ? "Trato ya tiene el texto. Preparala para que Meta la revise, o cambiala a tu gusto."
         : "No la encontramos en tu cuenta de Meta. Podés volver a mandarla a revisión.";
     case "otra_categoria":
       return deTrato
-        ? "Meta le cambió la categoría y el costo, así que no la usamos. Podés hacer una copia y cambiar el texto."
+        ? "Meta le cambió la categoría y el costo, así que no la usamos. Podés cambiar el texto: se guarda como una plantilla tuya."
         : "Meta le cambió la categoría y el costo, así que no la usamos. Cambiá el texto para que no parezca una promoción y volvé a mandarla a revisión.";
     case "incompatible":
       return "En tu cuenta de Meta hay una plantilla con este nombre y otro texto. No la usamos para no mandar datos equivocados.";
@@ -152,9 +162,12 @@ export function explicacionDe({ estado, deTrato, rechazo }: Plantilla, conectada
 
 const EDITABLES: ReadonlySet<string> = new Set(["borrador", "rechazada", "no_existe", "otra_categoria"]);
 
-/** Copia de `esEditable` en la API, sólo para las propias. */
-export function esEditable({ deTrato, estado }: Pick<Plantilla, "deTrato" | "estado">): boolean {
-  return !deTrato && EDITABLES.has(estado);
+/**
+ * Copia de `esEditable` en la API para las propias. Las de Trato se editan si
+ * no están descartadas: el cambio se guarda como una propia nueva (personalizar).
+ */
+export function esEditable({ deTrato, descartada, estado }: Pick<Plantilla, "deTrato" | "descartada" | "estado">): boolean {
+  return deTrato ? !descartada : EDITABLES.has(estado);
 }
 
 const VARIABLE = /\{\w+\}/g;
@@ -286,6 +299,19 @@ export function eliminarPlantilla(id: string): Promise<void> {
 
 export function mandarARevision(id: string): Promise<Plantilla> {
   return postarJson(`${RUTA}/${encodeURIComponent(id)}/revision`, {});
+}
+
+/** Sólo las de Trato: guarda el cambio como una propia nueva y la de Trato deja de usarse. */
+export function personalizarPlantilla(
+  id: string,
+  { nombre, envio, texto }: DatosPlantilla,
+): Promise<{ plantilla: Plantilla; activaPago: string | null }> {
+  return postarJson(`${RUTA}/${encodeURIComponent(id)}/personalizar`, { nombre, envio, texto });
+}
+
+/** Sólo las de Trato: dejar de usarla o volver a usarla. */
+export function descartarPlantilla(id: string, descartada: boolean): Promise<{ descartada: boolean; activaPago: string | null }> {
+  return poner(`${RUTA}/${encodeURIComponent(id)}/descartada`, { descartada });
 }
 
 export function activarPlantilla(id: string, activa: boolean): Promise<{ activaPago: string | null }> {

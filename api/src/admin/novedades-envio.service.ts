@@ -2,6 +2,7 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@ne
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import { EmailService } from '../email/email.service.js';
+import type { DestinatarioBaja } from '../novedades/baja-token.js';
 import { NovedadesService } from '../novedades/novedades.service.js';
 import { renderNovedades } from '../novedades/plantilla.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -18,8 +19,35 @@ const UN_DIA_MS = 24 * 60 * 60_000;
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+type EnvioPendiente = {
+  user: { id: string; name: string | null; email: string | null; googleId: string | null; novedadesBajaAt: Date | null } | null;
+  miembro: { id: string; nombre: string; email: string; passwordHash: string | null; novedadesBajaAt: Date | null } | null;
+};
+
 /**
- * Manda de a poco las ediciones de novedades encoladas desde el panel. Lleva
+ * A quién y cómo se le manda, releído al momento de mandar. Null si ya no
+ * corresponde: se dio de baja, perdió el email o la cuenta de Google, o el
+ * miembro ya no tiene acceso.
+ */
+export function aDestino({ user, miembro }: EnvioPendiente): {
+  email: string;
+  nombre: string | null;
+  baja: DestinatarioBaja;
+} | null {
+  if (user) {
+    if (!user.email || !user.googleId || user.novedadesBajaAt) return null;
+    return { email: user.email, nombre: user.name, baja: { tipo: 'cuenta', id: user.id } };
+  }
+  if (miembro) {
+    if (!miembro.passwordHash || miembro.novedadesBajaAt) return null;
+    return { email: miembro.email, nombre: miembro.nombre, baja: { tipo: 'miembro', id: miembro.id } };
+  }
+  return null;
+}
+
+/**
+ * Manda de a poco las ediciones de novedades encoladas desde el panel, a
+ * cuentas y a miembros de equipo. Lleva
  * el estado en EnvioNovedad, así que un reinicio retoma donde quedó y nadie
  * recibe dos veces la misma edición. Respeta NOVEDADES_MAX_POR_DIA (ventana
  * de 24 h) por debajo del límite diario de Gmail.
@@ -80,7 +108,11 @@ export class NovedadesEnvioService implements OnModuleInit, OnModuleDestroy {
             where: { edicionId: edicion.id, estado: 'pendiente' },
             orderBy: { createdAt: 'asc' },
             take: cupo,
-            select: { id: true, user: { select: { id: true, name: true, email: true, googleId: true, novedadesBajaAt: true } } },
+            select: {
+              id: true,
+              user: { select: { id: true, name: true, email: true, googleId: true, novedadesBajaAt: true } },
+              miembro: { select: { id: true, nombre: true, email: true, passwordHash: true, novedadesBajaAt: true } },
+            },
           })
         : [];
 
@@ -92,8 +124,8 @@ export class NovedadesEnvioService implements OnModuleInit, OnModuleDestroy {
         if (sigue === 0) return;
         if (i > 0 && pausaMs > 0) await esperar(pausaMs);
 
-        const { user } = envio;
-        if (!user.email || !user.googleId || user.novedadesBajaAt) {
+        const destino = aDestino(envio);
+        if (!destino) {
           await this.prisma.$transaction([
             this.prisma.envioNovedad.update({ where: { id: envio.id }, data: { estado: 'omitido' } }),
             this.prisma.edicionNovedades.update({ where: { id: edicion.id }, data: { total: { decrement: 1 } } }),
@@ -101,16 +133,16 @@ export class NovedadesEnvioService implements OnModuleInit, OnModuleDestroy {
           continue;
         }
 
-        const urls = this.novedades.urlsDeBaja(user.id);
+        const urls = this.novedades.urlsDeBaja(destino.baja);
         let ok = false;
         try {
           const email = renderNovedades(
             contenido,
-            { nombre: user.name, urlBaja: urls.pagina },
+            { nombre: destino.nombre, urlBaja: urls.pagina },
             { origenesHttp: this.novedades.origenesHttp(), urlLogo: this.novedades.urlLogo() },
           );
           ok = await this.emails.enviar({
-            para: user.email,
+            para: destino.email,
             asunto: email.asunto,
             texto: email.texto,
             html: email.html,

@@ -68,6 +68,11 @@ model User {
   /// emails de la cuenta (códigos de acceso, avisos de seguridad).
   novedadesBajaAt DateTime?
 
+  /// Plantillas de WhatsApp de Trato (ids de PLANTILLAS_DE_TRATO) que la cuenta
+  /// decidió no usar, o que reemplazó por una versión propia. No se mandan ni
+  /// se activan hasta que vuelva a elegirlas.
+  plantillasTratoDescartadas String[] @default([])
+
   canalWhatsapp         CanalWhatsapp?
   avisosPago            AvisoPago[]
   plantillasWhatsapp    PlantillaWhatsapp[]
@@ -792,7 +797,8 @@ model Notificacion {
 
   /// "venta_pagada" | "pedido_manual" | "stock_bajo" | "stock_agotado" |
   /// "consulta_derivada" | "mercadopago_desconectado" | "whatsapp_desconectado" |
-  /// "cupo_chats"
+  /// "cupo_chats" | "aviso_pago_no_enviado" | "plantilla_no_entregada" |
+  /// "configurar_plantillas"
   tipo   String
   titulo String
   cuerpo String
@@ -860,15 +866,19 @@ model EdicionNovedades {
   @@index([estado])
 }
 
-/// A qué cuenta se le manda (o mandó) cada edición. La fila única evita mandar
-/// dos veces la misma edición a la misma cuenta, aunque la API se reinicie. No
-/// guarda la dirección: se lee del usuario al momento de mandar.
+/// A quién se le manda (o mandó) cada edición: una cuenta (`userId`) o un
+/// miembro de un equipo (`miembroId`), exactamente uno de los dos (lo exige un
+/// CHECK de la migración). La fila única evita mandar dos veces la misma
+/// edición a la misma persona, aunque la API se reinicie. No guarda la
+/// dirección: se lee de la cuenta o del miembro al momento de mandar.
 model EnvioNovedad {
   id        String           @id @default(cuid())
   edicionId String
   edicion   EdicionNovedades @relation(fields: [edicionId], references: [id], onDelete: Cascade)
-  userId    String
-  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  miembroId String?
+  miembro   MiembroEquipo?   @relation(fields: [miembroId], references: [id], onDelete: Cascade)
 
   /// "pendiente" | "enviado" | "fallido" | "omitido" (se dio de baja o ya no tiene email).
   estado    String    @default("pendiente")
@@ -876,6 +886,7 @@ model EnvioNovedad {
   createdAt DateTime  @default(now())
 
   @@unique([edicionId, userId])
+  @@unique([edicionId, miembroId])
   @@index([edicionId, estado])
 }
 
@@ -1383,7 +1394,12 @@ model MiembroEquipo {
   sesionVersion  Int       @default(0)
   ultimoAccesoAt DateTime?
 
-  invitaciones InvitacionEquipo[]
+  /// Se dio de baja de los emails de novedades (como `User.novedadesBajaAt`).
+  /// Sólo los reciben los miembros que ya eligieron su contraseña.
+  novedadesBajaAt DateTime?
+
+  invitaciones    InvitacionEquipo[]
+  enviosNovedades EnvioNovedad[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

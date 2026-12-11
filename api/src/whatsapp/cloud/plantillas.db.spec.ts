@@ -227,6 +227,63 @@ describe.skipIf(!hayBaseDePrueba)('Plantillas (Postgres)', () => {
       expect((await plantillas.configuracion(userId)).activaPago).toBeNull();
     });
 
+    it('una de Trato descartada no se manda ni se activa, y se puede volver a usar', async () => {
+      const { userId, plantillas, sesion, estados } = await cuenta();
+      const otra = await cuenta();
+      estados.set('payment_received', 'aprobada');
+      await plantillas.activar(userId, 'trato-pago', true);
+
+      expect(await plantillas.descartar(userId, 'trato-pago', true)).toEqual({ descartada: true, activaPago: null });
+      // Dos veces no la repite.
+      await plantillas.descartar(userId, 'trato-pago', true);
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).plantillasTratoDescartadas).toEqual(['trato-pago']);
+      const lista = (await plantillas.configuracion(userId)).plantillas;
+      expect(lista.find(({ id }) => id === 'trato-pago')).toMatchObject({ descartada: true });
+      expect(lista.find(({ id }) => id === 'trato-retomar')).toMatchObject({ descartada: false });
+      expect(await plantillas.paraEnviar(userId, 'trato-pago', sesion as unknown as SesionCloud)).toBeNull();
+      await expect(plantillas.activar(userId, 'trato-pago', true)).rejects.toThrow('no usar');
+      await expect(plantillas.mandarARevision(userId, 'trato-pago')).rejects.toThrow('no usar');
+      // Lo de una cuenta no toca a la otra.
+      expect((await otra.plantillas.configuracion(otra.userId)).plantillas.every(({ descartada }) => !descartada)).toBe(true);
+      // Sólo las de Trato.
+      const propia = await plantillas.crear(userId, { nombre: 'Mía', envio: 'manual', texto: 'Hola.' });
+      await expect(plantillas.descartar(userId, propia.id, true)).rejects.toThrow('No encontramos');
+
+      await plantillas.descartar(userId, 'trato-pago', false);
+      expect(await plantillas.paraEnviar(userId, 'trato-pago', sesion as unknown as SesionCloud)).toMatchObject({ id: 'trato-pago' });
+      expect(await plantillas.activar(userId, 'trato-pago', true)).toEqual({ activaPago: 'trato-pago' });
+    });
+
+    it('personalizar una de Trato crea una propia en borrador y descarta la original', async () => {
+      const { userId, plantillas, estados } = await cuenta();
+      estados.set('payment_received', 'aprobada');
+      await plantillas.activar(userId, 'trato-pago', true);
+
+      const { plantilla, activaPago } = await plantillas.personalizar(userId, 'trato-pago', {
+        nombre: 'Pago aprobado ',
+        envio: 'pago',
+        texto: 'Hola, {nombre}. Recibimos tu pago de {total}.\r\nGracias.',
+      });
+      expect(plantilla).toMatchObject({
+        deTrato: false,
+        descartada: false,
+        nombre: 'Pago aprobado',
+        estado: 'borrador',
+        texto: 'Hola, {nombre}. Recibimos tu pago de {total}.\nGracias.',
+      });
+      // El aviso de pago no sigue con una que el dueño dejó de usar.
+      expect(activaPago).toBeNull();
+      const lista = (await plantillas.configuracion(userId)).plantillas;
+      expect(lista.map(({ id, descartada }) => ({ id, descartada }))).toEqual([
+        { id: plantilla.id, descartada: false },
+        { id: 'trato-pago', descartada: true },
+        { id: 'trato-retomar', descartada: false },
+      ]);
+      await expect(plantillas.personalizar(userId, plantilla.id, { nombre: 'x', envio: 'manual', texto: 'y' })).rejects.toThrow(
+        'No encontramos',
+      );
+    });
+
     it('las variables no se repiten, no pisan las de Trato y en uso no se borran', async () => {
       const { userId, plantillas } = await cuenta();
       const nueva = { etiqueta: 'Punto de retiro', tipo: 'fija', valor: ' San Martín\n450 ' } as const;
@@ -298,10 +355,13 @@ describe.skipIf(!hayBaseDePrueba)('Plantillas (Postgres)', () => {
     });
 
     it('sólo manda las manuales aprobadas, por la API oficial', async () => {
-      const { envios, userId, chat, pedido, antes, sesion, estados, nombreMeta, id, canal } = await lista();
+      const { envios, plantillas, userId, chat, pedido, antes, sesion, estados, nombreMeta, id, canal } = await lista();
       estados.set('payment_received', 'aprobada');
       await expect(envios.enviar(userId, chat, { ...pedido(), plantillaId: 'trato-pago' }, antes)).rejects.toThrow('no se puede');
       await expect(envios.enviar(userId, chat, { ...pedido(), plantillaId: 'nada' }, antes)).rejects.toThrow('no se puede');
+      estados.set('trato_follow_up_v1', 'aprobada');
+      await plantillas.descartar(userId, 'trato-retomar', true);
+      await expect(envios.enviar(userId, chat, { ...pedido(), plantillaId: 'trato-retomar' }, antes)).rejects.toThrow('no se puede');
       for (const estado of ['pendiente', 'pausada', 'otra_categoria', 'incompatible']) {
         estados.set(await nombreMeta(id), estado);
         await expect(envios.enviar(userId, chat, pedido(), antes)).rejects.toThrow('ya no deja usar');

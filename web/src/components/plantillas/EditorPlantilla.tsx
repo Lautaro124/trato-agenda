@@ -108,10 +108,48 @@ function FilaVariable({
   );
 }
 
+/** Copiar, y según de quién sea, eliminarla o dejar de usarla. */
+function Acciones({
+  plantilla,
+  ocupado,
+  onDuplicar,
+  onEliminar,
+  onDescartar,
+}: Readonly<{
+  plantilla: Plantilla;
+  ocupado: boolean;
+  onDuplicar: () => void;
+  onEliminar: () => void;
+  onDescartar: (descartada: boolean) => void;
+}>) {
+  return (
+    <div className="-ml-3 flex flex-wrap gap-1">
+      <button type="button" disabled={ocupado} onClick={onDuplicar} className={cn(ACCION, "text-primary-hover hover:bg-primary-subtle")}>
+        {plantilla.deTrato ? "Hacer una copia" : "Duplicar"}
+      </button>
+      {plantilla.deTrato ? (
+        <button
+          type="button"
+          disabled={ocupado}
+          onClick={() => onDescartar(!plantilla.descartada)}
+          className={cn(ACCION, plantilla.descartada ? "text-primary-hover hover:bg-primary-subtle" : "text-ink-secondary hover:bg-sunken")}
+        >
+          {plantilla.descartada ? "Volver a usarla" : "No usar esta plantilla"}
+        </button>
+      ) : (
+        <button type="button" disabled={ocupado} onClick={onEliminar} className={cn(ACCION, "text-danger-text hover:bg-danger-subtle")}>
+          Eliminar
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * Una plantilla: cómo se manda, el texto y con qué se completa cada variable.
- * Las de Trato y las que ya están en Meta no se editan (se copian), salvo el
- * valor de las variables fijas.
+ * Las propias que ya están en Meta no se editan (se copian), salvo el valor de
+ * las variables fijas. Las de Trato se pueden cambiar: al guardar se vuelven
+ * una propia nueva. También se pueden dejar de usar.
  */
 export function EditorPlantilla({
   plantilla,
@@ -119,6 +157,7 @@ export function EditorPlantilla({
   negocio,
   conectada,
   activa,
+  modificada,
   ocupado,
   insertar,
   onCambio,
@@ -128,12 +167,15 @@ export function EditorPlantilla({
   onEliminar,
   onRevision,
   onActivar,
+  onDescartar,
 }: Readonly<{
   plantilla: Plantilla;
   variables: VariablePropia[];
   negocio: string;
   conectada: boolean;
   activa: boolean;
+  /** Tiene cambios sin guardar. */
+  modificada: boolean;
   ocupado: boolean;
   insertar: Ref<InsertarDato>;
   onCambio: (cambios: Partial<DatosPlantilla>) => void;
@@ -143,12 +185,15 @@ export function EditorPlantilla({
   onEliminar: () => void;
   onRevision: () => void;
   onActivar: (activa: boolean) => void;
+  onDescartar: (descartada: boolean) => void;
 }>) {
   const editable = esEditable(plantilla);
   const { texto: estado, tono } = etiquetaDeEstado(plantilla);
   const usadas = [...new Set(variablesUsadas(plantilla.texto))];
   const problema = editable ? problemaDe(plantilla, variables) : null;
-  const sinPreparar = plantilla.deTrato && plantilla.estado === "no_existe";
+  // Una de Trato sin cambios se prepara tal cual; cambiada, se manda como una propia nueva.
+  const sinPreparar = plantilla.deTrato && !plantilla.descartada && !modificada && plantilla.estado === "no_existe";
+  const conRevision = plantilla.deTrato ? sinPreparar || (editable && modificada) : editable;
   let textoRevision = sinPreparar ? "Preparar plantilla" : "Mandar a revisión";
   if (ocupado) textoRevision = "Un momento…";
   const largo = plantilla.texto.trim().length;
@@ -175,17 +220,20 @@ export function EditorPlantilla({
         >
           {explicacionDe(plantilla, conectada)}
         </output>
-        <div className="-ml-3 flex flex-wrap gap-1">
-          <button type="button" disabled={ocupado} onClick={onDuplicar} className={cn(ACCION, "text-primary-hover hover:bg-primary-subtle")}>
-            {plantilla.deTrato ? "Hacer una copia para editar" : "Duplicar"}
-          </button>
-          {!plantilla.deTrato && (
-            <button type="button" disabled={ocupado} onClick={onEliminar} className={cn(ACCION, "text-danger-text hover:bg-danger-subtle")}>
-              Eliminar
-            </button>
-          )}
-        </div>
+        <Acciones
+          plantilla={plantilla}
+          ocupado={ocupado}
+          onDuplicar={onDuplicar}
+          onEliminar={onEliminar}
+          onDescartar={onDescartar}
+        />
       </div>
+
+      {plantilla.deTrato && modificada && (
+        <p className="rounded-sm bg-primary-subtle px-3 py-2.5 text-[13.5px] leading-[1.5] text-ink">
+          Al guardar, tus cambios quedan en una plantilla tuya y ésta de Trato deja de usarse.
+        </p>
+      )}
 
       {editable ? (
         <>
@@ -303,7 +351,7 @@ export function EditorPlantilla({
       )}
 
       {/* Si Meta la pausó estando activa, también se tiene que poder apagar. */}
-      {plantilla.envio === "pago" && (plantilla.estado === "aprobada" || activa) && (
+      {plantilla.envio === "pago" && !modificada && ((plantilla.estado === "aprobada" && !plantilla.descartada) || activa) && (
         <FilaInterruptor
           titulo="Usar esta plantilla"
           ayuda="Meta puede cobrarle cada mensaje entregado a tu cuenta de WhatsApp Business, según sus tarifas. Sólo se manda si la plantilla está aprobada."
@@ -312,14 +360,14 @@ export function EditorPlantilla({
         />
       )}
 
-      {plantilla.envio === "manual" && plantilla.estado === "aprobada" && (
+      {plantilla.envio === "manual" && plantilla.estado === "aprobada" && !plantilla.descartada && (
         <p className="border-t border-line pt-5 text-[13px] leading-[1.5] text-ink-secondary">
           Para mandarla, abrí el chat del cliente en Inicio y tomá el control. Si pasaron más de 24 horas desde su último
           mensaje, vas a ver el botón «Mandar plantilla».
         </p>
       )}
 
-      {(editable || sinPreparar) && (
+      {conRevision && (
         <div className="flex flex-col gap-3.5 border-t border-line pt-5">
           {problema && (
             <p role="alert" className="rounded-sm bg-danger-subtle px-3 py-2 text-[13.5px] font-semibold text-danger-text">
