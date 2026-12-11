@@ -58,7 +58,6 @@
     "resumen": "Autorizás a Trato desde Meta y elegís tu negocio y tu número.",
     "minutos": 3,
     "acceso": "duenio",
-    "vinculacion": "oficial",
     "bloques": [
       {
         "tipo": "parrafo",
@@ -82,47 +81,6 @@
         "items": [
           "Con la app WhatsApp Business: seguís usando la app en tu celular y Trato atiende al mismo tiempo. Necesitás la versión 2.24.17 o más nueva, y los grupos no se sincronizan.",
           "Un número sin la app: el número deja de funcionar en la app del celular y se atiende sólo desde Trato."
-        ]
-      }
-    ]
-  },
-  {
-    "slug": "vincular-whatsapp-qr",
-    "tema": "whatsapp",
-    "titulo": "Vincular tu WhatsApp con QR o código",
-    "resumen": "Como cuando abrís WhatsApp en la compu: escaneás un QR o pegás un código.",
-    "minutos": 2,
-    "acceso": "duenio",
-    "vinculacion": "qr",
-    "bloques": [
-      {
-        "tipo": "parrafo",
-        "texto": "Tu cuenta se conecta a WhatsApp como un dispositivo vinculado. Trato sólo lee los mensajes que le mandan al asistente: no accede al resto de tus chats."
-      },
-      {
-        "tipo": "subtitulo",
-        "texto": "Con el QR, desde la compu"
-      },
-      {
-        "tipo": "pasos",
-        "items": [
-          "Abrí el menú de tu cuenta, abajo en el menú lateral, y elegí «Vinculación».",
-          "Abrí WhatsApp en tu teléfono.",
-          "Entrá a «Dispositivos vinculados» y tocá «Vincular un dispositivo».",
-          "Apuntá la cámara al código que ves en Trato."
-        ]
-      },
-      {
-        "tipo": "subtitulo",
-        "texto": "Con un código, desde el mismo celular"
-      },
-      {
-        "tipo": "pasos",
-        "items": [
-          "En «Vinculación», elegí vincular con código y escribí tu número.",
-          "Copiá el código que te muestra Trato.",
-          "Tocá la notificación de WhatsApp que te llega. Si no aparece, entrá a «Dispositivos vinculados» › «Vincular un dispositivo» › «Vincular con el número de teléfono».",
-          "Pegá el código y volvé a Trato: se conecta sola."
         ]
       }
     ]
@@ -234,7 +192,6 @@
     "minutos": 2,
     "acceso": "asistente",
     "para": "ventas",
-    "vinculacion": "oficial",
     "bloques": [
       {
         "tipo": "parrafo",

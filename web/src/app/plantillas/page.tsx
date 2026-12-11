@@ -47,7 +47,7 @@ export default function PlantillasPage() {
   const { user, status } = useRequireSession();
   const router = useRouter();
   // Las plantillas son de la API oficial y hoy sólo tienen usos en ventas.
-  const disponible = user?.tipoAsistente === "ventas" && !user.vinculaConBaileys;
+  const disponible = user?.tipoAsistente === "ventas";
 
   useEffect(() => {
     if (status === "authenticated" && user && !disponible) router.replace("/inicio");
