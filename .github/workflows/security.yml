@@ -159,7 +159,7 @@ jobs:
             echo "Hallazgos ERROR: ${errores:-sin reporte}" >&2
             exit 1
           fi
-          echo "Sin hallazgos ERROR."
+          echo "Semgrep sin hallazgos bloqueantes."
 
       - name: Reporte de Semgrep
         if: always()
