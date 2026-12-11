@@ -40,8 +40,6 @@ export type Usuario = {
   puedeSumarEmailRecuperacion: boolean;
   /** Cuenta de WhatsApp sin Google ni email de recuperación: se le muestra el aviso para sumarlo. */
   debeSumarEmailRecuperacion: boolean;
-  /** Cuenta de antes de la API oficial: vincula por QR o código. Las nuevas sólo conectan WhatsApp Business. */
-  vinculaConBaileys: boolean;
   /** Puede entrar al panel de administrador (ADMIN_EMAILS). Sólo muestra el acceso: la API lo vuelve a chequear. */
   esAdmin: boolean;
   /** La sesión es de un empleado del equipo: su rol y qué secciones ve. Null para el dueño. */
@@ -159,9 +157,9 @@ export function telefonoVisible(telefono: string): string {
 }
 
 /**
- * Ya escaneó el QR: el número se escribe al abrir la sesión de WhatsApp, sea
- * una cuenta de Google o una creada sólo con WhatsApp. A esa cuenta no hay que
- * mandarla a /vincular. El admin tampoco necesita vincular: entra a administrar,
+ * Ya conectó WhatsApp: el número se escribe al conectarlo por la API oficial
+ * (o, en las cuentas de antes, al escanear el QR). A esa cuenta no hay que
+ * mandarla a /vincular durante el alta; si se desconectó, el panel se lo avisa. El admin tampoco necesita vincular: entra a administrar,
  * no a atender clientes; si quiere, igual puede hacerlo desde Vinculación.
  */
 export function yaVinculoWhatsapp(user: Usuario): boolean {

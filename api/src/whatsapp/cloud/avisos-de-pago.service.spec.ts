@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AvisoDePago, NotificacionesService } from '../../notificaciones/notificaciones.service.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
 import type { CanalesWhatsapp } from '../proveedor/canales.service.js';
-import type { WhatsappService } from '../whatsapp.service.js';
 import { AvisosDePago } from './avisos-de-pago.service.js';
 import { SinDestinatario, type CloudProveedor } from './cloud.proveedor.js';
 import { ErrorDeGraph } from './graph.client.js';
@@ -56,7 +55,6 @@ function crear() {
   };
   const canal = { proveedor: 'cloud', automatizacionPausada: false, generacion: 3, fallo: null };
   const canales = { estado: vi.fn(async () => canal), vigente: vi.fn().mockReturnValue(true) };
-  const whatsapp = { enviarAlCliente: vi.fn().mockResolvedValue(true) };
   const sesion = {
     userId: 'user-1',
     wabaId: '111',
@@ -81,12 +79,11 @@ function crear() {
   const servicio = new AvisosDePago(
     prisma as unknown as PrismaService,
     canales as unknown as CanalesWhatsapp,
-    whatsapp as unknown as WhatsappService,
     cloud as unknown as CloudProveedor,
     plantillas,
     notificaciones as unknown as NotificacionesService,
   );
-  return { servicio, filas, prisma, canal, canales, whatsapp, sesion, cloud, notificaciones, paraPago, variables };
+  return { servicio, filas, prisma, canal, canales, sesion, cloud, notificaciones, paraPago, variables };
 }
 
 function estado(extra: Partial<EstadoDeEnvio> = {}): EstadoDeEnvio {
@@ -103,19 +100,6 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('AvisosDePago.enviar', () => {
-  it('por Baileys sale como siempre, sin tocar nada de la API oficial', async () => {
-    const { servicio, canal, whatsapp, cloud, prisma, notificaciones } = crear();
-    canal.proveedor = 'baileys';
-    expect(await servicio.enviar(AVISO)).toBe(true);
-    expect(whatsapp.enviarAlCliente).toHaveBeenCalledExactlyOnceWith('user-1', AVISO.remoteJid, AVISO.texto);
-
-    whatsapp.enviarAlCliente.mockResolvedValue(false);
-    expect(await servicio.enviar(AVISO)).toBe(false);
-    expect(cloud.sesionVinculada).not.toHaveBeenCalled();
-    expect(prisma.avisoPago.createMany).not.toHaveBeenCalled();
-    expect(notificaciones.avisar).not.toHaveBeenCalled();
-  });
-
   it('con la ventana abierta manda el texto del dueño y no mira la plantilla', async () => {
     const { servicio, sesion, filas, prisma } = crear();
     sesion.ventanaAbierta.mockResolvedValue(true);

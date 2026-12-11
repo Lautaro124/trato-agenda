@@ -14,14 +14,13 @@ export type PerfilGoogle = {
 
 /**
  * Payload de los JWT propios: nada sensible, sólo para identificar al usuario.
- * `tipo` separa la sesión de los tokens cortos de un paso intermedio (el alta
- * por WhatsApp antes de escanear, o conectar Google a una cuenta existente):
- * esos nunca valen como sesión.
+ * `tipo` separa la sesión de los tokens cortos de un paso intermedio (conectar
+ * Google a una cuenta existente): esos nunca valen como sesión.
  */
 export type JwtPayload = {
   sub: string;
   email?: string | null;
-  tipo?: 'alta' | 'conectar';
+  tipo?: 'conectar';
   /**
    * `User.sesionVersion` al emitir la sesión. Las sesiones firmadas antes de
    * que existiera no lo traen y cuentan como 0: siguen valiendo hasta el
@@ -49,13 +48,11 @@ export type UsuarioPublico = Pick<User, 'id' | 'email' | 'name' | 'avatarUrl' | 
   /** Si la API puede mandar emails y la cuenta tiene WhatsApp: sin eso la web no ofrece sumar uno de recuperación. */
   puedeSumarEmailRecuperacion: boolean;
   /**
-   * Cuenta de WhatsApp sin Google ni email de recuperación: su único camino
-   * para recuperar el acceso es la sesión de Baileys. La web le muestra el
-   * aviso para sumar un email (LAU-109).
+   * Cuenta de WhatsApp sin Google ni email de recuperación: sin ese email no
+   * tiene cómo recuperar el acceso. La web le muestra el aviso para sumar uno
+   * (LAU-109).
    */
   debeSumarEmailRecuperacion: boolean;
-  /** Cuenta vieja que vincula por QR o código; las nuevas sólo conectan por la API oficial. */
-  vinculaConBaileys: boolean;
   /** Puede entrar al panel de administrador (ADMIN_EMAILS). Sólo muestra el acceso: la API lo vuelve a chequear. */
   esAdmin: boolean;
   /** La sesión es de un empleado: qué rol tiene y qué secciones ve. Null para el dueño. */
@@ -98,7 +95,6 @@ export function aUsuarioPublico(
     tutorialesVistos: tutorialesVistos(user.tutorialesVistos),
     puedeSumarEmailRecuperacion: emailDisponible && user.phoneNumber !== null,
     debeSumarEmailRecuperacion: debeSumarEmailRecuperacion(user, emailDisponible),
-    vinculaConBaileys: user.vinculaConBaileys,
     esAdmin,
     miembro: null,
   };

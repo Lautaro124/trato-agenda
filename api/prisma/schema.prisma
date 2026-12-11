@@ -68,12 +68,6 @@ model User {
   /// emails de la cuenta (códigos de acceso, avisos de seguridad).
   novedadesBajaAt DateTime?
 
-  /// Cuenta de antes de la API oficial que ya usaba WhatsApp por QR o código
-  /// (Baileys): sólo esas pueden volver a vincular así. Las nuevas conectan
-  /// WhatsApp Business por Embedded Signup.
-  vinculaConBaileys Boolean @default(false)
-
-  whatsappSession       WhatsappSession?
   canalWhatsapp         CanalWhatsapp?
   avisosPago            AvisoPago[]
   plantillasWhatsapp    PlantillaWhatsapp[]
@@ -116,55 +110,6 @@ model User {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-}
-
-/// Sesión de WhatsApp (Baileys) vinculada a un usuario. Un usuario vincula un
-/// único número por ahora, de ahí el 1:1.
-model WhatsappSession {
-  id     String @id @default(cuid())
-  userId String @unique
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  /// `{ creds }` de Baileys serializado con BufferJSON y cifrado con
-  /// AES-256-GCM (token-crypto.ts), igual que googleRefreshToken. Las claves
-  /// de Signal viven aparte, una por fila en WhatsappClave. Una fila de antes
-  /// de LAU-18 trae `{ creds, keys }` entero: se parte en filas la primera vez
-  /// que se carga (whatsapp-auth-state.ts).
-  authState String
-
-  claves WhatsappClave[]
-
-  /// Número vinculado (sin '+'), recién disponible cuando abre la conexión.
-  phoneNumber String?
-
-  /// Espejo de creds.registered: si es true, al reiniciar la API se reconecta
-  /// esta sesión sin pedir un QR nuevo.
-  registered Boolean @default(false)
-
-  linkedAt  DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-}
-
-/// Una clave de Signal de una sesión de WhatsApp (pre-keys, sesiones con cada
-/// contacto, sender keys, app-state…). Antes iban todas en un solo blob que se
-/// reescribía entero en cada mensaje; así cada `keys.set` toca sólo las filas
-/// que cambiaron. Cuelga de la sesión y no del usuario: todo lo que borra la
-/// sesión (desvincular, un QR vencido, la baja de la cuenta) se lleva sus claves.
-model WhatsappClave {
-  userId String
-  sesion WhatsappSession @relation(fields: [userId], references: [userId], onDelete: Cascade)
-
-  /// Tipo de clave de Baileys (`SignalDataTypeMap`): "pre-key", "session"…
-  categoria String
-  /// Id de la clave dentro de su categoría.
-  clave     String
-  /// El valor serializado con BufferJSON y cifrado con AES-256-GCM, uno por uno.
-  valor     String
-
-  updatedAt DateTime @updatedAt
-
-  @@id([userId, categoria, clave])
 }
 
 /// Config del agente personalizado de un usuario, generada por el meta-agente
@@ -253,7 +198,7 @@ model Conversation {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  /// JID de Baileys del cliente que escribe, ej "5491122334455@s.whatsapp.net".
+  /// JID del cliente que escribe, ej "5491122334455@s.whatsapp.net".
   remoteJid String
 
   /// Número del cliente (sólo dígitos) cuando el JID no lo trae: los chats
@@ -1197,10 +1142,9 @@ model Anuncio {
 }
 
 /// Mensajes de clientes que ya se atendieron, por su id de WhatsApp. WhatsApp
-/// puede volver a entregar un mensaje viejo (p. ej. el reenvío que Baileys le
-/// pide al teléfono vinculado cuando no pudo descifrarlo, que llega cuando el
-/// teléfono se conecta, horas después): sin esto el asistente lo contestaba
-/// otra vez. Sólo ids, sin teléfono ni contenido; la retención los borra.
+/// puede volver a entregar un mensaje viejo (Meta reintenta un webhook que no
+/// contestamos a tiempo): sin esto el asistente lo contestaba otra vez. Sólo
+/// ids, sin teléfono ni contenido; la retención los borra.
 model MensajeRecibido {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1260,15 +1204,15 @@ model ConfiguracionRecomendaciones {
   updatedAt DateTime @updatedAt
 }
 
-/// Cómo atiende WhatsApp un comercio (LAU-110). Una cuenta sin fila usa
-/// Baileys y no está en pausa: las de antes no necesitan migrar nada. Ver
+/// Cómo atiende WhatsApp un comercio (LAU-110). Una cuenta sin fila usa la
+/// API oficial y no está en pausa. Ver
 /// src/whatsapp/proveedor/canales.service.ts.
 model CanalWhatsapp {
   userId String @id
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  /// "baileys" o "cloud" (la API oficial de Meta): el proveedor por el que entra y sale todo.
-  proveedor String @default("baileys")
+  /// "cloud" (la API oficial de Meta): el proveedor por el que entra y sale todo.
+  proveedor String @default("cloud")
 
   /// Pausa sólo las respuestas automáticas: la vinculación, Chats y los
   /// mensajes desde el panel siguen andando. Lo que llega se guarda para el dueño.
@@ -1307,7 +1251,7 @@ model CuentaWhatsappCloud {
   coexistencia Boolean @default(false)
 
   /// Desde cuándo se usa este número: lo que el cliente escribió antes fue a
-  /// otro (o por Baileys) y no abre la ventana de 24 h de éste.
+  /// otro número (o por Baileys, cuando se usaba) y no abre la ventana de 24 h de éste.
   numeroDesde DateTime @default(now())
 
   /// La plantilla que el dueño activó para el aviso de pago fuera de la

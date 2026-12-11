@@ -90,7 +90,7 @@ export class EnviosPlantilla implements OnModuleInit {
 
   /**
    * Si el chat admite mensajes libres: "abierta" o "cerrada" (pasaron 24 h y
-   * hace falta una plantilla). null si no aplica (Baileys, sin conexión) o no
+   * hace falta una plantilla). null si no aplica (sin conexión) o no
    * se pudo saber: ante la duda no se frena al dueño.
    */
   async ventana(userId: string, remoteJid: string): Promise<'abierta' | 'cerrada' | null> {

@@ -162,7 +162,7 @@ function todasLasSecciones(user: Usuario): Seccion[] {
       // Qué mensajes escribís vos y cuáles redacta el asistente, y el banco de pruebas.
       destino("asistente", "/asistente", "Cómo responde"),
       // Las plantillas que aprueba Meta para después de las 24 h: sólo ventas con la API oficial.
-      ...(user.tipoAsistente === "ventas" && !user.vinculaConBaileys
+      ...(user.tipoAsistente === "ventas"
         ? [destino("plantillas", "/plantillas", "Mensajes para retomar")]
         : []),
     ],

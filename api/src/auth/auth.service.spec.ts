@@ -85,13 +85,13 @@ describe('AuthService.upsertUsuarioDev con teléfono', () => {
     await service.upsertUsuarioDev('dev@trato.local', '5491100000000');
 
     expect(prisma.user.create).toHaveBeenCalledWith({
-      data: { phoneNumber: '5491100000000', name: 'Usuario dev', calendario: 'local', vinculaConBaileys: true },
+      data: { phoneNumber: '5491100000000', name: 'Usuario dev', calendario: 'local' },
     });
   });
 
   it('no toma el número de una cuenta con WhatsApp vinculado de verdad', async () => {
     const { service } = crear([
-      { id: 'real', phoneNumber: '5491100000000', googleId: null, whatsappSession: { registered: true } },
+      { id: 'real', phoneNumber: '5491100000000', googleId: null, whatsappCloud: { userId: 'real' } },
     ]);
 
     await expect(service.upsertUsuarioDev('dev@trato.local', '5491100000000')).rejects.toThrow('cuenta real');
@@ -99,13 +99,13 @@ describe('AuthService.upsertUsuarioDev con teléfono', () => {
 
   it('reusa el usuario dev de ese número', async () => {
     const { service, prisma } = crear([
-      { id: 'dev-tel', phoneNumber: '5491100000000', googleId: null, whatsappSession: null },
+      { id: 'dev-tel', phoneNumber: '5491100000000', googleId: null, whatsappCloud: null },
     ]);
 
     const user = await service.upsertUsuarioDev('dev@trato.local', '5491100000000');
 
     expect(user.id).toBe('dev-tel');
-    expect(user).not.toHaveProperty('whatsappSession');
+    expect(user).not.toHaveProperty('whatsappCloud');
     expect(prisma.user.create).not.toHaveBeenCalled();
   });
 });

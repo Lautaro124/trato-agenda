@@ -55,7 +55,7 @@ type Corrida<T> = {
  * después espera a que esa respuesta termine. Antes dos mensajes casi juntos
  * corrían el grafo en paralelo sobre el mismo hilo.
  *
- * Vive en memoria, igual que los sockets de Baileys: sólo sirve con una única
+ * Vive en memoria, igual que la caché de canales: sólo sirve con una única
  * réplica de la API, que es como corre.
  */
 export class AgrupadorDeRafagas<T> {

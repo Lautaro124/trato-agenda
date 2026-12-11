@@ -2,6 +2,8 @@
 
 Detalle trasladado del CLAUDE.md el 2026-10-21. Consultar sólo la sección relevante; no importar este documento completo como instrucciones del agente. Es una referencia histórica: verificar los detalles contra el código y los tests actuales. Las instrucciones vigentes están en [CLAUDE.md](../CLAUDE.md). Las rutas mencionadas parten de la raíz del repositorio salvo indicación de paquete.
 
+> **Baileys se quitó el 2026-12-11.** Todo lo que este documento dice del QR, el código de vinculación, los sockets, `WhatsappSession`/`WhatsappClave`, la reconexión y el alta por WhatsApp ya no existe: WhatsApp se conecta sólo por la API oficial de Meta. Ver [canal-whatsapp.md](canal-whatsapp.md).
+
 ## What this is
 
 Trato (renamed from "Trato Agenda" — the domain is still `tratoagenda.com`): customer service over WhatsApp, delegated to an AI agent that should read like a person from the business (not a bot) while it does the management work — checking the agenda, quoting stock, sending payment links. Two modules, one per account: turnos and ventas. Monorepo: `api/` (NestJS 12 + Prisma 7 + Postgres 16) and `web/` (Next.js 16 onboarding frontend), wired together by `docker-compose.yml` (db :5432, api :4000, web :3000).

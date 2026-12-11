@@ -11,23 +11,23 @@ function crear(fila: Record<string, unknown> | null = null) {
         generacion += 1;
         const datos = { ...create, ...update };
         return Promise.resolve({
-          proveedor: (datos.proveedor as string | undefined) ?? 'baileys',
+          proveedor: (datos.proveedor as string | undefined) ?? 'cloud',
           automatizacionPausada: (datos.automatizacionPausada as boolean | undefined) ?? false,
           generacion,
           ultimoFallo: (datos.ultimoFallo as string | undefined) ?? null,
         });
       }),
-      update: vi.fn().mockResolvedValue({ proveedor: 'baileys', automatizacionPausada: false, generacion, ultimoFallo: null }),
+      update: vi.fn().mockResolvedValue({ proveedor: 'cloud', automatizacionPausada: false, generacion, ultimoFallo: null }),
     },
   } as unknown as PrismaService;
   return { canales: new CanalesWhatsapp(prisma), prisma };
 }
 
 describe('CanalesWhatsapp', () => {
-  it('una cuenta sin fila usa Baileys, sin pausa, en la generación 0', async () => {
+  it('una cuenta sin fila usa la API oficial, sin pausa, en la generación 0', async () => {
     const { canales } = crear();
     expect(await canales.estado('user-1')).toEqual(CANAL_POR_DEFECTO);
-    expect(canales.vigente('user-1', 'baileys', 0)).toBe(true);
+    expect(canales.vigente('user-1', 'cloud', 0)).toBe(true);
   });
 
   it('lee la base una sola vez aunque la pidan varios a la vez', async () => {
@@ -43,7 +43,7 @@ describe('CanalesWhatsapp', () => {
     expect(await canales.estado('user-1')).toEqual(CANAL_POR_DEFECTO);
   });
 
-  it('un proveedor desconocido en la base no se inventa: queda Baileys', async () => {
+  it('un proveedor desconocido en la base no se inventa: queda la API oficial', async () => {
     const { canales } = crear({ proveedor: 'otro', automatizacionPausada: false, generacion: 4, ultimoFallo: 'algo' });
     expect(await canales.estado('user-1')).toEqual({ ...CANAL_POR_DEFECTO, generacion: 4 });
   });
@@ -54,12 +54,12 @@ describe('CanalesWhatsapp', () => {
 
     const pausado = await canales.pausar('user-1', true);
     expect(pausado).toMatchObject({ automatizacionPausada: true, generacion: 1 });
-    expect(canales.vigente('user-1', 'baileys', 0)).toBe(false);
+    expect(canales.vigente('user-1', 'cloud', 0)).toBe(false);
 
     const reanudado = await canales.pausar('user-1', false);
     expect(reanudado).toMatchObject({ automatizacionPausada: false, generacion: 2 });
-    expect(canales.vigente('user-1', 'baileys', 1)).toBe(false);
-    expect(canales.vigente('user-1', 'baileys', 2)).toBe(true);
+    expect(canales.vigente('user-1', 'cloud', 1)).toBe(false);
+    expect(canales.vigente('user-1', 'cloud', 2)).toBe(true);
   });
 
   it('una lectura que termina después de un cambio no lo pisa', async () => {
@@ -78,8 +78,8 @@ describe('CanalesWhatsapp', () => {
   it('dos cambios que terminan al revés: queda el de generación más alta', async () => {
     const { canales, prisma } = crear();
     const filas = [
-      { proveedor: 'baileys', automatizacionPausada: true, generacion: 2, ultimoFallo: null },
-      { proveedor: 'baileys', automatizacionPausada: false, generacion: 1, ultimoFallo: null },
+      { proveedor: 'cloud', automatizacionPausada: true, generacion: 2, ultimoFallo: null },
+      { proveedor: 'cloud', automatizacionPausada: false, generacion: 1, ultimoFallo: null },
     ];
     vi.mocked(prisma.canalWhatsapp.upsert).mockImplementation((() => Promise.resolve(filas.shift())) as never);
 
@@ -91,34 +91,34 @@ describe('CanalesWhatsapp', () => {
 
   it('cambiar de proveedor sube la generación y limpia el fallo', async () => {
     const { canales, prisma } = crear();
-    await canales.cambiarProveedor('user-1', 'baileys');
+    await canales.cambiarProveedor('user-1', 'cloud');
     expect(prisma.canalWhatsapp.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        update: { proveedor: 'baileys', generacion: { increment: 1 }, ultimoFallo: null, ultimoFalloAt: null },
+        update: { proveedor: 'cloud', generacion: { increment: 1 }, ultimoFallo: null, ultimoFalloAt: null },
       }),
     );
-    expect(canales.vigente('user-1', 'baileys', 1)).toBe(true);
+    expect(canales.vigente('user-1', 'cloud', 1)).toBe(true);
   });
 
   it('el fallo se escribe una vez, y recuperarse sin fallo previo no toca la base', async () => {
     const { canales, prisma } = crear();
 
-    await canales.registrarFallo('user-1', 'baileys', null);
+    await canales.registrarFallo('user-1', 'cloud', null);
     expect(prisma.canalWhatsapp.update).not.toHaveBeenCalled();
     expect(prisma.canalWhatsapp.upsert).not.toHaveBeenCalled();
 
-    await canales.registrarFallo('user-1', 'baileys', 'sin_conexion');
-    await canales.registrarFallo('user-1', 'baileys', 'sin_conexion');
+    await canales.registrarFallo('user-1', 'cloud', 'sin_conexion');
+    await canales.registrarFallo('user-1', 'cloud', 'sin_conexion');
     expect(prisma.canalWhatsapp.upsert).toHaveBeenCalledOnce();
     expect((await canales.estado('user-1')).fallo).toBe('sin_conexion');
 
-    await canales.registrarFallo('user-1', 'baileys', null);
+    await canales.registrarFallo('user-1', 'cloud', null);
     expect(prisma.canalWhatsapp.update).toHaveBeenCalledOnce();
   });
 
   it('si la base falla al registrar el fallo, no rompe nada', async () => {
     const { canales, prisma } = crear();
     vi.mocked(prisma.canalWhatsapp.upsert).mockRejectedValue(new Error('sin conexión'));
-    await expect(canales.registrarFallo('user-1', 'baileys', 'volver_a_vincular')).resolves.toBeUndefined();
+    await expect(canales.registrarFallo('user-1', 'cloud', 'volver_a_vincular')).resolves.toBeUndefined();
   });
 });

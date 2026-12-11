@@ -1,6 +1,6 @@
 /**
  * Límite de intentos por clave en una ventana deslizante, en memoria. Alcanza
- * porque la API corre en una sola réplica (Baileys lo exige, ver README); si
+ * porque la API corre en una sola réplica (ver README); si
  * eso cambia, esto tiene que pasar a la base o a un store compartido.
  */
 export class Limitador {

@@ -114,25 +114,21 @@ export class AuthService {
   private async upsertUsuarioDevPorTelefono(telefono: string): Promise<User> {
     const existente = await this.prisma.user.findUnique({
       where: { phoneNumber: telefono },
-      include: { whatsappSession: { select: { registered: true } } },
+      include: { whatsappCloud: { select: { userId: true } } },
     });
-    if (existente?.whatsappSession?.registered || (existente && existente.googleId && !esGoogleIdDev(existente.googleId))) {
+    if (existente?.whatsappCloud || (existente && existente.googleId && !esGoogleIdDev(existente.googleId))) {
       throw new ConflictException('Ese número ya es de una cuenta real: usá otro para el login de desarrollo.');
     }
     if (existente) {
-      const { whatsappSession: _sesion, ...user } = existente;
+      const { whatsappCloud: _cuenta, ...user } = existente;
       return user;
     }
-    // Imita una cuenta de antes de la API oficial creada con WhatsApp: sigue vinculando por QR.
+    // Imita una cuenta de antes de la API oficial creada con WhatsApp (entra con número y contraseña).
     return this.prisma.user.create({
-      data: { phoneNumber: telefono, name: 'Usuario dev', calendario: 'local', vinculaConBaileys: true },
+      data: { phoneNumber: telefono, name: 'Usuario dev', calendario: 'local' },
     });
   }
 
-  /** Usuario de un alta por WhatsApp antes de escanear: sin ninguna identidad todavía. */
-  crearAltaPendiente(): Promise<User> {
-    return this.prisma.user.create({ data: { calendario: 'local' } });
-  }
 
   findById(id: string): Promise<User | null> {
     return this.prisma.user.findUnique({ where: { id } });
@@ -230,8 +226,8 @@ export class AuthService {
     });
   }
 
-  /** Token corto de un paso intermedio (alta por WhatsApp, conectar Google). */
-  emitirTokenDePaso(userId: string, tipo: 'alta' | 'conectar', segundos: number): Promise<string> {
+  /** Token corto de un paso intermedio (conectar Google). */
+  emitirTokenDePaso(userId: string, tipo: 'conectar', segundos: number): Promise<string> {
     const payload: JwtPayload = { sub: userId, tipo };
     return this.jwt.signAsync(payload, { expiresIn: segundos });
   }

@@ -42,8 +42,6 @@ export type Guia = {
   acceso: Acceso;
   /** Sólo para cuentas de ese tipo de asistente. */
   para?: "agenda" | "ventas";
-  /** Sólo para cuentas que vinculan así su WhatsApp. */
-  vinculacion?: "oficial" | "qr";
   bloques: Bloque[];
 };
 
@@ -71,7 +69,6 @@ const GUIAS = guiasJson as Guia[];
 
 function aplica(user: Usuario, g: Guia): boolean {
   if (g.para && user.tipoAsistente && g.para !== user.tipoAsistente) return false;
-  if (g.vinculacion && g.vinculacion !== (user.vinculaConBaileys ? "qr" : "oficial")) return false;
   if (g.acceso === "todos") return true;
   if (g.acceso === "duenio") return !user.miembro;
   return puedeVer(user, g.acceso);

@@ -1,19 +1,17 @@
-import type { MessageEvent } from '@nestjs/common';
-import type { Observable } from 'rxjs';
 import type { ReferenciaAnuncio } from '../../comercio/anuncios.rules.js';
 import type { WhatsappStatus } from '../whatsapp.types.js';
 
 /**
  * El canal de WhatsApp separado de quién lo transporta (LAU-110). Hoy el único
- * proveedor es Baileys; el oficial se suma implementando estas interfaces, sin
- * tocar la lógica de conversación de `WhatsappService` (ráfagas, atención
- * humana, suscripción, horario, audios, imágenes).
+ * proveedor es la API oficial de Meta (Cloud API); otro se suma implementando
+ * estas interfaces, sin tocar la lógica de conversación de `WhatsappService`
+ * (ráfagas, atención humana, suscripción, horario, audios, imágenes).
  */
-export const PROVEEDORES_WHATSAPP = ['baileys', 'cloud'] as const;
+export const PROVEEDORES_WHATSAPP = ['cloud'] as const;
 export type IdProveedor = (typeof PROVEEDORES_WHATSAPP)[number];
 
-/** Proveedor de las cuentas que nunca eligieron otro: las de antes de LAU-110. */
-export const PROVEEDOR_POR_DEFECTO: IdProveedor = 'baileys';
+/** Proveedor de las cuentas que nunca conectaron uno. */
+export const PROVEEDOR_POR_DEFECTO: IdProveedor = 'cloud';
 
 export function esProveedor(valor: unknown): valor is IdProveedor {
   return typeof valor === 'string' && (PROVEEDORES_WHATSAPP as readonly string[]).includes(valor);
@@ -78,7 +76,7 @@ export type EntranteCanal = {
   telefono: string | null;
   enviadoEn: number | null;
   /** El anuncio o el estado propio desde el que escribió (LAU-103). */
-  anuncio: Omit<ReferenciaAnuncio, 'imagen'> | null;
+  anuncio: ReferenciaAnuncio | null;
   /** La imagen completa del estado citado (la miniatura es borrosa), si la hay. */
   imagenDelAnuncio?: MediaEntrante;
   contenido: ContenidoEntrante;
@@ -102,8 +100,8 @@ export interface ReceptorCanal {
 }
 
 /**
- * Un proveedor de WhatsApp. La vinculación es propia de cada uno (Baileys:
- * QR o código con SSE); envío y recepción pasan por `SesionCanal` y `ReceptorCanal`.
+ * Un proveedor de WhatsApp. La vinculación es propia de cada uno (la oficial:
+ * Embedded Signup); envío y recepción pasan por `SesionCanal` y `ReceptorCanal`.
  */
 export interface ProveedorWhatsapp {
   readonly id: IdProveedor;
@@ -111,7 +109,6 @@ export interface ProveedorWhatsapp {
   /** La sesión vinculada de la cuenta, o null si no hay por dónde mandar. */
   sesionVinculada(userId: string): SesionCanal | null;
   status(userId: string): Promise<WhatsappStatus>;
-  linkEvents$(userId: string): Observable<MessageEvent>;
   /** Cierra la conexión y borra las credenciales de la cuenta. */
   unlink(userId: string): Promise<void>;
   /** Un mensaje al chat propio del titular, sin guardarlo en memoria. false si no hay por dónde. */

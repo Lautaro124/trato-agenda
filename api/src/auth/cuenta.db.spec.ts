@@ -102,14 +102,9 @@ describe.skipIf(!hayBaseDePrueba)('baja de una cuenta de ventas (Postgres)', () 
     await prisma.cuentaMercadoPago.create({
       data: { userId: dueno.id, mpUserId: '123', accessToken: 'cifrado', refreshToken: 'cifrado', expiraAt: new Date() },
     });
-    // La sesión de WhatsApp con sus claves de Signal, una por fila (LAU-18).
-    await prisma.whatsappSession.create({
-      data: {
-        userId: dueno.id,
-        authState: 'cifrado',
-        registered: true,
-        claves: { create: [{ categoria: 'session', clave: 'device-1', valor: 'cifrado' }] },
-      },
+    // El número conectado por la API oficial, con su token cifrado.
+    await prisma.cuentaWhatsappCloud.create({
+      data: { userId: dueno.id, wabaId: 'waba-1', phoneNumberId: `pn-${dueno.id}`, telefono: '5491100000000', tokenCifrado: 'cifrado' },
     });
 
     const deleteThread = vi.fn().mockResolvedValue(undefined);
@@ -134,15 +129,14 @@ describe.skipIf(!hayBaseDePrueba)('baja de una cuenta de ventas (Postgres)', () 
       prisma.itemVenta.count({ where: { ventaId: venta.id } }),
       prisma.notificacion.count({ where: donde }),
       prisma.cuentaMercadoPago.count({ where: donde }),
-      prisma.whatsappSession.count({ where: donde }),
-      prisma.whatsappClave.count({ where: donde }),
+      prisma.cuentaWhatsappCloud.count({ where: donde }),
       prisma.sugerenciaMejora.count({ where: donde }),
       prisma.eventoVenta.count({ where: { ventaId: derivada.id } }),
       prisma.etapaChat.count({ where: donde }),
       prisma.interesProducto.count({ where: donde }),
       prisma.preguntaChat.count({ where: donde }),
     ]);
-    expect(restos).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(restos).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
   it('borrar y volver a crear la cuenta no reinicia el mes de prueba', async () => {

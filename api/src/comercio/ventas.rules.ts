@@ -157,7 +157,7 @@ export function pagoSaldaVenta(
   );
 }
 
-/** Número de WhatsApp de un remoteJid de Baileys ("54911…@s.whatsapp.net" → "54911…"). */
+/** Número de WhatsApp de un remoteJid ("54911…@s.whatsapp.net" → "54911…"). */
 export function telefonoDeJid(remoteJid: string): string | null {
   const [usuario, dominio] = remoteJid.split('@');
   if (dominio !== 's.whatsapp.net' || !/^\d{6,15}$/.test(usuario)) return null;

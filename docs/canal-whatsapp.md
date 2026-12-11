@@ -1,24 +1,25 @@
 # Canal de WhatsApp por comercio (LAU-110)
 
-WhatsApp quedó separado en dos capas:
+WhatsApp está separado en dos capas:
 
-- **Proveedor** (`api/src/whatsapp/proveedor/proveedor.ts`): transporte. Baileys, en
-  `api/src/whatsapp/baileys/baileys.proveedor.ts`, y la API oficial (Cloud API), en
-  `api/src/whatsapp/cloud/` (ver abajo). Se encarga de los sockets, las credenciales
-  cifradas, la vinculación por QR o código con SSE, la reconexión y la descarga de medios con
-  validación de host. También traduce lo que llega a `EntranteCanal` y expone una `SesionCanal` por conexión.
+- **Proveedor** (`api/src/whatsapp/proveedor/proveedor.ts`): transporte. Hoy el único es la API
+  oficial de Meta (Cloud API), en `api/src/whatsapp/cloud/` (ver abajo): credenciales cifradas,
+  vinculación por Embedded Signup, webhooks y descarga de medios con validación de host. Traduce lo que
+  llega a `EntranteCanal` y expone una `SesionCanal` por número conectado.
 - **Atención** (`WhatsappService`, que implementa `ReceptorCanal`): atención humana, pausa,
   suscripción, horario (LAU-29/37), audios, imágenes, ráfagas por chat y el ritmo de las respuestas.
-  No importa Baileys.
 
-Su API pública no cambió, así que los consumidores (`chats`, `notificaciones`, `auth`, `retention`) no
-se tocaron.
+**Baileys se quitó** (diciembre de 2026). Era el primer proveedor: vinculaba un WhatsApp común por QR o
+código. La migración `20261211120000_quitar_baileys` borró sus sesiones y claves cifradas
+(`WhatsappSession`, `WhatsappClave`) y `User.vinculaConBaileys`, y les dejó `volver_a_vincular` a los
+comercios que tenían un número vinculado por Baileys y no lo habían conectado por la API oficial. Su
+historial sigue: los chats viejos tienen `remoteJid` con formato de JID (algunos `…@lid`, con el número
+aparte en `telefono`) y `resolverChat` los asocia a los clientes que escriben por la API oficial.
 
 ## Estado del canal (`CanalWhatsapp`)
 
 Una fila por comercio con `proveedor`, `automatizacionPausada`, `generacion` y `ultimoFallo`.
-**Si la cuenta no tiene fila, usa Baileys y no está en pausa**: las cuentas de antes no migran datos ni
-hacen nada. `CanalesWhatsapp` lo cachea en memoria y la caché manda mientras dura el proceso, porque
+**Si la cuenta no tiene fila, usa la API oficial y no está en pausa.** `CanalesWhatsapp` lo cachea en memoria y la caché manda mientras dura el proceso, porque
 todo cambio pasa por ese servicio y la API corre con una sola réplica.
 
 - **Un único emisor**: cada mensaje en espera lleva la generación con la que llegó. Pausar, reanudar o
@@ -38,8 +39,8 @@ todo cambio pasa por ese servicio y la API corre con una sola réplica.
 - **Fallos visibles**: `volver_a_vincular` cuando WhatsApp deja de aceptar la sesión, `sin_conexion`
   tras una caída larga, y nada cuando se recupera. `/whatsapp/status` los devuelve junto con
   `proveedor` y `automatizacionPausada`. Se guarda un código, nunca el mensaje del proveedor.
-- **Duplicados**: `MensajeRecibido` sigue con `(userId, waId)`. Los ids de Baileys van tal cual y los
-  de otro proveedor con su nombre adelante (`claveDeMensaje`).
+- **Duplicados**: `MensajeRecibido` sigue con `(userId, waId)`. Los ids van con el nombre del proveedor
+  adelante (`claveDeMensaje`); los de Baileys iban tal cual.
 
 ## Identificadores (`proveedor/contacto.ts`)
 
@@ -47,7 +48,7 @@ Un proveedor oficial identifica al cliente por su número (`wa_id`). `resolverCh
 conversación que ya existe en ese comercio, y sólo por equivalencias de WhatsApp: el 9 de Argentina y el
 1 de los móviles viejos de México. Compara contra el JID o contra el `telefono` que WhatsApp dio aparte
 en un chat LID. No saca el 0 ni el 15, y si hay más de una coincidencia devuelve `ambiguo` en vez
-de elegir una. Hoy no lo usa nadie: queda listo para el proveedor oficial.
+de elegir una.
 
 ## Sumar un proveedor
 
@@ -57,21 +58,15 @@ de elegir una. Hoy no lo usa nadie: queda listo para el proveedor oficial.
 3. Registrarlo en `WhatsappService` (mapa `proveedores`) y en `WhatsappModule`.
 4. Resolver el chat con `resolverChat`, y no crear conversaciones por su cuenta.
 
-Las reglas de Baileys de `CLAUDE.md` (navegador, `markOnlineOnConnect`, historial, claves cifradas,
-códigos pendientes, `creds.me`) siguen dentro de `BaileysProveedor`.
-
 ## API oficial (Cloud API con Embedded Signup)
 
 Se activa con las variables `META_*` (ver README). Sin ellas `/whatsapp/cloud/config` devuelve
 `disponible: false` y `/vincular/oficial` avisa que todavía no está disponible.
 
-**Quién usa cada proveedor.** `User.vinculaConBaileys` marca las cuentas de antes de la API oficial
-que ya usaban WhatsApp (tenían número o sesión de Baileys al migrar): sólo esas vinculan por QR o
-código, y `/vincular` es eso. Las demás van a `/vincular/oficial`, y `WhatsappService` les rechaza
-`link/start` y `link/codigo` con 403 (`motivo: 'solo_api_oficial'`). Las cuentas nuevas se crean con
-Google: `POST /auth/whatsapp/alta` (crear la cuenta escaneando el QR) devuelve 410 y
-`/entrar/whatsapp` redirige a `/entrar`. El resto de `alta/*` y `AltaWhatsappService` quedan sin
-uso, para borrar.
+Todas las cuentas conectan por acá: `/vincular` redirige a `/vincular/oficial`. Las cuentas nuevas se
+crean con Google: `POST /auth/whatsapp/alta` (crear la cuenta escaneando el QR) devuelve 410 y
+`/entrar/whatsapp` redirige a `/entrar`. Las cuentas que se crearon con WhatsApp siguen entrando con
+número y contraseña, y recuperan el acceso por email: la API oficial no puede escribirle al propio número.
 
 - **Alta** (`/vincular/oficial`): la web carga el SDK de Meta y abre Embedded Signup con el `config_id`.
   Con Coexistence manda `featureType: 'whatsapp_business_app_onboarding'`. Junta el código del
@@ -82,7 +77,7 @@ uso, para borrar.
   que manda el navegador se cree. El número no puede ser de otra cuenta de Trato. Sin Coexistence se
   registra con el PIN de la verificación en dos pasos, que no se guarda. Después se suscribe la app a la
   WABA y se guarda `CuentaWhatsappCloud` con el token cifrado. `WhatsappService.conectarCloud` pasa el
-  canal a `cloud` y cierra la sesión de Baileys: un solo emisor.
+  canal a `cloud` y sube la generación.
 - **Webhook** (`/whatsapp/cloud/webhook`, sin sesión): el GET contesta el challenge si el token de
   verificación coincide; el POST llega crudo (`main.ts`) y se verifica `X-Hub-Signature-256` con el
   secreto de la app antes de parsear. Responde enseguida y atiende después; los duplicados los frena
@@ -90,19 +85,17 @@ uso, para borrar.
   - `messages`: texto, botones, audios e imágenes (se bajan de los hosts de Meta con el token y con
     los mismos topes) y el anuncio de clic a WhatsApp.
   - `smb_message_echoes`: lo que el dueño escribe desde la app con Coexistence; pasa el chat a
-    atención humana igual que con Baileys.
+    atención humana.
   - `account_update` con `PARTNER_REMOVED`: se borra la cuenta y queda `volver_a_vincular`.
-- **Envío**: texto y fotos (se suben como media) al `wa_id` del chat; un chat LID de Baileys usa el
-  `telefono` guardado. "Escribiendo…" y leído van con `status: read` sobre el último mensaje del
+- **Envío**: texto y fotos (se suben como media) al `wa_id` del chat; un chat LID de cuando se usaba
+  Baileys usa el `telefono` guardado. "Escribiendo…" y leído van con `status: read` sobre el último mensaje del
   cliente. Un token rechazado (código 190) deja `volver_a_vincular`.
 - **Desconectar** (`/whatsapp/unlink`): da de baja el webhook de la WABA y borra el token. El número
-  sigue en Meta. Para volver a QR, `/vincular` pasa el canal a Baileys si la oficial ya no está
-  conectada; con la oficial conectada, lo rechaza.
+  sigue en Meta.
 
 ### Aviso de pago aprobado
 
-`AvisosDePago` (`cloud/avisos-de-pago.service.ts`) decide cómo sale. Por Baileys no cambia nada. Por la
-API oficial:
+`AvisosDePago` (`cloud/avisos-de-pago.service.ts`) decide cómo sale:
 
 1. **Con la ventana abierta** va el texto de siempre, o el propio del dueño.
 2. **Con la ventana cerrada** va la plantilla que activó el dueño en `/plantillas`, si Meta la tiene

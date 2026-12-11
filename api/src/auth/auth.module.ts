@@ -10,14 +10,12 @@ import { SubscriptionModule } from '../subscription/subscription.module.js';
 import { WhatsappModule } from '../whatsapp/whatsapp.module.js';
 import { CuentaService } from './cuenta.service.js';
 import type { Env } from '../config/env.js';
-import { AltaWhatsappService } from './alta-whatsapp.service.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { CodigoAccesoService } from './codigo-acceso.service.js';
 import { DevAuthController } from './dev-auth.controller.js';
 import { EmailRecuperacionService } from './email-recuperacion.service.js';
 import { GoogleStrategy } from './google.strategy.js';
-import { AltaGuard } from './guards/alta.guard.js';
 import { JwtStrategy } from './jwt.strategy.js';
 import { LoginWhatsappService } from './login-whatsapp.service.js';
 import { WhatsappAuthController } from './whatsapp-auth.controller.js';
@@ -56,11 +54,9 @@ import { loginDevPermitido } from './usuario-dev.js';
   providers: [
     AuthService,
     CuentaService,
-    AltaWhatsappService,
     CodigoAccesoService,
     EmailRecuperacionService,
     LoginWhatsappService,
-    AltaGuard,
     GoogleStrategy,
     JwtStrategy,
   ],

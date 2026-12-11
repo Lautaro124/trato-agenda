@@ -19,7 +19,7 @@ export type EstadoCanal = {
   fallo: FalloCanal | null;
 };
 
-/** Una cuenta sin fila (todas las de antes de LAU-110): Baileys, sin pausa. */
+/** Una cuenta sin fila (nunca conectó WhatsApp): la API oficial, sin pausa. */
 export const CANAL_POR_DEFECTO: EstadoCanal = {
   proveedor: PROVEEDOR_POR_DEFECTO,
   automatizacionPausada: false,
@@ -52,8 +52,7 @@ const SELECCION = { proveedor: true, automatizacionPausada: true, generacion: tr
 /**
  * El estado del canal de cada comercio, con caché en memoria. La caché es la
  * fuente de verdad mientras dura el proceso: todo cambio pasa por acá, y la
- * API corre con una sola réplica (dos procesos ya competirían por las
- * sesiones de Baileys). `vigente` es sincrónico para poder chequearlo justo
+ * API corre con una sola réplica (ver README). `vigente` es sincrónico para poder chequearlo justo
  * antes de cada envío, sin una consulta en el medio.
  */
 @Injectable()
@@ -65,7 +64,7 @@ export class CanalesWhatsapp {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * El estado vigente. Si la base falla, el de siempre (Baileys, sin pausa):
+   * El estado vigente. Si la base falla, el de siempre (la oficial, sin pausa):
    * como el resto de la recepción, ante la duda se atiende.
    */
   estado(userId: string): Promise<EstadoCanal> {
