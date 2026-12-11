@@ -317,7 +317,7 @@ function Exito({ suscripcion, onVolver }: { suscripcion: Suscripcion | null; onV
         <Fila etiqueta="Importe" valor={suscripcion ? formatearMonto(suscripcion.monto, suscripcion.moneda) : "—"} />
         <Fila etiqueta="Medio de pago" valor="Mercado Pago" />
       </div>
-      <Button onClick={onVolver}>Volver a la agenda</Button>
+      <Button onClick={onVolver}>Volver al inicio</Button>
     </div>
   );
 }
