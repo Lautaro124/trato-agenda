@@ -39,7 +39,7 @@ test.describe('después de generar: /listo y /vincular', () => {
 
     await expect(page.getByText('Prueba activa')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Vincular WhatsApp y empezar' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Ir a mi agenda' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Ir al inicio' })).toBeVisible();
     await page.getByRole('button', { name: 'Ver planes' }).click();
     await esperarRuta(page, '/plan');
   });

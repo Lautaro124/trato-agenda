@@ -6,7 +6,7 @@ import { formatearMonto, useSuscripcion } from "@/lib/suscripcion";
 
 /**
  * Con la prueba vencida, en el teléfono, una hoja inferior (7d del canvas)
- * — nunca bloquea la pantalla: la agenda sigue usable. Los días que quedan y
+ * — nunca bloquea la pantalla: el panel sigue usable. Los días que quedan y
  * el aviso de vencida en escritorio viven en la barra lateral (IndicadorPrueba).
  */
 export function AvisoSuscripcion() {
@@ -24,7 +24,7 @@ export function AvisoSuscripcion() {
         Terminó tu mes de prueba
       </h2>
       <p className="mb-4 text-sm leading-[1.6] text-ink-secondary text-pretty">
-        El asistente dejó de responder por WhatsApp. Tu agenda queda guardada tal cual.
+        El asistente dejó de responder por WhatsApp. Todo lo que cargaste queda guardado tal cual.
       </p>
       <div className="mb-4 flex items-baseline gap-2 rounded-md border border-line bg-sunken p-3.5">
         <span className="text-[13px] text-ink-secondary">Desde</span>

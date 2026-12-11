@@ -8,11 +8,19 @@ import { Button } from "@/components/ui/Button";
 import { useRequireSession, yaVinculoWhatsapp } from "@/lib/session";
 import { formatearFechaCorta, formatearMonto, useSuscripcion } from "@/lib/suscripcion";
 
-const INCLUYE = [
-  "Agenda ilimitada, en Trato o en tu Google Calendar",
-  "Un número de WhatsApp con el asistente respondiendo",
-  "Recordatorios automáticos a tus clientes",
-];
+/** Lo que incluye la prueba, según el asistente que eligió en /contanos. */
+const INCLUYE: Record<"agenda" | "ventas", string[]> = {
+  agenda: [
+    "Turnos ilimitados, en Trato o en tu Google Calendar",
+    "Un número de WhatsApp con el asistente respondiendo",
+    "Recordatorios automáticos a tus clientes",
+  ],
+  ventas: [
+    "Tu catálogo con precios y stock",
+    "Un número de WhatsApp con el asistente respondiendo",
+    "Cobros con link de pago de tu Mercado Pago",
+  ],
+};
 
 function Item({ children }: { children: ReactNode }) {
   return (
@@ -29,7 +37,7 @@ function Item({ children }: { children: ReactNode }) {
  * Paso 3 de 3 del alta (artboard 7a del canvas): antes de vincular WhatsApp le
  * avisamos que el mes de prueba ya arrancó y que no le vamos a pedir tarjeta.
  * Quien se registró con WhatsApp ya escaneó el QR: para esa cuenta los botones
- * van a la agenda o a los planes, nunca a /vincular. La que todavía no vinculó
+ * van al inicio o a los planes, nunca a /vincular. La que todavía no vinculó
  * puede saltear el paso e ir directo al inicio.
  */
 export default function ListoPage() {
@@ -67,7 +75,7 @@ export default function ListoPage() {
         </p>
 
         <div className="flex flex-col gap-2.5 rounded-md border border-line bg-card p-4 shadow-sm md:bg-sunken md:shadow-none">
-          {INCLUYE.map((texto) => (
+          {INCLUYE[user.tipoAsistente ?? "agenda"].map((texto) => (
             <Item key={texto}>{texto}</Item>
           ))}
         </div>
@@ -78,10 +86,10 @@ export default function ListoPage() {
             {precio ? `Después son desde ${precio} por mes y lo activás vos.` : "Después el plan lo activás vos."}
           </p>
           {yaVinculado ? (
-            // Ya escaneó el QR al registrarse: no hay nada que vincular, sólo ir a la agenda o a los planes.
+            // Ya escaneó el QR al registrarse: no hay nada que vincular, sólo ir al inicio o a los planes.
             <div className="flex flex-col items-center gap-2.5 md:flex-row">
               <Button size="lg" fullWidth onClick={() => router.push("/inicio")} className="md:w-auto">
-                Ir a mi agenda
+                Ir al inicio
               </Button>
               <Button size="lg" variant="secondary" fullWidth onClick={() => router.push("/plan")} className="md:w-auto">
                 Ver planes

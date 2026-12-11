@@ -10,11 +10,20 @@ function StateCard({ children }: Readonly<{ children: React.ReactNode }>) {
   );
 }
 
+/** Qué puede probar el dueño apenas conecta, según el tipo de asistente. */
+const PRUEBA: Record<"agenda" | "ventas" | "ninguno", string> = {
+  agenda: "Ya podés escribirle al asistente y pedirle un turno.",
+  ventas: "Ya podés escribirle al asistente y consultarle por un producto.",
+  ninguno: "Ya podés escribirle al asistente para probarlo.",
+};
+
 export function ConnectedCard({
   phone,
+  tipoAsistente,
   onContinue,
 }: Readonly<{
   phone: string;
+  tipoAsistente: "agenda" | "ventas" | null;
   onContinue: () => void;
 }>) {
   return (
@@ -27,7 +36,7 @@ export function ConnectedCard({
           WhatsApp conectado
         </h3>
         <p className="text-[13px] leading-[1.55] text-ink-secondary">
-          Ya podés escribirle al bot y pedirle una reunión.
+          {PRUEBA[tipoAsistente ?? "ninguno"]}
         </p>
       </div>
       <div className="flex items-center gap-2 rounded-full bg-sunken px-3 py-[7px] text-[12.5px] text-ink">
@@ -35,7 +44,7 @@ export function ConnectedCard({
         {phone}
       </div>
       <Button variant="primary" size="md" fullWidth onClick={onContinue}>
-        Ir a mi agenda
+        Ir al inicio
       </Button>
     </StateCard>
   );
