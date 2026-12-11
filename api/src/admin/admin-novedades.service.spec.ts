@@ -4,7 +4,7 @@ import type { Env } from '../config/env.js';
 import type { EmailService } from '../email/email.service.js';
 import type { NovedadesService } from '../novedades/novedades.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { AdminNovedadesService, DESTINATARIOS } from './admin-novedades.service.js';
+import { AdminNovedadesService, DESTINATARIOS, MIEMBROS_DESTINATARIOS } from './admin-novedades.service.js';
 
 const API = 'https://api.tratoagenda.com';
 const COMPLETA = {
@@ -21,22 +21,36 @@ function fila(contenido: object, estado = 'borrador') {
   return { id: 'ed1', estado, contenido, total: 0, enviados: 0, fallidos: 0, envioIniciadoAt: null, envioTerminadoAt: null, createdAt: fecha, updatedAt: fecha };
 }
 
-function crear({ contenido = COMPLETA as object, estado = 'borrador', disponible = true, usuarios = [{ id: 'u1' }, { id: 'u2' }] } = {}) {
+type Persona = { id: string; email: string | null };
+
+function crear({
+  contenido = COMPLETA as object,
+  estado = 'borrador',
+  disponible = true,
+  usuarios = [
+    { id: 'u1', email: 'ana@gmail.com' },
+    { id: 'u2', email: 'luis@gmail.com' },
+  ] as Persona[],
+  miembros = [] as Persona[],
+} = {}) {
   const tx = {
     edicionNovedades: {
       updateMany: vi.fn().mockResolvedValue({ count: estado === 'borrador' ? 1 : 0 }),
       update: vi.fn().mockResolvedValue({}),
     },
     user: { findMany: vi.fn().mockResolvedValue(usuarios) },
+    miembroEquipo: { findMany: vi.fn().mockResolvedValue(miembros) },
     envioNovedad: { createMany: vi.fn().mockResolvedValue({ count: usuarios.length }) },
   };
   const prisma = {
+    user: tx.user,
+    miembroEquipo: tx.miembroEquipo,
     edicionNovedades: { findUnique: vi.fn().mockResolvedValue(fila(contenido, estado)) },
     $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   } as unknown as PrismaService;
   const enviar = vi.fn().mockResolvedValue(true);
   const emails = { enviar, disponible: () => disponible } as unknown as EmailService;
-  const novedades = { origenesHttp: () => [], urlLogo: () => 'https://tratoagenda.com/email/logo-trato.png', urlsDeBaja: (id: string) => ({ pagina: `https://tratoagenda.com/novedades/baja?t=${id}`, unClic: `${API}/novedades/baja?t=${id}` }) };
+  const novedades = { origenesHttp: () => [], urlLogo: () => 'https://tratoagenda.com/email/logo-trato.png', urlsDeBaja: ({ id }: { id: string }) => ({ pagina: `https://tratoagenda.com/novedades/baja?t=${id}`, unClic: `${API}/novedades/baja?t=${id}` }) };
   const config = { get: () => API } as unknown as ConfigService<Env, true>;
   return { service: new AdminNovedadesService(prisma, config, emails, novedades as unknown as NovedadesService), tx, enviar };
 }
@@ -76,7 +90,7 @@ describe('AdminNovedadesService', () => {
       where: { id: 'ed1', estado: 'borrador' },
       data: { estado: 'enviando', envioIniciadoAt: expect.any(Date) },
     });
-    expect(tx.user.findMany).toHaveBeenCalledWith({ where: DESTINATARIOS, select: { id: true } });
+    expect(tx.user.findMany).toHaveBeenCalledWith({ where: DESTINATARIOS, select: { id: true, email: true } });
     expect(tx.envioNovedad.createMany).toHaveBeenCalledWith({
       data: [
         { edicionId: 'ed1', userId: 'u1' },
@@ -87,13 +101,36 @@ describe('AdminNovedadesService', () => {
     expect(tx.edicionNovedades.update).toHaveBeenCalledWith({ where: { id: 'ed1' }, data: { total: 2 } });
   });
 
+  it('encola también a los miembros de equipo, sin repetir a quien ya la recibe como cuenta', async () => {
+    const { service, tx } = crear({
+      usuarios: [{ id: 'u1', email: 'Ana@gmail.com' }],
+      miembros: [
+        { id: 'm1', email: 'ana@gmail.com' },
+        { id: 'm2', email: 'beto@equipo.com' },
+      ],
+    });
+    await service.enviar('ed1');
+
+    expect(tx.miembroEquipo.findMany).toHaveBeenCalledWith({ where: MIEMBROS_DESTINATARIOS, select: { id: true, email: true } });
+    expect(tx.envioNovedad.createMany).toHaveBeenCalledWith({
+      data: [
+        { edicionId: 'ed1', userId: 'u1' },
+        { edicionId: 'ed1', miembroId: 'm2' },
+      ],
+      skipDuplicates: true,
+    });
+    expect(tx.edicionNovedades.update).toHaveBeenCalledWith({ where: { id: 'ed1' }, data: { total: 2 } });
+    await expect(service.destinatarios()).resolves.toEqual({ total: 2 });
+  });
+
   it('una edición que ya salió no se vuelve a encolar', async () => {
     const { service, tx } = crear({ estado: 'enviada' });
     await expect(service.enviar('ed1')).rejects.toMatchObject({ status: 409 });
     expect(tx.envioNovedad.createMany).not.toHaveBeenCalled();
   });
 
-  it('los destinatarios son sólo cuentas de Google que no se dieron de baja', () => {
+  it('los destinatarios son cuentas de Google y miembros con acceso, que no se dieron de baja', () => {
     expect(DESTINATARIOS).toEqual({ email: { not: null }, googleId: { not: null }, novedadesBajaAt: null });
+    expect(MIEMBROS_DESTINATARIOS).toEqual({ passwordHash: { not: null }, novedadesBajaAt: null });
   });
 });

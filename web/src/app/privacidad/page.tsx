@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 9 de diciembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 11 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -97,10 +97,11 @@ export default function PrivacidadPage() {
           </p>
           <p>
             <Fuerte>Si sumás a tu equipo.</Fuerte> De cada persona que sumás guardamos su nombre, su
-            email, su rol y la huella (scrypt) de la contraseña que elige. El email lo usamos sólo
-            para que entre y, si lo pedís, para mandarle el link de acceso; nunca para publicidad. Del
-            link guardamos sólo una huella: vence a los 7 días y sirve una sola vez. Cada persona ve
-            sólo las secciones de tu cuenta que le abre su rol.
+            email, su rol y la huella (scrypt) de la contraseña que elige. El email lo usamos para que
+            entre, para mandarle el link de acceso si lo pedís y, una vez que eligió su contraseña,
+            para mandarle las novedades de Trato (ver más abajo), con su propio link de baja; nunca
+            para publicidad. Del link de acceso guardamos sólo una huella: vence a los 7 días y sirve
+            una sola vez. Cada persona ve sólo las secciones de tu cuenta que le abre su rol.
           </p>
           <p>
             <Fuerte>De tu cuenta de Google, si la conectás.</Fuerte> Google es opcional. Al entrar con
@@ -208,13 +209,14 @@ export default function PrivacidadPage() {
           </p>
           <p>
             <Fuerte>Novedades de Trato.</Fuerte> Cuando sumamos o cambiamos algo importante, te
-            podemos mandar un email contándolo al email de la cuenta de Google con la que entrás.
-            Son sólo novedades del propio servicio, nunca publicidad de terceros, y no usamos para
-            esto tu email de recuperación. Cada uno trae un link para darte de baja con un clic (o
-            escribinos y lo hacemos nosotros); la baja no afecta los emails de tu cuenta, como los
-            códigos de acceso o los avisos de seguridad. Guardamos la fecha en que te diste de baja
-            y, por cada email de novedades, si ya te lo mandamos, para no repetirlo; se borra junto
-            con tu cuenta.
+            podemos mandar un email contándolo al email de la cuenta de Google con la que entrás; si
+            sos parte del equipo de una cuenta, al email con el que entrás, desde que elegiste tu
+            contraseña. Son sólo novedades del propio servicio, nunca publicidad de terceros, y no
+            usamos para esto tu email de recuperación. Cada uno trae un link para darte de baja con
+            un clic (o escribinos y lo hacemos nosotros); la baja no afecta los emails de tu cuenta,
+            como los códigos de acceso o los avisos de seguridad. Guardamos la fecha en que te diste
+            de baja y, por cada email de novedades, si ya te lo mandamos, para no repetirlo; se borra
+            junto con tu cuenta o cuando te sacan del equipo.
           </p>
           <p>
             <Fuerte>De tu calendario leemos lo mínimo.</Fuerte> Para calcular tu disponibilidad
@@ -503,7 +505,7 @@ export default function PrivacidadPage() {
             <Punto>
               <Fuerte>Google Workspace (Gmail)</Fuerte>: el envío de los emails de tu cuenta, sólo si
               sumás un email de recuperación, y de los emails de novedades, sólo al email de tu
-              cuenta de Google. Le llegan esa dirección y el texto del email (el código de acceso, el
+              cuenta de Google y al de las personas de tu equipo que ya entraron. Le llegan esa dirección y el texto del email (el código de acceso, el
               aviso de un cambio en tu cuenta o las novedades); nunca tus conversaciones, tu agenda
               ni tus ventas.
             </Punto>

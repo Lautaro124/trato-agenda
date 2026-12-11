@@ -14,11 +14,15 @@ const VALORES: Partial<Env> = {
 
 function crear(extra: Partial<Env> = {}) {
   const updateMany = vi.fn().mockResolvedValue({ count: 1 });
-  const prisma = { user: { updateMany } } as unknown as PrismaService;
+  const updateManyMiembro = vi.fn().mockResolvedValue({ count: 1 });
+  const prisma = { user: { updateMany }, miembroEquipo: { updateMany: updateManyMiembro } } as unknown as PrismaService;
   const valores = { ...VALORES, ...extra };
   const config = { get: (clave: keyof Env) => valores[clave] } as unknown as ConfigService<Env, true>;
-  return { service: new NovedadesService(prisma, config), updateMany };
+  return { service: new NovedadesService(prisma, config), updateMany, updateManyMiembro };
 }
+
+const CUENTA = { tipo: 'cuenta' as const, id: 'cuenta1' };
+const MIEMBRO = { tipo: 'miembro' as const, id: 'miembro1' };
 
 describe('NovedadesService', () => {
   it('acepta http sólo de la API y la web propias, y nunca en producción', () => {
@@ -38,17 +42,17 @@ describe('NovedadesService', () => {
 
   it('arma los links de baja de la web y de la API con el token firmado', () => {
     const { service } = crear();
-    const token = encodeURIComponent(firmarBaja('cuenta1', SECRETO));
+    const token = encodeURIComponent(firmarBaja(CUENTA, SECRETO));
 
-    expect(service.urlsDeBaja('cuenta1')).toEqual({
+    expect(service.urlsDeBaja(CUENTA)).toEqual({
       pagina: `https://tratoagenda.com/novedades/baja?t=${token}`,
       unClic: `https://api.tratoagenda.com/novedades/baja?t=${token}`,
     });
   });
 
   it('la baja marca la fecha sólo si no estaba dada, y la vuelta la borra', async () => {
-    const { service, updateMany } = crear();
-    const token = firmarBaja('cuenta1', SECRETO);
+    const { service, updateMany, updateManyMiembro } = crear();
+    const token = firmarBaja(CUENTA, SECRETO);
 
     await service.darDeBaja(token, '1.1.1.1');
     expect(updateMany).toHaveBeenLastCalledWith({
@@ -58,6 +62,22 @@ describe('NovedadesService', () => {
 
     await service.volverASuscribir(token, '1.1.1.1');
     expect(updateMany).toHaveBeenLastCalledWith({ where: { id: 'cuenta1' }, data: { novedadesBajaAt: null } });
+    expect(updateManyMiembro).not.toHaveBeenCalled();
+  });
+
+  it('con el token de un miembro de equipo, la baja y la vuelta son las del miembro', async () => {
+    const { service, updateMany, updateManyMiembro } = crear();
+    const token = firmarBaja(MIEMBRO, SECRETO);
+
+    await service.darDeBaja(token, '1.1.1.1');
+    expect(updateManyMiembro).toHaveBeenLastCalledWith({
+      where: { id: 'miembro1', novedadesBajaAt: null },
+      data: { novedadesBajaAt: expect.any(Date) },
+    });
+
+    await service.volverASuscribir(token, '1.1.1.1');
+    expect(updateManyMiembro).toHaveBeenLastCalledWith({ where: { id: 'miembro1' }, data: { novedadesBajaAt: null } });
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it('un token inválido da 400 y no toca la base', async () => {
@@ -70,7 +90,7 @@ describe('NovedadesService', () => {
 
   it('limita los pedidos por IP', async () => {
     const { service } = crear();
-    const token = firmarBaja('cuenta1', SECRETO);
+    const token = firmarBaja(CUENTA, SECRETO);
 
     for (let i = 0; i < 30; i++) await service.darDeBaja(token, '2.2.2.2');
     await expect(service.darDeBaja(token, '2.2.2.2')).rejects.toMatchObject({ status: 429 });

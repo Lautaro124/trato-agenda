@@ -47,6 +47,34 @@ export const DESTINATARIOS: Prisma.UserWhereInput = {
   novedadesBajaAt: null,
 };
 
+/**
+ * Y los miembros de un equipo que ya eligieron su contraseña (el email es
+ * suyo y lo usan para entrar) y no se dieron de baja. Una invitación sin
+ * aceptar no cuenta: es sólo un email que escribió el dueño.
+ */
+export const MIEMBROS_DESTINATARIOS: Prisma.MiembroEquipoWhereInput = {
+  passwordHash: { not: null },
+  novedadesBajaAt: null,
+};
+
+type Cliente = Pick<Prisma.TransactionClient, 'user' | 'miembroEquipo'>;
+
+/**
+ * Los destinatarios de ahora. Un miembro con el mismo email que una cuenta
+ * que ya las recibe no se suma: a nadie le llega dos veces la misma edición.
+ */
+async function elegirDestinatarios(db: Cliente): Promise<{ userIds: string[]; miembroIds: string[] }> {
+  const [usuarios, miembros] = await Promise.all([
+    db.user.findMany({ where: DESTINATARIOS, select: { id: true, email: true } }),
+    db.miembroEquipo.findMany({ where: MIEMBROS_DESTINATARIOS, select: { id: true, email: true } }),
+  ]);
+  const yaReciben = new Set(usuarios.map((u) => u.email?.toLowerCase()));
+  return {
+    userIds: usuarios.map((u) => u.id),
+    miembroIds: miembros.filter((m) => !yaReciben.has(m.email.toLowerCase())).map((m) => m.id),
+  };
+}
+
 const SELECT_RESUMEN = {
   id: true,
   estado: true,
@@ -181,13 +209,14 @@ export class AdminNovedadesService {
     const c = paraVistaPrevia(this.normalizar(contenido));
     return renderNovedades(
       c,
-      { nombre: admin.name, urlBaja: this.novedades.urlsDeBaja(admin.id).pagina },
+      { nombre: admin.name, urlBaja: this.novedades.urlsDeBaja({ tipo: 'cuenta', id: admin.id }).pagina },
       { origenesHttp: this.novedades.origenesHttp(), urlLogo: this.novedades.urlLogo() },
     );
   }
 
   async destinatarios(): Promise<{ total: number }> {
-    return { total: await this.prisma.user.count({ where: DESTINATARIOS }) };
+    const { userIds, miembroIds } = await elegirDestinatarios(this.prisma);
+    return { total: userIds.length + miembroIds.length };
   }
 
   private exigirCompleta(c: EdicionNovedades): void {
@@ -201,7 +230,7 @@ export class AdminNovedadesService {
     if (!this.emails.disponible()) throw new ServiceUnavailableException('El envío de emails no está configurado.');
     const contenido = (await this.obtener(id)).contenido;
     this.exigirCompleta(contenido);
-    const urls = this.novedades.urlsDeBaja(admin.id);
+    const urls = this.novedades.urlsDeBaja({ tipo: 'cuenta', id: admin.id });
     const email = renderNovedades(
       contenido,
       { nombre: admin.name, urlBaja: urls.pagina },
@@ -230,10 +259,17 @@ export class AdminNovedadesService {
         data: { estado: 'enviando', envioIniciadoAt: new Date() },
       });
       if (count === 0) throw new ConflictException('Esta edición ya se mandó o se está mandando.');
-      const usuarios = await tx.user.findMany({ where: DESTINATARIOS, select: { id: true } });
-      if (usuarios.length === 0) throw new UnprocessableEntityException('No hay ninguna cuenta para mandarle las novedades.');
-      await tx.envioNovedad.createMany({ data: usuarios.map((u) => ({ edicionId: id, userId: u.id })), skipDuplicates: true });
-      await tx.edicionNovedades.update({ where: { id }, data: { total: usuarios.length } });
+      const { userIds, miembroIds } = await elegirDestinatarios(tx);
+      const total = userIds.length + miembroIds.length;
+      if (total === 0) throw new UnprocessableEntityException('No hay nadie para mandarle las novedades.');
+      await tx.envioNovedad.createMany({
+        data: [
+          ...userIds.map((userId) => ({ edicionId: id, userId })),
+          ...miembroIds.map((miembroId) => ({ edicionId: id, miembroId })),
+        ],
+        skipDuplicates: true,
+      });
+      await tx.edicionNovedades.update({ where: { id }, data: { total } });
     });
     this.logger.log(`Edición de novedades ${id} encolada.`);
     return this.obtener(id);
