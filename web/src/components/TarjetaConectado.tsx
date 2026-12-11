@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/Button";
 
-function StateCard({ children }: { children: React.ReactNode }) {
+function StateCard({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <div className="flex h-[400px] w-full max-w-[300px] flex-col items-center justify-center gap-4 rounded-lg border border-line bg-card p-6 text-center shadow-md">
       {children}
@@ -13,10 +13,10 @@ function StateCard({ children }: { children: React.ReactNode }) {
 export function ConnectedCard({
   phone,
   onContinue,
-}: {
+}: Readonly<{
   phone: string;
   onContinue: () => void;
-}) {
+}>) {
   return (
     <StateCard>
       <span className="grid size-16 place-items-center rounded-full bg-success-subtle">
