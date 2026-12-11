@@ -23,12 +23,16 @@ const PROHIBIDAS = new Set([
 
 /** true si la expresión SPDX no se puede cumplir sin una licencia prohibida. */
 function exigeProhibida(expresion) {
-  const alternativas = String(expresion)
-    .replace(/[()]/g, ' ')
-    .split(/\s+OR\s+/i);
-  return alternativas.every((alt) =>
-    alt.split(/\s+(?:AND|WITH)\s+/i).some((id) => PROHIBIDAS.has(id.trim())),
-  );
+  // Se parte por palabras sueltas (sin regex con cuantificadores anidados) y
+  // se agrupan las licencias de cada alternativa separada por OR.
+  const alternativas = [[]];
+  for (const palabra of String(expresion).replaceAll('(', ' ').replaceAll(')', ' ').split(' ')) {
+    if (palabra === '') continue;
+    const operador = palabra.toUpperCase();
+    if (operador === 'OR') alternativas.push([]);
+    else if (operador !== 'AND' && operador !== 'WITH') alternativas.at(-1).push(palabra);
+  }
+  return alternativas.every((ids) => ids.some((id) => PROHIBIDAS.has(id)));
 }
 
 let lock;

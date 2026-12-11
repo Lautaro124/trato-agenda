@@ -155,8 +155,11 @@ jobs:
             | "::\(if .extra.severity == "ERROR" then "error" else "warning" end) file=\(.path | prop),line=\(.start.line)::\(.check_id | msg)"
           ' semgrep-out/semgrep.json
           errores="$(jq '[.results[] | select(.extra.severity == "ERROR")] | length' semgrep-out/semgrep.json)"
-          echo "Hallazgos ERROR: $errores"
-          test "$errores" -eq 0
+          if [ "$errores" != "0" ]; then
+            echo "Hallazgos ERROR: ${errores:-sin reporte}" >&2
+            exit 1
+          fi
+          echo "Sin hallazgos ERROR."
 
       - name: Reporte de Semgrep
         if: always()
