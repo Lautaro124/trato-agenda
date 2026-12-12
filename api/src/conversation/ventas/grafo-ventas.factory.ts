@@ -55,6 +55,8 @@ export type DepsGrafoVentas = {
   preguntas?: DepsCatalogo['preguntas'];
   /** Recomendaciones del comercio (LAU-105). Sin él (evals), consultar_recomendacion no encuentra reglas. */
   recomendaciones?: DepsCatalogo['recomendaciones'];
+  /** Seguimiento de compras postergadas. Sin él (evals), no se ofrece ni se programa. */
+  seguimientos?: DepsCatalogo['seguimientos'] & DepsContextoVentas['seguimientos'];
 };
 
 /**

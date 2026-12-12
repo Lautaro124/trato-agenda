@@ -21,6 +21,7 @@ import {
   claveDeEtiqueta,
   clavesDe,
   cuerpoParaMeta,
+  esAutomatico,
   esEditable,
   esVariableDeTrato,
   limpiarValor,
@@ -33,6 +34,7 @@ import {
   PLANTILLAS_DE_TRATO,
   problemaDe,
   type Envio,
+  type EnvioAutomatico,
   type EstadoDeLaPlantilla,
   type MotivoRechazo,
   type TipoVariable,
@@ -64,15 +66,20 @@ export type ConfiguracionPlantillas = {
   variables: VariablePropia[];
   /** La que usa el aviso de pago fuera de las 24 h; null si está apagado. */
   activaPago: string | null;
+  /** La que usa el seguimiento de compras postergadas; null si está apagado. */
+  activaSeguimiento: string | null;
 };
+
+/** Las plantillas activas de los envíos que salen solos. */
+export type Activas = Pick<ConfiguracionPlantillas, 'activaPago' | 'activaSeguimiento'>;
 
 export type DatosPlantilla = { nombre: string; envio: Envio; texto: string };
 
 /** Lo que hace falta para mandar una plantilla que ya se mandó a revisión. */
 export type PlantillaParaEnviar = { nombre: string; envio: Envio; texto: string; nombreMeta: string };
 
-/** Lo que devuelve personalizar una de Trato: la propia nueva y cómo quedó el aviso de pago. */
-export type Personalizada = { plantilla: PlantillaPublica; activaPago: string | null };
+/** Lo que devuelve personalizar una de Trato: la propia nueva y cómo quedaron los envíos automáticos. */
+export type Personalizada = { plantilla: PlantillaPublica } & Activas;
 
 const NEGOCIO_DE_REEMPLAZO = 'nuestro negocio';
 type Transaccion = Prisma.TransactionClient;
@@ -88,8 +95,11 @@ function aVariable({ clave, etiqueta, tipo, valor }: { clave: string; etiqueta: 
 }
 
 function aEnvio(envio: string): Envio {
-  return envio === 'pago' ? 'pago' : 'manual';
+  return envio === 'pago' || envio === 'seguimiento' ? envio : 'manual';
 }
+
+/** La columna de CuentaWhatsappCloud con la plantilla activa de cada envío automático. */
+const COLUMNA_ACTIVA = { pago: 'plantillaPago', seguimiento: 'plantillaSeguimiento' } as const;
 
 /**
  * Las plantillas de WhatsApp de una cuenta de ventas con la API oficial: las
@@ -120,7 +130,10 @@ export class PlantillasWhatsapp {
       this.negocio(userId),
       this.prisma.plantillaWhatsapp.findMany({ where: { userId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
       this.variables(userId),
-      this.prisma.cuentaWhatsappCloud.findUnique({ where: { userId }, select: { plantillaPago: true } }),
+      this.prisma.cuentaWhatsappCloud.findUnique({
+        where: { userId },
+        select: { plantillaPago: true, plantillaSeguimiento: true },
+      }),
       this.descartadas(userId),
       sesion
         ? sesion.plantillas().catch((error: unknown) => {
@@ -145,6 +158,7 @@ export class PlantillasWhatsapp {
       ],
       variables: [...variables.values()],
       activaPago: cuenta?.plantillaPago ?? null,
+      activaSeguimiento: cuenta?.plantillaSeguimiento ?? null,
     };
   }
 
@@ -169,15 +183,15 @@ export class PlantillasWhatsapp {
       await this.descartarEn(tx, userId, id);
       return nueva;
     });
-    return { plantilla: this.publica(fila, { estado: 'borrador' }), activaPago: await this.activaPago(userId) };
+    return { plantilla: this.publica(fila, { estado: 'borrador' }), ...(await this.activas(userId)) };
   }
 
-  /** El dueño deja de usar una de Trato, o vuelve a usarla. Descartarla apaga el aviso de pago si la usaba. */
-  async descartar(userId: string, id: string, descartada: boolean): Promise<{ descartada: boolean; activaPago: string | null }> {
+  /** El dueño deja de usar una de Trato, o vuelve a usarla. Descartarla apaga el envío automático que la usaba. */
+  async descartar(userId: string, id: string, descartada: boolean): Promise<{ descartada: boolean } & Activas> {
     await this.exigirVentas(userId);
     this.deTrato(id);
     await this.prisma.$transaction((tx) => (descartada ? this.descartarEn(tx, userId, id) : this.volverAUsarEn(tx, userId, id)));
-    return { descartada, activaPago: await this.activaPago(userId) };
+    return { descartada, ...(await this.activas(userId)) };
   }
 
   /** El nombre se puede cambiar siempre. El envío y el texto, sólo si no están en Meta o Meta no los aceptó. */
@@ -197,7 +211,7 @@ export class PlantillasWhatsapp {
         data: datosNuevos,
       });
       if (count === 0) throw new ConflictException(CAMBIO_MIENTRAS);
-      if (cambia) await tx.cuentaWhatsappCloud.updateMany({ where: { userId, plantillaPago: id }, data: { plantillaPago: null } });
+      if (cambia) await this.apagarEn(tx, userId, id);
     });
     return this.publica({ ...fila, ...datosNuevos }, cambia ? { estado: 'borrador' } : actual);
   }
@@ -207,7 +221,7 @@ export class PlantillasWhatsapp {
     await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.plantillaWhatsapp.deleteMany({ where: { id, userId } });
       if (count === 0) throw new NotFoundException('No encontramos esa plantilla.');
-      await tx.cuentaWhatsappCloud.updateMany({ where: { userId, plantillaPago: id }, data: { plantillaPago: null } });
+      await this.apagarEn(tx, userId, id);
     });
   }
 
@@ -242,7 +256,7 @@ export class PlantillasWhatsapp {
         data: { nombreMeta, wabaId: sesion.wabaId },
       });
       if (count === 0) throw new ConflictException(CAMBIO_MIENTRAS);
-      await tx.cuentaWhatsappCloud.updateMany({ where: { userId, plantillaPago: id }, data: { plantillaPago: null } });
+      await this.apagarEn(tx, userId, id);
     });
     try {
       const estado = await this.cloud.prepararPlantilla(sesion, paraMeta({ nombreMeta, texto: fila.texto }, variables));
@@ -259,28 +273,32 @@ export class PlantillasWhatsapp {
     }
   }
 
-  /** Cuál usa el aviso de pago fuera de las 24 h: el dueño acepta que Meta le cobre esos mensajes. */
-  async activar(userId: string, id: string, activa: boolean): Promise<{ activaPago: string | null }> {
+  /**
+   * Cuál usa un envío que sale solo (el aviso de pago fuera de las 24 h, o el
+   * seguimiento de una compra postergada): el dueño acepta que Meta le cobre
+   * esos mensajes. Se activa una por envío; activar otra la reemplaza.
+   */
+  async activar(userId: string, id: string, activa: boolean): Promise<Activas> {
     await this.exigirVentas(userId);
     if (!activa) {
-      await this.prisma.cuentaWhatsappCloud.updateMany({ where: { userId, plantillaPago: id }, data: { plantillaPago: null } });
+      await this.prisma.$transaction((tx) => this.apagarEn(tx, userId, id));
     } else {
       const sesion = this.sesionDe(userId);
       const plantilla = await this.paraEnviar(userId, id, sesion);
       if (!plantilla && (await this.descartadas(userId)).has(id)) throw new ConflictException(NO_LA_USAS);
       if (!plantilla) throw new NotFoundException('No encontramos esa plantilla.');
-      if (plantilla.envio !== 'pago') throw new ConflictException('Esta plantilla la mandás vos desde un chat.');
+      if (!esAutomatico(plantilla.envio)) throw new ConflictException('Esta plantilla la mandás vos desde un chat.');
       if ((await this.estado(sesion, plantilla)) !== 'aprobada') {
         throw new ConflictException('Meta todavía no tiene aprobada esta plantilla.');
       }
       // Vale para la WABA que se verificó: si cambió mientras tanto, la facturación es otra.
       const { count } = await this.prisma.cuentaWhatsappCloud.updateMany({
         where: { userId, wabaId: sesion.wabaId },
-        data: { plantillaPago: id },
+        data: { [COLUMNA_ACTIVA[plantilla.envio]]: id },
       });
       if (count === 0) throw new ConflictException('Tu WhatsApp cambió: actualizá la página y probá de nuevo.');
     }
-    return { activaPago: await this.activaPago(userId) };
+    return this.activas(userId);
   }
 
   // ─── Variables propias ──────────────────────────────────────────────────────
@@ -326,14 +344,24 @@ export class PlantillasWhatsapp {
   // ─── Para mandarlas ─────────────────────────────────────────────────────────
 
   /** La plantilla del aviso de pago, o null si el dueño no activó ninguna para esta WABA. */
-  async paraPago(userId: string, sesion: SesionCloud): Promise<PlantillaParaEnviar | null> {
+  paraPago(userId: string, sesion: SesionCloud): Promise<PlantillaParaEnviar | null> {
+    return this.activaPara(userId, sesion, 'pago');
+  }
+
+  /** La plantilla del seguimiento de compras postergadas, o null si el dueño no activó ninguna para esta WABA. */
+  paraSeguimiento(userId: string, sesion: SesionCloud): Promise<PlantillaParaEnviar | null> {
+    return this.activaPara(userId, sesion, 'seguimiento');
+  }
+
+  private async activaPara(userId: string, sesion: SesionCloud, envio: EnvioAutomatico): Promise<PlantillaParaEnviar | null> {
     const cuenta = await this.prisma.cuentaWhatsappCloud.findUnique({
       where: { userId },
-      select: { plantillaPago: true, wabaId: true },
+      select: { plantillaPago: true, plantillaSeguimiento: true, wabaId: true },
     });
-    if (!cuenta?.plantillaPago || cuenta.wabaId !== sesion.wabaId) return null;
-    const plantilla = await this.paraEnviar(userId, cuenta.plantillaPago, sesion);
-    return plantilla?.envio === 'pago' ? plantilla : null;
+    const id = cuenta?.[COLUMNA_ACTIVA[envio]];
+    if (!cuenta || !id || cuenta.wabaId !== sesion.wabaId) return null;
+    const plantilla = await this.paraEnviar(userId, id, sesion);
+    return plantilla?.envio === envio ? plantilla : null;
   }
 
   /** Una de Trato que el dueño no descartó, o una propia que se mandó a revisión en la WABA de la sesión. */
@@ -397,19 +425,28 @@ export class PlantillasWhatsapp {
     return new Set(user?.plantillasTratoDescartadas ?? []);
   }
 
-  /** La lista se cambia en una sola sentencia: dos cambios a la vez no se pisan. También apaga el aviso de pago si la usaba. */
+  /** La lista se cambia en una sola sentencia: dos cambios a la vez no se pisan. También apaga el envío automático que la usaba. */
   private async descartarEn(tx: Transaccion, userId: string, id: string): Promise<void> {
     await tx.$executeRaw`UPDATE "User" SET "plantillasTratoDescartadas" = array_append(array_remove("plantillasTratoDescartadas", ${id}), ${id}) WHERE "id" = ${userId}`;
+    await this.apagarEn(tx, userId, id);
+  }
+
+  /** Apaga los envíos automáticos que usaban esta plantilla. */
+  private async apagarEn(tx: Transaccion, userId: string, id: string): Promise<void> {
     await tx.cuentaWhatsappCloud.updateMany({ where: { userId, plantillaPago: id }, data: { plantillaPago: null } });
+    await tx.cuentaWhatsappCloud.updateMany({ where: { userId, plantillaSeguimiento: id }, data: { plantillaSeguimiento: null } });
   }
 
   private async volverAUsarEn(tx: Transaccion, userId: string, id: string): Promise<void> {
     await tx.$executeRaw`UPDATE "User" SET "plantillasTratoDescartadas" = array_remove("plantillasTratoDescartadas", ${id}) WHERE "id" = ${userId}`;
   }
 
-  private async activaPago(userId: string): Promise<string | null> {
-    const cuenta = await this.prisma.cuentaWhatsappCloud.findUnique({ where: { userId }, select: { plantillaPago: true } });
-    return cuenta?.plantillaPago ?? null;
+  private async activas(userId: string): Promise<Activas> {
+    const cuenta = await this.prisma.cuentaWhatsappCloud.findUnique({
+      where: { userId },
+      select: { plantillaPago: true, plantillaSeguimiento: true },
+    });
+    return { activaPago: cuenta?.plantillaPago ?? null, activaSeguimiento: cuenta?.plantillaSeguimiento ?? null };
   }
 
   private sesionDe(userId: string): SesionCloud {

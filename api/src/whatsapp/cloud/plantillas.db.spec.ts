@@ -110,7 +110,7 @@ describe.skipIf(!hayBaseDePrueba)('Plantillas (Postgres)', () => {
       Object.assign(enMeta.get(await nombreMeta(rechazada.id))!, { estado: 'REJECTED', rechazo: 'PROMOTIONAL' });
 
       const { plantillas: lista, ...resto } = await plantillas.configuracion(userId);
-      expect(resto).toEqual({ conectada: true, negocio: 'Almacén Sur', variables: [], activaPago: null });
+      expect(resto).toEqual({ conectada: true, negocio: 'Almacén Sur', variables: [], activaPago: null, activaSeguimiento: null });
       expect(lista.map(({ id, estado, rechazo }) => ({ id, estado, rechazo }))).toEqual([
         { id: borrador.id, estado: 'borrador', rechazo: null },
         { id: rechazada.id, estado: 'rechazada', rechazo: 'promocion' },
@@ -211,12 +211,12 @@ describe.skipIf(!hayBaseDePrueba)('Plantillas (Postgres)', () => {
       await expect(plantillas.activar(userId, 'trato-pago', true)).rejects.toThrow('todavía no');
 
       estados.set('payment_received', 'aprobada');
-      expect(await plantillas.activar(userId, 'trato-pago', true)).toEqual({ activaPago: 'trato-pago' });
+      expect(await plantillas.activar(userId, 'trato-pago', true)).toEqual({ activaPago: 'trato-pago', activaSeguimiento: null });
       const propia = await aprobada('Recibimos {total}. Gracias.', 'pago');
-      expect(await plantillas.activar(userId, propia, true)).toEqual({ activaPago: propia });
+      expect(await plantillas.activar(userId, propia, true)).toEqual({ activaPago: propia, activaSeguimiento: null });
       expect(await plantillas.paraPago(userId, sesion as unknown as SesionCloud)).toMatchObject({ envio: 'pago' });
       // Apagar una que no es la activa no apaga la otra.
-      expect(await plantillas.activar(userId, 'trato-pago', false)).toEqual({ activaPago: propia });
+      expect(await plantillas.activar(userId, 'trato-pago', false)).toEqual({ activaPago: propia, activaSeguimiento: null });
 
       // Otra WABA: ni se usa ni se puede activar lo que se verificó en la anterior.
       const otra = { ...sesion, wabaId: `${wabaId}9` } as unknown as SesionCloud;
@@ -233,7 +233,7 @@ describe.skipIf(!hayBaseDePrueba)('Plantillas (Postgres)', () => {
       estados.set('payment_received', 'aprobada');
       await plantillas.activar(userId, 'trato-pago', true);
 
-      expect(await plantillas.descartar(userId, 'trato-pago', true)).toEqual({ descartada: true, activaPago: null });
+      expect(await plantillas.descartar(userId, 'trato-pago', true)).toEqual({ descartada: true, activaPago: null, activaSeguimiento: null });
       // Dos veces no la repite.
       await plantillas.descartar(userId, 'trato-pago', true);
       expect((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).plantillasTratoDescartadas).toEqual(['trato-pago']);
@@ -251,7 +251,7 @@ describe.skipIf(!hayBaseDePrueba)('Plantillas (Postgres)', () => {
 
       await plantillas.descartar(userId, 'trato-pago', false);
       expect(await plantillas.paraEnviar(userId, 'trato-pago', sesion as unknown as SesionCloud)).toMatchObject({ id: 'trato-pago' });
-      expect(await plantillas.activar(userId, 'trato-pago', true)).toEqual({ activaPago: 'trato-pago' });
+      expect(await plantillas.activar(userId, 'trato-pago', true)).toEqual({ activaPago: 'trato-pago', activaSeguimiento: null });
     });
 
     it('personalizar una de Trato crea una propia en borrador y descarta la original', async () => {

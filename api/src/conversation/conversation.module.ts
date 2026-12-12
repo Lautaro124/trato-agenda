@@ -6,6 +6,7 @@ import { ComercioModule } from '../comercio/comercio.module.js';
 import { EnviosModule } from '../envios/envios.module.js';
 import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { PerformanceModule } from '../performance/performance.module.js';
+import { SeguimientosModule } from '../seguimientos/seguimientos.module.js';
 import { SubscriptionModule } from '../subscription/subscription.module.js';
 import { CheckpointerService } from './checkpointer.provider.js';
 import { ConversationController } from './conversation.controller.js';
@@ -24,6 +25,7 @@ import { llmProvider } from './llm.provider.js';
     EnviosModule,
     NotificacionesModule,
     PerformanceModule,
+    SeguimientosModule,
     SubscriptionModule,
     PassportModule.register({ session: false }),
   ],

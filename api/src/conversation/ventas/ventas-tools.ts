@@ -12,6 +12,7 @@ import {
   LARGOS_RECOMENDACION,
   MAX_REGLAS_POR_CONSULTA,
 } from '../../comercio/recomendaciones.rules.js';
+import { LARGO_MAX_MENSAJE } from '../../seguimientos/seguimiento.rules.js';
 
 export const esquemaBuscarProductos = z.object({
   consulta: z
@@ -348,6 +349,57 @@ export const ESQUEMA_RECOMENDACION: EsquemaHerramienta = {
   schema: esquemaConsultarRecomendacion,
 };
 
+/**
+ * Seguimiento de compras postergadas: como la de envíos, no es una acción del
+ * catálogo del agente; la ve el modelo sólo si la cuenta activó una plantilla
+ * de seguimiento (ContextoVentas.seguimientoActivo). El horario lo decide el
+ * código (seguimientos/seguimiento.rules.ts), no el modelo.
+ */
+export const HERRAMIENTA_SEGUIMIENTO = 'programar_seguimiento';
+export const HERRAMIENTA_CANCELAR_SEGUIMIENTO = 'cancelar_seguimiento';
+
+export const esquemaProgramarSeguimiento = z.object({
+  fecha: z
+    .string()
+    .max(10)
+    .optional()
+    .describe(
+      'Sólo si el cliente dijo un día ("el jueves", "a fin de mes", "el 20"): ese día, AAAA-MM-DD, calculado con la ' +
+        'fecha actual del contexto. Si no dijo cuándo, no la mandes.',
+    ),
+  hora: z
+    .string()
+    .max(5)
+    .optional()
+    .describe('Sólo si el cliente dijo una hora ("a las 18", "a la tarde a las 5"): HH:MM en 24 h. Si no la dijo, no la mandes.'),
+  mensaje: z
+    .string()
+    .max(LARGO_MAX_MENSAJE * 2)
+    .describe(
+      `Una frase corta (hasta ${LARGO_MAX_MENSAJE} caracteres) para retomar la charla, que va dentro del mensaje que le ` +
+        'llega: nombrá lo que estaba viendo, en el tono de la charla. Ej: "¿Pudiste pensar lo de la campera negra talle M?". ' +
+        'Sin precios, descuentos, links ni promesas.',
+    ),
+});
+
+export const ESQUEMA_SEGUIMIENTO: EsquemaHerramienta = {
+  name: HERRAMIENTA_SEGUIMIENTO,
+  description:
+    'Programa un mensaje para retomar la charla más adelante, cuando el cliente dice que no compra ahora (lo va a ' +
+    'pensar, cobra la semana que viene, te avisa el jueves). Si dijo cuándo, pasá el día y/o la hora; si no, no ' +
+    'mandes ninguno y se le escribe en 2 días. Uno por chat: volver a llamarla lo reemplaza. No la uses si dijo ' +
+    'que no le interesa o que no le escriban. Después decile cuándo le vas a escribir, con lo que te devuelve.',
+  schema: esquemaProgramarSeguimiento,
+};
+
+export const ESQUEMA_CANCELAR_SEGUIMIENTO: EsquemaHerramienta = {
+  name: HERRAMIENTA_CANCELAR_SEGUIMIENTO,
+  description:
+    'Cancela el mensaje programado para retomar la charla. Usala si el cliente ya decidió (compra ahora o dice que ' +
+    'no le interesa) o pide que no le escriban.',
+  schema: z.object({}),
+};
+
 /** Acciones que llegaron después de los primeros asistentes y vienen con `buscar_productos`. */
 const ACCIONES_CON_LA_BUSQUEDA: AccionVentasId[] = [
   'ver_catalogo',
@@ -374,7 +426,8 @@ export function accionesDeVentas(allowedActions: string[]): AccionVentasId[] {
 /**
  * Herramientas visibles para un agente de ventas: las habilitadas, la de
  * envíos si el módulo está activo, la de imágenes de preguntas si hay, la de
- * recomendaciones si hay alguna activa, y las
+ * recomendaciones si hay alguna activa, las de seguimiento si la cuenta lo
+ * activó, y las
  * del dueño si corresponde.
  */
 export function herramientasDeVentas(
@@ -386,12 +439,14 @@ export function herramientasDeVentas(
   const enviosActivo = (contexto as { enviosActivo?: unknown } | undefined)?.enviosActivo === true;
   const conImagenes = (contexto as { preguntasConImagenes?: unknown } | undefined)?.preguntasConImagenes === true;
   const conRecomendaciones = (contexto as { recomendacionesActivas?: unknown } | undefined)?.recomendacionesActivas === true;
+  const conSeguimiento = (contexto as { seguimientoActivo?: unknown } | undefined)?.seguimientoActivo === true;
   const vende = accionesDeVentas(allowedActions).includes('crear_pedido');
   return [
     ...accionesDeVentas(allowedActions).map((id) => ESQUEMAS_VENTAS[id]),
     ...(enviosActivo ? [ESQUEMA_ENVIO] : []),
     ...(conImagenes && vende ? [ESQUEMA_IMAGENES_PREGUNTA] : []),
     ...(conRecomendaciones ? [ESQUEMA_RECOMENDACION] : []),
+    ...(conSeguimiento ? [ESQUEMA_SEGUIMIENTO, ESQUEMA_CANCELAR_SEGUIMIENTO] : []),
     ...(esPropietario ? Object.values(ESQUEMAS_PROPIETARIO_VENTAS) : []),
   ];
 }

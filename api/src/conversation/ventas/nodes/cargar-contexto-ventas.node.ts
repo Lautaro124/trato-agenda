@@ -23,6 +23,8 @@ import type { AgentConUser } from '../../graph/state.js';
 import { prepararHistorial, VENTANA_POR_DEFECTO_MS } from '../../graph/ventana-historial.js';
 import type { Agent, Conversation } from '../../../generated/prisma/client.js';
 import { bloqueAtencionHumana, ultimaAtencionHumana } from '../../graph/atencion-humana.js';
+import type { SeguimientosService } from '../../../seguimientos/seguimientos.service.js';
+import { bloqueSeguimiento } from '../seguimiento-del-chat.js';
 import {
   bloqueAnuncio,
   bloqueCatalogo,
@@ -46,6 +48,8 @@ export type DepsContextoVentas = {
   decisiones?: Pick<DecisionesClient, 'ordenar' | 'configurado'>;
   /** Módulo de performance (LAU-30): actividad y etapa de Jev de cada chat. Sin él (evals), nada. */
   registro?: Pick<RegistroPerformanceService, 'tocarChat'>;
+  /** Seguimiento de compras postergadas. Sin él (evals), no se ofrece. */
+  seguimientos?: Pick<SeguimientosService, 'activo' | 'delChat'>;
 };
 
 const logger = new Logger('CargarContextoVentasNode');
@@ -123,6 +127,25 @@ export function contextoFijoVentas(
   return `Contexto: estás hablando por WhatsApp con un cliente (número ${numero}). ${memoria} ${nombre} ${base}\n\n${reglas}`;
 }
 
+/**
+ * Si la cuenta activó los seguimientos y qué hay en este chat. Un fallo no
+ * frena la respuesta: el asistente atiende sin ofrecer seguimientos.
+ */
+async function leerSeguimiento(
+  deps: DepsContextoVentas,
+  userId: string,
+  conversationId: string,
+): Promise<{ activo: boolean; estado: Awaited<ReturnType<SeguimientosService['delChat']>> | null }> {
+  if (!deps.seguimientos) return { activo: false, estado: null };
+  try {
+    const [activo, estado] = await Promise.all([deps.seguimientos.activo(userId), deps.seguimientos.delChat(userId, conversationId)]);
+    return { activo, estado };
+  } catch (error) {
+    logger.error(`No se pudieron leer los seguimientos de la conversación ${conversationId}: ${(error as Error).name}`);
+    return { activo: false, estado: null };
+  }
+}
+
 export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
   return async (state: EstadoVentasValue): Promise<EstadoVentasUpdate> => {
     const agent = (await deps.prisma.agent.findUnique({
@@ -154,6 +177,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
       anuncio,
       filaPreguntas,
       filaRecomendaciones,
+      seguimiento,
     ] =
       await Promise.all([
       deps.prisma.producto.groupBy({
@@ -191,6 +215,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
         where: { userId: state.ownerUserId },
         select: { recomendaciones: true, propiedades: true, sinCoincidencia: true },
       }),
+      leerSeguimiento(deps, state.ownerUserId, guardada.id),
     ]);
     // Las preguntas del pedido (LAU-100): las globales van acá; las de cada producto, con su búsqueda.
     const preguntas = leerPreguntas(filaPreguntas?.preguntas);
@@ -222,6 +247,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
     const categorias = grupos.map((grupo) => ({ nombre: grupo.categoria as string, cantidad: grupo._count._all }));
 
     const atencionHumana = bloqueAtencionHumana(devolucion);
+    const deSeguimiento = bloqueSeguimiento(seguimiento.activo, seguimiento.estado);
     const contexto: ContextoVentas = {
       agent,
       conversation,
@@ -231,6 +257,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
       preguntasConImagenes: preguntas.some(tieneImagenes),
       preguntas,
       recomendacionesActivas: reglasActivas.length > 0,
+      seguimientoActivo: seguimiento.activo,
       bloqueSistema:
         `${agent.systemPrompt}\n\n${contextoFijoVentas(agent, conversation, state.esPropietario, {
           mpConectado,
@@ -245,6 +272,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
         (deRecomendaciones ? `${deRecomendaciones}\n\n` : '') +
         `${bloqueLocal(agent)}\n\n` +
         `${bloquePedidos(agent, mpConectado, pedidos, new Date(), condicionesPago)}` +
+        (deSeguimiento ? `\n\n${deSeguimiento}` : '') +
         (atencionHumana ? `\n\n${atencionHumana}` : ''),
     };
 

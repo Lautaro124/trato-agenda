@@ -10,6 +10,7 @@ import { AvisosPorWhatsapp } from './avisos-por-whatsapp.js';
 import { AvisosDePago } from './cloud/avisos-de-pago.service.js';
 import { CloudController, CloudWebhookController } from './cloud/cloud.controller.js';
 import { CloudProveedor } from './cloud/cloud.proveedor.js';
+import { EnvioSeguimientos } from './cloud/envio-seguimientos.service.js';
 import { EnviosPlantilla } from './cloud/envios-plantilla.service.js';
 import { GraphClient } from './cloud/graph.client.js';
 import { PlantillasController } from './cloud/plantillas.controller.js';
@@ -43,6 +44,7 @@ import { WhatsappService } from './whatsapp.service.js';
     AvisosDePago,
     PlantillasWhatsapp,
     EnviosPlantilla,
+    EnvioSeguimientos,
     TranscripcionClient,
   ],
 })

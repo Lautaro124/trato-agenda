@@ -7,8 +7,11 @@ import { apiFetch } from "./api";
 import { postarJson, respuestaJson, type MensajeChat } from "./chats";
 import { variablesUsadas } from "./mensajes";
 
-/** "manual": la mandás desde un chat. "pago": sale sola cuando se aprueba un pago. */
-export type Envio = "manual" | "pago";
+/**
+ * "manual": la mandás desde un chat. "pago": sale sola cuando se aprueba un pago.
+ * "seguimiento": sale sola cuando un cliente postergó la compra.
+ */
+export type Envio = "manual" | "pago" | "seguimiento";
 /** "fija": siempre el mismo valor. "enviar": se escribe en cada envío y `valor` es el ejemplo para Meta. */
 export type TipoVariable = "fija" | "enviar";
 export type VariablePropia = { clave: string; etiqueta: string; tipo: TipoVariable; valor: string };
@@ -46,7 +49,12 @@ export type ConfiguracionPlantillas = {
   variables: VariablePropia[];
   /** La que usa el aviso de pago después de las 24 h; null si está apagado. */
   activaPago: string | null;
+  /** La que usa el seguimiento de compras postergadas; null si está apagado. */
+  activaSeguimiento: string | null;
 };
+
+/** Las plantillas activas de los envíos que salen solos. */
+export type Activas = Pick<ConfiguracionPlantillas, "activaPago" | "activaSeguimiento">;
 
 export type DatosPlantilla = Pick<Plantilla, "nombre" | "envio" | "texto">;
 
@@ -62,14 +70,14 @@ export const VARIABLES_TRATO: VariableDeTrato[] = [
   {
     clave: "nombre",
     etiqueta: "Nombre del cliente",
-    envios: ["manual", "pago"],
+    envios: ["manual", "pago", "seguimiento"],
     ejemplo: "Sofía",
     ayuda: "Si no lo tenemos, va «cliente».",
   },
   {
     clave: "negocio",
     etiqueta: "Tu negocio",
-    envios: ["manual", "pago"],
+    envios: ["manual", "pago", "seguimiento"],
     ejemplo: "Almacén Norte",
     ayuda: "Es el nombre de tu negocio en Trato.",
   },
@@ -80,6 +88,13 @@ export const VARIABLES_TRATO: VariableDeTrato[] = [
     envios: ["pago"],
     ejemplo: "2 × Yerba 1 kg ($ 18.500)",
     ayuda: "Sale del pedido.",
+  },
+  {
+    clave: "seguimiento",
+    etiqueta: "Mensaje para retomar",
+    envios: ["seguimiento"],
+    ejemplo: "¿Pudiste pensar lo de la yerba que consultaste?",
+    ayuda: "Lo escribe el asistente según lo que estaba viendo el cliente, sin precios ni links.",
   },
 ];
 
@@ -123,7 +138,7 @@ const RECHAZOS: Record<MotivoRechazo, string> = {
 };
 
 export function explicacionDe({ estado, deTrato, descartada, rechazo }: Plantilla, conectada: boolean): string {
-  if (descartada) return "Elegiste no usarla: no aparece en los chats ni sale en los avisos de pago. Podés volver a usarla cuando quieras.";
+  if (descartada) return "Elegiste no usarla: no aparece en los chats ni sale sola. Podés volver a usarla cuando quieras.";
   switch (estado) {
     case "borrador":
       return "Todavía no se puede usar. Cuando esté lista, mandala a revisión.";
@@ -305,16 +320,16 @@ export function mandarARevision(id: string): Promise<Plantilla> {
 export function personalizarPlantilla(
   id: string,
   { nombre, envio, texto }: DatosPlantilla,
-): Promise<{ plantilla: Plantilla; activaPago: string | null }> {
+): Promise<{ plantilla: Plantilla } & Activas> {
   return postarJson(`${RUTA}/${encodeURIComponent(id)}/personalizar`, { nombre, envio, texto });
 }
 
 /** Sólo las de Trato: dejar de usarla o volver a usarla. */
-export function descartarPlantilla(id: string, descartada: boolean): Promise<{ descartada: boolean; activaPago: string | null }> {
+export function descartarPlantilla(id: string, descartada: boolean): Promise<{ descartada: boolean } & Activas> {
   return poner(`${RUTA}/${encodeURIComponent(id)}/descartada`, { descartada });
 }
 
-export function activarPlantilla(id: string, activa: boolean): Promise<{ activaPago: string | null }> {
+export function activarPlantilla(id: string, activa: boolean): Promise<Activas> {
   return poner(`${RUTA}/${encodeURIComponent(id)}/activa`, { activa });
 }
 

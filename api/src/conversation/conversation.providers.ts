@@ -19,6 +19,7 @@ import { CheckpointerService } from './checkpointer.provider.js';
 import { construirGrafo, type GrafoConversacion } from './graph/graph.factory.js';
 import { LLM_CONVERSACION } from './llm.provider.js';
 import { RegistroPerformanceService } from '../performance/registro.service.js';
+import { SeguimientosService } from '../seguimientos/seguimientos.service.js';
 import { construirGrafoVentas, type GrafoVentas } from './ventas/grafo-ventas.factory.js';
 
 export type { GrafoConversacion, GrafoVentas };
@@ -68,6 +69,7 @@ export const grafoVentasProvider = {
     EnviosService,
     PreguntasService,
     RecomendacionesService,
+    SeguimientosService,
   ],
   useFactory: (
     prisma: PrismaService,
@@ -86,6 +88,7 @@ export const grafoVentasProvider = {
     envios: EnviosService,
     preguntas: PreguntasService,
     recomendaciones: RecomendacionesService,
+    seguimientos: SeguimientosService,
   ): GrafoVentas =>
     construirGrafoVentas({
       prisma,
@@ -104,5 +107,6 @@ export const grafoVentasProvider = {
       envios,
       preguntas,
       recomendaciones,
+      seguimientos,
     }),
 };
