@@ -195,6 +195,9 @@ ofrecen sólo si el dueño activó una plantilla de envío `seguimiento` en `/pl
 - **Después de mandarlo no se hace nada más**: si el cliente no contesta, no se reintenta ni se programa
   otro. `EnvioSeguimientos` (`cloud/envio-seguimientos.service.ts`) barre cada minuto, marca la fila
   `enviando` antes de llamar a Meta y, ante la duda, la deja `incierto`, como el aviso de pago.
+- **En Inicio** el dueño lo ve mientras espera: la lista marca "Retoma el …" y el chat muestra al final la
+  burbuja punteada "En espera" con cuándo sale (la plantilla armada si se puede; si no, sólo la frase) y
+  "Cancelar envío" (`DELETE /chats/:id/seguimiento`, motivo `cancelado_por_dueno`).
 
 ### Plantillas propias y envío desde un chat
 

@@ -33,7 +33,7 @@ import { WhatsappService } from './whatsapp.service.js';
     ComercioModule,
   ],
   // WhatsappService, para la baja de cuenta (cierra la conexión); EnviosPlantilla, para Chats.
-  exports: [WhatsappService, EnviosPlantilla],
+  exports: [WhatsappService, EnviosPlantilla, EnvioSeguimientos],
   controllers: [WhatsappController, AsistenteController, CloudController, CloudWebhookController, PlantillasController],
   providers: [
     WhatsappService,

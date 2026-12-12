@@ -12,6 +12,7 @@ import { useAvisos } from "@/components/ui/Avisos";
 import { sseUrl } from "@/lib/api";
 import {
   cambiarTrato,
+  cancelarSeguimiento,
   devolverAlBot,
   enviarMensaje,
   etiquetaDeVenta,
@@ -262,6 +263,23 @@ export function BandejaChats({
     }
   };
 
+  const cancelarEspera = async () => {
+    if (!detalle) return;
+    const id = detalle.chat.id;
+    setTrabajando(true);
+    try {
+      const nuevo = await cancelarSeguimiento(id);
+      if (seleccionadoRef.current === id) setDetalle(nuevo);
+      avisar("Listo: el mensaje para retomar no se va a mandar.", "exito");
+      void cargarLista();
+    } catch (err) {
+      avisar(mensajeDe(err, "No pudimos cancelar el envío. Probá de nuevo."), "error");
+      void cargarDetalle(id);
+    } finally {
+      setTrabajando(false);
+    }
+  };
+
   const marcarTrato = async (cambio: CambioDeTrato): Promise<boolean> => {
     const id = seleccionadoRef.current;
     if (!id) return false;
@@ -373,6 +391,7 @@ export function BandejaChats({
                 onPlantilla={ventas ? () => setConPlantillas(true) : undefined}
                 etiquetas={lista.etiquetas}
                 onEtiquetar={(ids) => void etiquetar(ids)}
+                onCancelarSeguimiento={() => void cancelarEspera()}
                 panel={panel}
               />
             ) : (

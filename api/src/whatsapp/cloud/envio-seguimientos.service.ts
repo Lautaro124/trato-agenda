@@ -167,6 +167,19 @@ export class EnvioSeguimientos implements OnModuleInit, OnModuleDestroy {
     return { estado: resultado.estado, motivo: resultado.motivo };
   }
 
+  /**
+   * Cómo saldría hoy, para mostrárselo al dueño en el chat: la plantilla activa
+   * con los datos del cliente. Sin plantilla, sin conexión o sin datos, null
+   * (la web muestra sólo el mensaje). No llama a Meta.
+   */
+  async vistaPrevia(userId: string, nombreCliente: string | null, mensaje: string): Promise<string | null> {
+    const sesion = this.cloud.sesionVinculada(userId);
+    if (!sesion || !mensaje) return null;
+    const plantilla = await this.plantillas.paraSeguimiento(userId, sesion);
+    if (!plantilla) return null;
+    return armarMensaje(plantilla, await this.valoresDe(userId, nombreCliente, mensaje, clavesDe(plantilla.texto)))?.texto ?? null;
+  }
+
   /** Los valores de la plantilla: lo de Trato y las variables fijas del dueño. Lo que no se usa no se lee. */
   private async valoresDe(userId: string, nombreCliente: string | null, mensaje: string, claves: string[]): Promise<Map<string, string>> {
     const valores = new Map([

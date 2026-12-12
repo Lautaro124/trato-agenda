@@ -21,7 +21,9 @@ import { RegistroPerformanceService } from '../performance/registro.service.js';
 import { esConversacionDePrueba, PREFIJO_JID_DE_PRUEBA } from '../conversation/conversation.service.js';
 import { Prisma, type Conversation, type Message } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { EnvioSeguimientos } from '../whatsapp/cloud/envio-seguimientos.service.js';
 import { EnviosPlantilla } from '../whatsapp/cloud/envios-plantilla.service.js';
+import { SeguimientosService } from '../seguimientos/seguimientos.service.js';
 import { WhatsappService } from '../whatsapp/whatsapp.service.js';
 import { devolverChat, limpiarNota, tomarChat, type AtencionChat } from './atencion.js';
 import type {
@@ -94,6 +96,8 @@ export class ChatsService {
     private readonly ventas: VentasService,
     private readonly registro: RegistroPerformanceService,
     private readonly plantillas: EnviosPlantilla,
+    private readonly seguimientos: SeguimientosService,
+    private readonly envioSeguimientos: EnvioSeguimientos,
   ) {}
 
   async listar(userId: string, ahora: Date = new Date()): Promise<ListaChats> {
@@ -130,11 +134,34 @@ export class ChatsService {
     const mensajes = filas
       .reverse()
       .flatMap((mensaje): MensajeChat[] => aMensajesPublicos([mensaje]).map((publico) => ({ id: mensaje.id, ...publico })));
-    const [[chat], ventana] = await Promise.all([
+    const [[chat], ventana, seguimiento] = await Promise.all([
       this.resumir(userId, [fila], ahora),
       this.plantillas.ventana(userId, fila.remoteJid),
+      this.seguimientoDe(userId, fila),
     ]);
-    return { chat: chat!, mensajes, ventana };
+    return { chat: chat!, mensajes, ventana, seguimiento };
+  }
+
+  /** Cancela el mensaje para retomar que espera su hora. Si ya salió o no había, no hace nada. */
+  async cancelarSeguimiento(userId: string, conversationId: string): Promise<DetalleChat> {
+    await this.delDueno(userId, conversationId);
+    if (await this.seguimientos.cancelar(userId, conversationId, 'cancelado_por_dueno')) {
+      // La lista se entera por el stream de eventos, que mira `updatedAt`.
+      await this.prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+    }
+    return this.detalle(userId, conversationId);
+  }
+
+  private async seguimientoDe(userId: string, fila: FilaChat): Promise<DetalleChat['seguimiento']> {
+    const programado = await this.prisma.seguimientoVenta.findFirst({
+      where: { userId, conversationId: fila.id, estado: 'programado' },
+      orderBy: { programadoPara: 'asc' },
+      select: { programadoPara: true, mensaje: true },
+    });
+    if (!programado) return null;
+    // La vista previa es un extra: si falla, se muestra sólo el mensaje.
+    const texto = await this.envioSeguimientos.vistaPrevia(userId, fila.nombreCliente, programado.mensaje).catch(() => null);
+    return { ...programado, texto };
   }
 
   /**
@@ -531,7 +558,7 @@ export class ChatsService {
     if (filas.length === 0) return [];
     const ids = filas.map((fila) => fila.id);
     const [esVentas, telefonoDe] = await Promise.all([this.esVentas(userId), this.telefonos(userId, filas)]);
-    const [ultimos, turnos, ventas, etapas, ultimosPedidos, intereses, etiquetados] = await Promise.all([
+    const [ultimos, turnos, ventas, etapas, ultimosPedidos, intereses, etiquetados, seguimientos] = await Promise.all([
       this.prisma.$queryRaw<UltimoMensaje[]>`
         SELECT c."id" AS "conversationId", m."role", m."content", m."createdAt"
         FROM "Conversation" c
@@ -580,7 +607,14 @@ export class ChatsService {
         orderBy: { etiqueta: { createdAt: 'asc' } },
         select: { conversationId: true, etiquetaId: true },
       }),
+      esVentas
+        ? this.prisma.seguimientoVenta.findMany({
+            where: { conversationId: { in: ids }, userId, estado: 'programado' },
+            select: { conversationId: true, programadoPara: true },
+          })
+        : Promise.resolve([]),
     ]);
+    const seguimientoDe = new Map(seguimientos.map((fila) => [fila.conversationId, { programadoPara: fila.programadoPara }]));
     const etiquetasDe = new Map<string, string[]>();
     for (const fila of etiquetados) etiquetasDe.set(fila.conversationId, [...(etiquetasDe.get(fila.conversationId) ?? []), fila.etiquetaId]);
     const productoDe = new Map(intereses.map((fila) => [fila.conversationId, fila.producto.nombre]));
@@ -621,6 +655,7 @@ export class ChatsService {
         tema,
         accion: accionDe({ teEspera, trato, temperatura, abandonado: venta?.estado === 'abandonado' }),
         etiquetas: etiquetasDe.get(fila.id) ?? [],
+        seguimiento: seguimientoDe.get(fila.id) ?? null,
       };
     });
   }

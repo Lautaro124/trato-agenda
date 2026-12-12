@@ -116,6 +116,7 @@ describe.skipIf(!hayBaseDePrueba)('Plantillas (Postgres)', () => {
         { id: rechazada.id, estado: 'rechazada', rechazo: 'promocion' },
         { id: 'trato-pago', estado: 'no_existe', rechazo: null },
         { id: 'trato-retomar', estado: 'no_existe', rechazo: null },
+        { id: 'trato-seguimiento', estado: 'no_existe', rechazo: null },
       ]);
       // Lo de Meta no sale por la API.
       expect(JSON.stringify(lista)).not.toContain('nombreMeta');
@@ -124,6 +125,7 @@ describe.skipIf(!hayBaseDePrueba)('Plantillas (Postgres)', () => {
       const sinMeta = await plantillas.configuracion(userId);
       expect(sinMeta.plantillas.map(({ estado }) => estado)).toEqual([
         'borrador',
+        'sin_verificar',
         'sin_verificar',
         'sin_verificar',
         'sin_verificar',
@@ -278,6 +280,7 @@ describe.skipIf(!hayBaseDePrueba)('Plantillas (Postgres)', () => {
         { id: plantilla.id, descartada: false },
         { id: 'trato-pago', descartada: true },
         { id: 'trato-retomar', descartada: false },
+        { id: 'trato-seguimiento', descartada: false },
       ]);
       await expect(plantillas.personalizar(userId, plantilla.id, { nombre: 'x', envio: 'manual', texto: 'y' })).rejects.toThrow(
         'No encontramos',
