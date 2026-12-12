@@ -34,4 +34,10 @@ describe('token-crypto', () => {
 
     expect(() => decryptToken(guardado, randomBytes(32).toString('hex'))).toThrow();
   });
+
+  it('rechaza un tag truncado', () => {
+    const [iv, tag, cifrado] = encryptToken('mismo', clave).split(':');
+
+    expect(() => decryptToken(`${iv}:${tag!.slice(0, 8)}:${cifrado}`, clave)).toThrow('formato inválido');
+  });
 });
