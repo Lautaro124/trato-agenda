@@ -25,10 +25,28 @@ import {
   type VariablePropia,
 } from "@/lib/plantillas";
 
-const ENVIOS: { envio: Envio; texto: string }[] = [
-  { envio: "manual", texto: "La mandás vos" },
-  { envio: "pago", texto: "Sale sola" },
+const ENVIOS: { envio: Envio; texto: string; ayuda: string }[] = [
+  { envio: "manual", texto: "La mandás vos", ayuda: "La elegís desde el chat de un cliente y completás lo que falte." },
+  {
+    envio: "pago",
+    texto: "Pago aprobado",
+    ayuda:
+      "Sale cuando se aprueba un pago, si pasaron más de 24 horas desde el último mensaje del cliente. Cuando Meta la apruebe, vas a poder activarla: reemplaza a la que uses.",
+  },
+  {
+    envio: "seguimiento",
+    texto: "Seguimiento",
+    ayuda:
+      "Sale cuando un cliente dijo que compra más adelante: el día que dijo a las 10, a la hora que dijo, o a los 2 días si no dijo cuándo. Si no contesta, no se le vuelve a escribir. Cuando Meta la apruebe, vas a poder activarla.",
+  },
 ];
+
+/** Qué hace el interruptor de cada envío que sale solo. */
+const AYUDA_ACTIVAR: Partial<Record<Envio, string>> = {
+  pago: "Meta puede cobrarle cada mensaje entregado a tu cuenta de WhatsApp Business, según sus tarifas. Sólo se manda si la plantilla está aprobada.",
+  seguimiento:
+    "El asistente va a poder ofrecerle al cliente escribirle más adelante. Meta puede cobrarle cada mensaje entregado a tu cuenta de WhatsApp Business, según sus tarifas. Sólo se manda si la plantilla está aprobada.",
+};
 
 const ACCION = "min-h-11 cursor-pointer rounded-md px-3 text-sm font-bold disabled:opacity-50";
 
@@ -258,7 +276,7 @@ export function EditorPlantilla({
             <h3 id="como-se-manda" className="text-sm font-bold text-ink">
               Cómo se manda
             </h3>
-            <fieldset aria-labelledby="como-se-manda" className="grid min-w-0 grid-cols-2 gap-1 rounded-md bg-sunken p-1">
+            <fieldset aria-labelledby="como-se-manda" className="grid min-w-0 grid-cols-3 gap-1 rounded-md bg-sunken p-1">
               {ENVIOS.map(({ envio, texto }) => (
                 <button
                   key={envio}
@@ -266,7 +284,7 @@ export function EditorPlantilla({
                   aria-pressed={plantilla.envio === envio}
                   onClick={() => onCambio({ envio })}
                   className={cn(
-                    "min-h-11 cursor-pointer rounded-[9px] text-sm font-bold transition-colors",
+                    "min-h-11 cursor-pointer rounded-[9px] px-1.5 text-sm leading-tight font-bold transition-colors",
                     plantilla.envio === envio ? "bg-card text-ink shadow-sm" : "text-ink-secondary hover:text-ink",
                   )}
                 >
@@ -275,9 +293,7 @@ export function EditorPlantilla({
               ))}
             </fieldset>
             <p className="text-[13px] text-ink-secondary">
-              {plantilla.envio === "manual"
-                ? "La elegís desde el chat de un cliente y completás lo que falte."
-                : "Sale cuando se aprueba un pago, si pasaron más de 24 horas desde el último mensaje del cliente. Cuando Meta la apruebe, vas a poder activarla: reemplaza a la que uses."}
+              {ENVIOS.find(({ envio }) => envio === plantilla.envio)?.ayuda}
             </p>
           </div>
 
@@ -351,10 +367,10 @@ export function EditorPlantilla({
       )}
 
       {/* Si Meta la pausó estando activa, también se tiene que poder apagar. */}
-      {plantilla.envio === "pago" && !modificada && ((plantilla.estado === "aprobada" && !plantilla.descartada) || activa) && (
+      {plantilla.envio !== "manual" && !modificada && ((plantilla.estado === "aprobada" && !plantilla.descartada) || activa) && (
         <FilaInterruptor
           titulo="Usar esta plantilla"
-          ayuda="Meta puede cobrarle cada mensaje entregado a tu cuenta de WhatsApp Business, según sus tarifas. Sólo se manda si la plantilla está aprobada."
+          ayuda={AYUDA_ACTIVAR[plantilla.envio] ?? ""}
           checked={activa}
           onChange={onActivar}
         />

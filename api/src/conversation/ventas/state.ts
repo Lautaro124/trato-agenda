@@ -28,6 +28,8 @@ export type ContextoVentas = {
   preguntas?: PreguntaPedido[];
   /** La cuenta tiene recomendaciones activas (LAU-105): se ofrece consultar_recomendacion. */
   recomendacionesActivas?: boolean;
+  /** La cuenta activó una plantilla de seguimiento: se ofrecen programar_seguimiento y cancelar_seguimiento. */
+  seguimientoActivo?: boolean;
 };
 
 export const EstadoVentas = new StateSchema({

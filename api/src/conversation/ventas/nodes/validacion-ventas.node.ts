@@ -14,12 +14,17 @@ import { LARGO_MAX_CONSULTA } from '../../../notificaciones/avisos.js';
 import type { EsquemaHerramienta } from '../../conversation-tools.js';
 import { llamadasDe, type OperacionPendiente } from '../../graph/state.js';
 import { mensajesVisibles } from '../../graph/ventana-historial.js';
+import { mensajeDeSeguimiento, programar } from '../../../seguimientos/seguimiento.rules.js';
 import { MAX_BUSQUEDAS_POR_MENSAJE, productosMostrados } from '../reglas-ventas.js';
 import { claveDeFoto, fotosMandadas, HERRAMIENTA_IMAGEN, imagenesDeLaVuelta } from '../imagenes-de-la-vuelta.js';
 import {
   accionesDeVentas,
+  ESQUEMA_CANCELAR_SEGUIMIENTO,
   ESQUEMA_ENVIO,
   ESQUEMA_RECOMENDACION,
+  ESQUEMA_SEGUIMIENTO,
+  HERRAMIENTA_CANCELAR_SEGUIMIENTO,
+  HERRAMIENTA_SEGUIMIENTO,
   HERRAMIENTA_RECOMENDACION,
   ESQUEMA_IMAGENES_PREGUNTA,
   ESQUEMAS_PROPIETARIO_VENTAS,
@@ -156,6 +161,10 @@ function esquemaPara(state: EstadoVentasValue, nombre: string): EsquemaHerramien
   }
   if (nombre === HERRAMIENTA_ENVIO) return state.contexto.enviosActivo ? ESQUEMA_ENVIO : undefined;
   if (nombre === HERRAMIENTA_RECOMENDACION) return state.contexto.recomendacionesActivas ? ESQUEMA_RECOMENDACION : undefined;
+  if (nombre === HERRAMIENTA_SEGUIMIENTO) return state.contexto.seguimientoActivo ? ESQUEMA_SEGUIMIENTO : undefined;
+  if (nombre === HERRAMIENTA_CANCELAR_SEGUIMIENTO) {
+    return state.contexto.seguimientoActivo ? ESQUEMA_CANCELAR_SEGUIMIENTO : undefined;
+  }
   if (nombre === HERRAMIENTA_IMAGENES_PREGUNTA) {
     const vende = accionesDeVentas(agent.allowedActions).includes('crear_pedido');
     return state.contexto.preguntasConImagenes && vende ? ESQUEMA_IMAGENES_PREGUNTA : undefined;
@@ -331,6 +340,22 @@ export function validarLlamadaVentas(
         },
       },
     };
+  }
+
+  if (llamada.nombre === HERRAMIENTA_SEGUIMIENTO) {
+    const fecha = typeof args.fecha === 'string' ? args.fecha.trim() : '';
+    const hora = typeof args.hora === 'string' ? args.hora.trim() : '';
+    const pedido = { ...(fecha ? { fecha } : {}), ...(hora ? { hora } : {}) };
+    // Se calcula de nuevo al programarlo: acá sólo se le devuelve al modelo lo que está mal.
+    const cuando = programar(pedido, new Date());
+    if (!cuando.ok) return { ok: false, motivo: cuando.motivo };
+    const frase = mensajeDeSeguimiento(String(args.mensaje ?? ''));
+    if (!frase.ok) return { ok: false, motivo: frase.motivo };
+    return { ok: true, operacion: { ...llamada, args: { ...pedido, mensaje: frase.mensaje } } };
+  }
+
+  if (llamada.nombre === HERRAMIENTA_CANCELAR_SEGUIMIENTO) {
+    return { ok: true, operacion: { ...llamada, args: {} } };
   }
 
   if (llamada.nombre === 'crear_pedido') {

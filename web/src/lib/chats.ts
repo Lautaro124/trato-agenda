@@ -43,6 +43,8 @@ export type ChatResumen = {
   accion: AccionChat | null;
   /** Ids de las etiquetas manuales que le pusiste. */
   etiquetas: string[];
+  /** Sólo en ventas: el mensaje para retomar que espera su hora, si hay uno. */
+  seguimiento: { programadoPara: string } | null;
 };
 
 /** Copia de Temperatura y AccionChat en api/src/chats/analisis.rules.ts. */
@@ -132,6 +134,11 @@ export type DetalleChat = {
   mensajes: MensajeChat[];
   /** Por la API oficial: "cerrada" si pasaron 24 h y hace falta una plantilla. null si no aplica. */
   ventana: "abierta" | "cerrada" | null;
+  /**
+   * El mensaje para retomar que espera su hora. `texto` es cómo saldría con tu
+   * plantilla de seguimiento; null si hoy no se puede armar (se muestra `mensaje`).
+   */
+  seguimiento: { programadoPara: string; mensaje: string; texto: string | null } | null;
 };
 
 export async function respuestaJson<T>(res: Response): Promise<T> {
@@ -201,6 +208,13 @@ export function etiquetarChat(id: string, etiquetaIds: string[]): Promise<ChatRe
   }).then((res) => respuestaJson<ChatResumen>(res));
 }
 
+/** Cancela el mensaje para retomar que espera su hora. Devuelve el chat actualizado. */
+export function cancelarSeguimiento(id: string): Promise<DetalleChat> {
+  return apiFetch(`/chats/${encodeURIComponent(id)}/seguimiento`, { method: "DELETE" }).then((res) =>
+    respuestaJson<DetalleChat>(res),
+  );
+}
+
 /** `clave` evita mandarlo dos veces si se reintenta: la misma clave para el mismo mensaje. */
 export function enviarMensaje(id: string, texto: string, clave: string): Promise<MensajeChat> {
   return postarJson(`/chats/${encodeURIComponent(id)}/mensajes`, { texto, clave });
@@ -224,6 +238,19 @@ const HORA = new Intl.DateTimeFormat("es-AR", { timeZone: ZONA, hour: "2-digit",
 const DIA = new Intl.DateTimeFormat("es-AR", { timeZone: ZONA, day: "numeric", month: "short" });
 const TURNO = new Intl.DateTimeFormat("es-AR", { timeZone: ZONA, weekday: "short", day: "numeric" });
 const CLAVE_DIA = new Intl.DateTimeFormat("en-CA", { timeZone: ZONA });
+
+const DIA_SEGUIMIENTO = new Intl.DateTimeFormat("es-AR", { timeZone: ZONA, weekday: "long", day: "numeric", month: "numeric" });
+
+/**
+ * Cuándo sale un mensaje para retomar, en hora argentina: "el jueves 17/12 a las 10:00".
+ * Con `corto`, "jue 17/12 a las 10:00" para la lista.
+ */
+export function cuandoSale(iso: string, corto = false): string {
+  const fecha = new Date(iso);
+  const partes = Object.fromEntries(DIA_SEGUIMIENTO.formatToParts(fecha).map((parte) => [parte.type, parte.value]));
+  const dia = corto ? partes.weekday!.slice(0, 3) : `el ${partes.weekday}`;
+  return `${dia} ${partes.day}/${partes.month} a las ${HORA.format(fecha)}`;
+}
 
 /** "10:42" si es de hoy, "Ayer" o "3 nov." si no. */
 export function horaCorta(iso: string, ahora: Date = new Date()): string {

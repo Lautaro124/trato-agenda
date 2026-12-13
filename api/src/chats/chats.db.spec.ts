@@ -10,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { VentasService } from '../comercio/ventas.service.js';
 import type { RegistroPerformanceService } from '../performance/registro.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { SeguimientosService } from '../seguimientos/seguimientos.service.js';
+import type { EnvioSeguimientos } from '../whatsapp/cloud/envio-seguimientos.service.js';
 import type { EnviosPlantilla } from '../whatsapp/cloud/envios-plantilla.service.js';
 import type { WhatsappService } from '../whatsapp/whatsapp.service.js';
 import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../../test/base-de-prueba.js';
@@ -56,6 +58,8 @@ describe.skipIf(!hayBaseDePrueba)('ChatsService (Postgres)', () => {
       ventas as unknown as VentasService,
       registro,
       plantillas as unknown as EnviosPlantilla,
+      new SeguimientosService(prisma),
+      { vistaPrevia: vi.fn().mockResolvedValue(null) } as unknown as EnvioSeguimientos,
     );
   }
 
@@ -111,6 +115,35 @@ describe.skipIf(!hayBaseDePrueba)('ChatsService (Postgres)', () => {
     expect(chats[0]!.ultimo).toMatchObject({ de: 'asistente', texto: 'Sí, el jueves.' });
     expect(cuenta).toEqual({ todos: 2, asistente: 2, humana: 0 });
     await expect(service.detalle(otro.id, nuevo.id)).rejects.toThrow('No existe ese chat.');
+  });
+
+  it('seguimiento: la lista y el chat muestran el que espera su hora, y el dueño lo cancela', async () => {
+    const dueno = await crearUsuarioDePrueba(prisma);
+    const otro = await crearUsuarioDePrueba(prisma);
+    await cuentaDeVentas(dueno.id);
+    const chat = await chatCon(dueno.id, '5491100000041@s.whatsapp.net', [
+      { role: 'user', content: { content: 'La compro el jueves.' }, createdAt: new Date('2026-12-12T13:00:00Z') },
+    ]);
+    const programadoPara = new Date('2026-12-17T13:00:00Z');
+    await prisma.seguimientoVenta.create({
+      data: { conversationId: chat.id, userId: dueno.id, programadoPara, origen: 'plazo', mensaje: '¿Pudiste ver lo de la campera?' },
+    });
+
+    const service = servicio();
+    const [resumen] = (await service.listar(dueno.id)).chats;
+    expect(resumen!.seguimiento).toEqual({ programadoPara });
+    expect((await service.detalle(dueno.id, chat.id)).seguimiento).toEqual({
+      programadoPara,
+      mensaje: '¿Pudiste ver lo de la campera?',
+      texto: null,
+    });
+
+    await expect(service.cancelarSeguimiento(otro.id, chat.id)).rejects.toThrow('No existe ese chat.');
+    const despues = await service.cancelarSeguimiento(dueno.id, chat.id);
+    expect(despues.seguimiento).toBeNull();
+    expect(despues.chat.seguimiento).toBeNull();
+    const fila = await prisma.seguimientoVenta.findFirstOrThrow({ where: { conversationId: chat.id } });
+    expect(fila).toMatchObject({ estado: 'cancelado', motivo: 'cancelado_por_dueno', mensaje: '' });
   });
 
   it('un chat LID muestra el número del mapeo de WhatsApp y lo guarda para la próxima', async () => {

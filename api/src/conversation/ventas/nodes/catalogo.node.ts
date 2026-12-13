@@ -51,6 +51,8 @@ import { artifactDeEnvio } from '../envios-de-la-vuelta.js';
 import type { RecomendacionesService } from '../../../comercio/recomendaciones.service.js';
 import type { ConsultaRecomendacion, EstadoRequisito } from '../../../comercio/recomendaciones.rules.js';
 import { artifactDeRecomendacion, esPruebaDeRecomendaciones } from '../recomendaciones-de-la-vuelta.js';
+import type { SeguimientosService } from '../../../seguimientos/seguimientos.service.js';
+import { cuandoEnPalabras, programar } from '../../../seguimientos/seguimiento.rules.js';
 
 export type DepsCatalogo = {
   busqueda: Pick<BusquedaService, 'buscar'>;
@@ -65,6 +67,8 @@ export type DepsCatalogo = {
   envios?: Pick<EnviosService, 'resolver'>;
   /** Recomendaciones del comercio (LAU-105). Sin él (evals), consultar_recomendacion sigue sin reglas. */
   recomendaciones?: Pick<RecomendacionesService, 'consultar'>;
+  /** Seguimiento de compras postergadas. Sin él (evals), programar_seguimiento contesta que no está disponible. */
+  seguimientos?: Pick<SeguimientosService, 'programar' | 'cancelar'>;
   /** Módulo de performance (LAU-30): qué productos vio o pidió el chat y si se derivó. Sin él (evals), nada. */
   registro?: Pick<
     RegistroPerformanceService,
@@ -133,7 +137,7 @@ export const MENSAJE_CATALOGO_CAIDO =
   'No pude consultar el catálogo en este momento. Pedile disculpas al cliente y decile que en un rato lo vuelva a intentar.';
 
 /** Las herramientas que cambian algo afuera del hilo (cancelacion.ts). */
-const CON_EFECTO = new Set(['crear_pedido', 'cancelar_pedido', 'derivar_consulta']);
+const CON_EFECTO = new Set(['crear_pedido', 'cancelar_pedido', 'derivar_consulta', 'programar_seguimiento', 'cancelar_seguimiento']);
 
 export function crearNodoCatalogo(deps: DepsCatalogo) {
   const logger = new Logger('CatalogoNode');
@@ -298,6 +302,41 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
     return `Listo, le avisé a ${titular}. ${decile}`;
   }
 
+  /**
+   * Programa el seguimiento de una compra postergada. En el banco de pruebas
+   * del dueño no se guarda nada: no hay a quién mandárselo.
+   */
+  async function programarSeguimiento(state: EstadoVentasValue, args: Args): Promise<string> {
+    const pedido = {
+      ...(typeof args.fecha === 'string' ? { fecha: args.fecha } : {}),
+      ...(typeof args.hora === 'string' ? { hora: args.hora } : {}),
+    };
+    const mensaje = String(args.mensaje);
+    if (state.esPropietario) {
+      const cuando = programar(pedido, new Date());
+      if (!cuando.ok) return cuando.motivo;
+      return (
+        `(Prueba: no se programa nada.) Con un cliente real, le llegaría ${cuandoEnPalabras(cuando.programadoPara)} ` +
+        'la plantilla de seguimiento con tu frase. Decile cuándo le vas a escribir y despedite.'
+      );
+    }
+    if (!deps.seguimientos) return 'Los seguimientos no están disponibles: no le prometas escribirle.';
+    const resultado = await deps.seguimientos.programar(state.ownerUserId, state.contexto.conversation.id, { ...pedido, mensaje });
+    if (!resultado.ok) return resultado.motivo;
+    return (
+      `Listo: le escribimos ${cuandoEnPalabras(resultado.programadoPara)} (hora argentina)` +
+      `${resultado.reemplazo ? ', en lugar del que estaba programado' : ''}. Decile cuándo le vas a escribir, sin ` +
+      'presionarlo, y despedite. No le pidas que te confirme.'
+    );
+  }
+
+  async function cancelarSeguimiento(state: EstadoVentasValue): Promise<string> {
+    if (state.esPropietario) return '(Prueba: no hay nada programado.) Seguí la charla.';
+    if (!deps.seguimientos) return 'No había nada programado.';
+    const habia = await deps.seguimientos.cancelar(state.ownerUserId, state.contexto.conversation.id);
+    return habia ? 'Listo, ya no le vamos a escribir más adelante. Seguí la charla.' : 'No había nada programado. Seguí la charla.';
+  }
+
   /** listar_ventas y resumen_ventas (sólo el dueño). */
   async function historicoDeVentas(state: EstadoVentasValue, operacion: OperacionPendiente): Promise<string> {
     const { args } = operacion;
@@ -451,6 +490,10 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
         return consultarEnvio(state, args);
       case 'consultar_recomendacion':
         return consultarRecomendacion(state, args);
+      case 'programar_seguimiento':
+        return programarSeguimiento(state, args);
+      case 'cancelar_seguimiento':
+        return cancelarSeguimiento(state);
       case 'listar_ventas':
       case 'resumen_ventas':
         return historicoDeVentas(state, operacion);

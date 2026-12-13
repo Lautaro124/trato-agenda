@@ -203,14 +203,17 @@ function Plantillas() {
   const recibir = (respuesta: Plantilla, enviada: Plantilla) => {
     const { id, estado } = respuesta;
     // Cambiar el texto o volver a revisión apaga el envío automático.
-    const activaPago = (previa: ConfiguracionPlantillas) =>
-      !respuesta.deTrato && estado !== enviada.estado && previa.activaPago === id ? null : previa.activaPago;
+    const apaga = !respuesta.deTrato && estado !== enviada.estado;
+    const activas = (previa: ConfiguracionPlantillas) => ({
+      activaPago: apaga && previa.activaPago === id ? null : previa.activaPago,
+      activaSeguimiento: apaga && previa.activaSeguimiento === id ? null : previa.activaSeguimiento,
+    });
     const rechazo = respuesta.rechazo ?? (estado === "rechazada" ? enviada.rechazo : null);
     setGuardada(
       (previa) =>
         previa && {
           ...previa,
-          activaPago: activaPago(previa),
+          ...activas(previa),
           plantillas: previa.plantillas.map((p) => (p.id === id ? { ...respuesta, rechazo } : p)),
         },
     );
@@ -218,7 +221,7 @@ function Plantillas() {
       (previa) =>
         previa && {
           ...previa,
-          activaPago: activaPago(previa),
+          ...activas(previa),
           plantillas: previa.plantillas.map((p) => {
             if (p.id !== id) return p;
             return iguales(p, enviada) ? { ...respuesta, rechazo } : { ...p, estado, rechazo };
@@ -229,10 +232,11 @@ function Plantillas() {
 
   /** Una de Trato cambiada se guarda como propia nueva: la de Trato queda descartada y se pasa a la nueva. */
   const personalizar = async (enviada: Plantilla): Promise<string> => {
-    const { plantilla: nueva, activaPago } = await personalizarPlantilla(enviada.id, enviada);
+    const { plantilla: nueva, activaPago, activaSeguimiento } = await personalizarPlantilla(enviada.id, enviada);
     const conNueva = (previa: ConfiguracionPlantillas, original: Plantilla | undefined): ConfiguracionPlantillas => ({
       ...previa,
       activaPago,
+      activaSeguimiento,
       plantillas: [
         ...previa.plantillas.filter(({ deTrato }) => !deTrato),
         nueva,
@@ -253,11 +257,13 @@ function Plantillas() {
     const deTrato = cambios.plantillas.filter(({ deTrato }) => deTrato);
     if (deTrato.length === 0) return true;
     const usaPago = deTrato.some(({ id }) => id === config.activaPago);
+    const usaSeguimiento = deTrato.some(({ id }) => id === config.activaSeguimiento);
     return confirmar({
       titulo: "¿Guardar como plantilla tuya?",
       texto:
         "Tus cambios se guardan en una plantilla nueva, que Meta tiene que revisar antes de usarla. La de Trato deja de usarse; podés volver a usarla cuando quieras." +
-        (usaPago ? " El aviso de pago se apaga hasta que actives tu versión aprobada." : ""),
+        (usaPago ? " El aviso de pago se apaga hasta que actives tu versión aprobada." : "") +
+        (usaSeguimiento ? " El seguimiento de compras se apaga hasta que actives tu versión aprobada." : ""),
       confirmar: "Sí, guardar",
     });
   };
@@ -317,6 +323,7 @@ function Plantillas() {
       enAmbas((previa) => ({
         ...previa,
         activaPago: previa.activaPago === plantilla.id ? null : previa.activaPago,
+        activaSeguimiento: previa.activaSeguimiento === plantilla.id ? null : previa.activaSeguimiento,
         plantillas: previa.plantillas.filter(({ id }) => id !== plantilla.id),
       }));
       setElegida(null);
@@ -338,11 +345,12 @@ function Plantillas() {
   /** Dejar de usar una de Trato (o volver a usarla). Lo que se había cambiado sin guardar se descarta. */
   const descartar = (plantilla: Plantilla, descartada: boolean) =>
     hacer(async () => {
-      const { activaPago } = await descartarPlantilla(plantilla.id, descartada);
+      const { activaPago, activaSeguimiento } = await descartarPlantilla(plantilla.id, descartada);
       const original = guardada.plantillas.find(({ id }) => id === plantilla.id) ?? plantilla;
       enAmbas((previa) => ({
         ...previa,
         activaPago,
+        activaSeguimiento,
         plantillas: previa.plantillas.map((p) => (p.id === plantilla.id ? { ...original, descartada } : p)),
       }));
       avisar(descartada ? "Listo, ya no la usás." : "Listo, la volviste a usar.", "exito");
@@ -350,8 +358,8 @@ function Plantillas() {
 
   const activar = (id: string, activa: boolean) =>
     hacer(async () => {
-      const { activaPago } = await activarPlantilla(id, activa);
-      enAmbas((previa) => ({ ...previa, activaPago }));
+      const activas = await activarPlantilla(id, activa);
+      enAmbas((previa) => ({ ...previa, ...activas }));
     }, "No pudimos guardar el cambio. Probá de nuevo.");
 
   const borrarVariable = async (variable: VariablePropia) => {
@@ -512,7 +520,7 @@ function Plantillas() {
                   variables={config.variables}
                   negocio={config.negocio}
                   conectada={config.conectada}
-                  activa={config.activaPago === actual.id}
+                  activa={config.activaPago === actual.id || config.activaSeguimiento === actual.id}
                   modificada={cambios.plantillas.some(({ id }) => id === actual.id)}
                   ocupado={ocupado}
                   insertar={insertar}

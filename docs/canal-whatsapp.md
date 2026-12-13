@@ -175,6 +175,30 @@ Fuentes: [plantillas](https://developers.facebook.com/documentation/business-mes
 [errores](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes) y
 [estados de envío](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status).
 
+### Seguimiento de compras postergadas
+
+Cuando un cliente de una cuenta de ventas dice que no compra ahora, el asistente programa un mensaje para
+retomar con la herramienta `programar_seguimiento` (y lo cancela con `cancelar_seguimiento`). Las dos se
+ofrecen sólo si el dueño activó una plantilla de envío `seguimiento` en `/plantillas`
+(`CuentaWhatsappCloud.plantillaSeguimiento`): la de Trato (`trato_seguimiento_compra_v1`) o una propia.
+
+- **Cuándo sale** lo decide el código (`seguimientos/seguimiento.rules.ts`), no el modelo: si el cliente
+  dijo un día, ese día a las 10:00 (Argentina); si dijo una hora, a esa hora; si no dijo nada, a los 2
+  días, corrido a las 10:00 si cae de noche. Hasta 90 días.
+- **Qué dice**: la plantilla con la variable `{seguimiento}`, una frase del asistente validada en código
+  (sin precios, montos, links ni llaves). La frase se vacía de la fila al cerrarla; lo mandado queda en
+  el historial (`Message` con clave `seguimiento:<id>`) y el asistente lo ve si el cliente contesta.
+- **Uno por chat**: programar otro reemplaza al anterior.
+- **No sale** si el cliente compró o volvió a escribir (pasada media hora de programarlo), si el chat lo
+  atiende una persona o el trato se canceló (queda `cancelado`), ni con la cuenta pausada, vencida o sin
+  plantilla aprobada (`no_enviado`).
+- **Después de mandarlo no se hace nada más**: si el cliente no contesta, no se reintenta ni se programa
+  otro. `EnvioSeguimientos` (`cloud/envio-seguimientos.service.ts`) barre cada minuto, marca la fila
+  `enviando` antes de llamar a Meta y, ante la duda, la deja `incierto`, como el aviso de pago.
+- **En Inicio** el dueño lo ve mientras espera: la lista marca "Retoma el …" y el chat muestra al final la
+  burbuja punteada "En espera" con cuándo sale (la plantilla armada si se puede; si no, sólo la frase) y
+  "Cancelar envío" (`DELETE /chats/:id/seguimiento`, motivo `cancelado_por_dueno`).
+
 ### Plantillas propias y envío desde un chat
 
 `/plantillas` es para cuentas de ventas con la API oficial (`cloud/plantillas.service.ts`; las reglas,

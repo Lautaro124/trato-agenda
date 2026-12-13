@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/Badge";
 import {
   ACCIONES,
   contextoDe,
+  cuandoSale,
   demoraDe,
   ETAPAS_VISIBLES,
   etiquetaDeVenta,
@@ -347,6 +348,15 @@ function FilaChat({
             <span className={cn("inline-flex items-center gap-1.5 text-xs font-bold", TONOS_TEXTO[accion.tono])}>
               <span aria-hidden className={cn("size-2 rounded-full", TONOS_PUNTO[accion.tono])} />
               {accion.label}
+            </span>
+          )}
+          {chat.seguimiento && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--color-semantic-info-text)]">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" />
+              </svg>
+              Retoma el {cuandoSale(chat.seguimiento.programadoPara, true)}
             </span>
           )}
           {(etiquetas.length > 0 || temperatura || etapa || tema || demora || contexto) && (

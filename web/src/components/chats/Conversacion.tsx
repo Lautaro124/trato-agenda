@@ -7,6 +7,7 @@ import { EtiquetaTemperatura } from "@/components/chats/ListaChats";
 import { Button } from "@/components/ui/Button";
 import {
   contextoDe,
+  cuandoSale,
   etiquetaDeVenta,
   horaDeMensaje,
   inicialDe,
@@ -88,6 +89,7 @@ export function Conversacion({
   onPlantilla,
   etiquetas,
   onEtiquetar,
+  onCancelarSeguimiento,
   panel,
 }: Readonly<{
   detalle: DetalleChat;
@@ -104,10 +106,12 @@ export function Conversacion({
   /** Todas tus etiquetas manuales, para ponerlas o sacarlas del chat. */
   etiquetas: EtiquetaChat[];
   onEtiquetar: (ids: string[]) => void;
+  /** Cancela el mensaje para retomar que espera su hora. */
+  onCancelarSeguimiento: () => void;
   /** Los datos de la venta: en pantallas angostas se pliegan arriba de los mensajes. */
   panel?: ReactNode;
 }>) {
-  const { chat, mensajes, ventana } = detalle;
+  const { chat, mensajes, ventana, seguimiento } = detalle;
   const nombre = nombreDe(chat);
   const contexto = contextoDe(chat);
   const etiqueta = etiquetaDeVenta(chat);
@@ -121,7 +125,7 @@ export function Conversacion({
   useEffect(() => {
     const el = historial.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [chat.id, ultimo]);
+  }, [chat.id, ultimo, seguimiento?.programadoPara]);
 
   const enviar = async () => {
     const texto = borrador.trim();
@@ -261,6 +265,14 @@ export function Conversacion({
             </div>
           );
         })}
+        {seguimiento && (
+          <EnEspera
+            seguimiento={seguimiento}
+            nombre={chat.nombre}
+            trabajando={trabajando}
+            onCancelar={onCancelarSeguimiento}
+          />
+        )}
       </div>
 
       <div className="border-t border-line px-2.5 py-2 md:px-4">
@@ -339,5 +351,81 @@ function EstadoAtencion() {
       </svg>
       Contesta el bot
     </span>
+  );
+}
+
+function Reloj() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
+
+/**
+ * El mensaje para retomar que todavía no salió: va al final del chat, con
+ * borde punteado (no es un mensaje enviado), cuándo sale y cómo cancelarlo.
+ */
+function EnEspera({
+  seguimiento,
+  nombre,
+  trabajando,
+  onCancelar,
+}: Readonly<{
+  seguimiento: NonNullable<DetalleChat["seguimiento"]>;
+  nombre: string | null;
+  trabajando: boolean;
+  onCancelar: () => void;
+}>) {
+  const { texto, mensaje } = seguimiento;
+  // Con la plantilla armada, lo propio de este cliente se destaca dentro del texto fijo.
+  const desde = texto ? texto.indexOf(mensaje) : -1;
+  return (
+    <section aria-label="Mensaje en espera" className="mt-3.5 flex flex-col gap-1">
+      <p className="flex items-center gap-2.5 text-xs font-bold text-[var(--color-semantic-info-text)]">
+        <span aria-hidden className="flex-1 border-t border-dashed border-[var(--color-semantic-info-default)] opacity-40" />
+        <span className="inline-flex items-center gap-1.5">
+          <Reloj />
+          En espera
+        </span>
+        <span aria-hidden className="flex-1 border-t border-dashed border-[var(--color-semantic-info-default)] opacity-40" />
+      </p>
+      <div className="flex max-w-[85%] flex-col items-end gap-1.5 self-end md:max-w-[72%]">
+        <div className="rounded-lg rounded-br-sm border-[1.5px] border-dashed border-[var(--color-semantic-info-default)] bg-card px-2.5 py-1.5 text-[14px] leading-[1.35]">
+          <span className="block text-[11.5px] font-bold text-[var(--color-semantic-info-text)]">
+            {texto ? "Mensaje para retomar · plantilla" : "Mensaje para retomar"}
+          </span>
+          <span className="block break-words whitespace-pre-line">
+            {desde >= 0 && texto ? (
+              <>
+                {texto.slice(0, desde)}
+                <strong className="font-bold">{mensaje}</strong>
+                {texto.slice(desde + mensaje.length)}
+              </>
+            ) : (
+              (texto ?? mensaje)
+            )}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+          <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full bg-[var(--color-semantic-info-subtle)] px-2.5 text-[12.5px] font-bold text-[var(--color-semantic-info-text)]">
+            <Reloj />
+            Sale {cuandoSale(seguimiento.programadoPara)}
+          </span>
+          <button
+            type="button"
+            disabled={trabajando}
+            onClick={onCancelar}
+            className="min-h-8 cursor-pointer rounded-sm px-2 text-[13px] font-semibold text-link hover:bg-sunken disabled:cursor-default disabled:opacity-60"
+          >
+            Cancelar envío
+          </button>
+        </div>
+        <p className="text-xs text-ink-secondary">
+          Si {nombre ?? "el cliente"} escribe antes o compra, no se manda.
+        </p>
+      </div>
+    </section>
   );
 }

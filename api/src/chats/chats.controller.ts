@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Sse, UseGuards, type MessageEvent } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Sse, UseGuards, type MessageEvent } from '@nestjs/common';
 import type { Observable } from 'rxjs';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -85,5 +85,11 @@ export class ChatsController {
   @Post(':id/plantillas')
   enviarPlantilla(@CurrentUser() user: User, @Param('id') id: string, @Body() dto: EnviarPlantillaDto): Promise<MensajeChat> {
     return this.chats.enviarPlantilla(user.id, id, dto);
+  }
+
+  /** Cancela el mensaje para retomar que espera su hora. */
+  @Delete(':id/seguimiento')
+  cancelarSeguimiento(@CurrentUser() user: User, @Param('id') id: string): Promise<DetalleChat> {
+    return this.chats.cancelarSeguimiento(user.id, id);
   }
 }
