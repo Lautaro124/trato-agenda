@@ -12,6 +12,7 @@ async function decirle(request: APIRequestContext, message: string): Promise<str
 }
 
 type DatosGuardados = {
+  identificadorCliente: string;
   haceEnvios: boolean;
   datosCliente: Array<{ tipo: string; etiqueta: string; obligatorio: boolean }>;
 };
@@ -27,12 +28,14 @@ test.describe('datos que el asistente de ventas le pide al cliente', () => {
     await expect(visible(page.getByRole('radio', { name: 'No, vendo sólo online' }))).toHaveAttribute('aria-checked', 'true');
     await botonContinuar(page).click();
 
+    // Sin envíos no aparecen los datos de dirección.
+    await expect(visible(page.getByText('No le pide dirección'))).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Código postal', exact: true })).toHaveCount(0);
+    await page.getByRole('radio', { name: 'Nombre y apellido', exact: true }).click();
+    // Con envíos vienen marcados código postal y dirección (obligatorios) y la provincia (opcional).
     await page.getByRole('radio', { name: 'Sí, hago envíos' }).click();
-    await page.getByRole('button', { name: 'Código postal', exact: true }).click();
-    await page.getByRole('button', { name: 'Dirección', exact: true }).click();
-    // Un dato tildado arranca obligatorio; la provincia la deja opcional.
-    await page.getByRole('button', { name: 'Provincia', exact: true }).click();
-    await page.getByRole('button', { name: 'Provincia obligatorio' }).click();
+    await expect(page.getByRole('button', { name: 'Código postal', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Provincia obligatorio' })).toHaveAttribute('aria-pressed', 'false');
     await page.getByLabel('Nuevo dato del cliente').fill('Entre calles');
     await page.getByRole('button', { name: 'Agregar', exact: true }).click();
     // La vista previa muestra cómo los pide (sin retiro, no pregunta envío o retiro).
@@ -49,6 +52,7 @@ test.describe('datos que el asistente de ventas le pide al cliente', () => {
 
     const agente = (await agenteActual(context.request)) as unknown as DatosGuardados;
     expect(agente.haceEnvios).toBe(true);
+    expect(agente.identificadorCliente).toBe('nombreCompleto');
     expect(agente.datosCliente).toEqual([
       { tipo: 'codigoPostal', etiqueta: 'Código postal', obligatorio: true },
       { tipo: 'direccion', etiqueta: 'Dirección', obligatorio: true },
@@ -56,7 +60,7 @@ test.describe('datos que el asistente de ventas le pide al cliente', () => {
       { tipo: 'personalizado', etiqueta: 'Entre calles', obligatorio: true },
     ]);
 
-    // En Cuenta: quita "Entre calles" y deja de hacer envíos.
+    // En Cuenta: quita "Entre calles" y deja de hacer envíos (los datos de dirección dejan de pedirse).
     await page.goto('/cuenta');
     const seccion = page.getByRole('region', { name: 'Datos que pide tu asistente' });
     await seccion.getByRole('button', { name: 'Quitar Entre calles' }).click();
@@ -66,7 +70,8 @@ test.describe('datos que el asistente de ventas le pide al cliente', () => {
 
     const editado = (await agenteActual(context.request)) as unknown as DatosGuardados;
     expect(editado.haceEnvios).toBe(false);
-    expect(editado.datosCliente.map((campo) => campo.etiqueta)).toEqual(['Código postal', 'Dirección', 'Provincia']);
+    expect(editado.datosCliente).toEqual([]);
+    expect(editado.identificadorCliente).toBe('nombreCompleto');
   });
 
   test('con envío, el pedido guarda los datos y el dueño los ve en Ventas', async ({ page, context, usuarioDev }) => {
