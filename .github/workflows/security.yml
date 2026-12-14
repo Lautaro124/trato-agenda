@@ -48,7 +48,7 @@ jobs:
           persist-credentials: false
 
       - name: Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -92,7 +92,7 @@ jobs:
           persist-credentials: false
 
       - name: Inicializar CodeQL
-        uses: github/codeql-action/init@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: javascript-typescript, actions
           build-mode: none
@@ -107,7 +107,7 @@ jobs:
               - docs/agentes-whatsapp.html
 
       - name: Analizar
-        uses: github/codeql-action/analyze@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:javascript-typescript
 
@@ -163,7 +163,7 @@ jobs:
 
       - name: Reporte de Semgrep
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: semgrep-reporte
           path: semgrep-out/
@@ -184,7 +184,7 @@ jobs:
       - name: TruffleHog
         # En PRs y pushes escanea sólo los commits nuevos; en el cron, todo el
         # historial. Falla con credenciales verificadas o no verificables.
-        uses: trufflesecurity/trufflehog@4dd8831c5f12599465d4d45c3c447b4018a34c85 # v3.97.9
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           extra_args: --results=verified,unknown --exclude-paths=.trufflehog-ignore
 
@@ -272,7 +272,7 @@ jobs:
         if: >-
           always() && steps.grype.outputs.sarif != '' &&
           (github.event.repository.visibility == 'public' || vars.CODE_SECURITY == 'on')
-        uses: github/codeql-action/upload-sarif@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ steps.grype.outputs.sarif }}
           category: imagen-${{ matrix.servicio }}
@@ -281,7 +281,7 @@ jobs:
         if: >-
           always() && steps.grype.outputs.sarif != '' &&
           !(github.event.repository.visibility == 'public' || vars.CODE_SECURITY == 'on')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: grype-${{ matrix.servicio }}
           path: ${{ steps.grype.outputs.sarif }}
@@ -374,7 +374,7 @@ jobs:
 
       - name: Reportes de ZAP
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zap-reportes
           path: zap-out/
