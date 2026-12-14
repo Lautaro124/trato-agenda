@@ -4,9 +4,17 @@ import { useEffect, useState } from "react";
 import { EditorDatosCliente } from "@/components/onboarding/DatosCliente";
 import { Button } from "@/components/ui/Button";
 import { apiFetch } from "@/lib/api";
-import { firmaDatosCliente, payloadDatosCliente, useDatosCliente, type CampoCliente } from "@/lib/datos-cliente";
+import { firmaDatosCliente, payloadDatosCliente, useDatosCliente, type ConfigGuardada } from "@/lib/datos-cliente";
 
-type Guardado = { haceEnvios: boolean; datosCliente: CampoCliente[] };
+type Guardado = ConfigGuardada;
+
+function aGuardado(agent: Partial<Guardado>): Guardado {
+  return {
+    haceEnvios: agent.haceEnvios ?? false,
+    datosCliente: agent.datosCliente ?? [],
+    identificadorCliente: agent.identificadorCliente ?? "nombre",
+  };
+}
 
 /**
  * Qué datos le pide el asistente de ventas al cliente (envíos, email, datos
@@ -25,7 +33,7 @@ export function SeccionDatosCliente() {
         return texto ? (JSON.parse(texto) as Guardado) : null;
       })
       .then((agent) => {
-        if (agent) setGuardado({ haceEnvios: agent.haceEnvios ?? false, datosCliente: agent.datosCliente ?? [] });
+        if (agent) setGuardado(aGuardado(agent));
       })
       .catch(() => setError(true));
   }, []);
@@ -34,8 +42,8 @@ export function SeccionDatosCliente() {
     <section aria-label="Datos que pide tu asistente" className="rounded-lg border border-line bg-card p-5">
       <h2 className="mb-2 font-display text-[15px] font-bold text-ink">Datos que pide tu asistente</h2>
       <p className="mb-4 text-[13.5px] leading-[1.6] text-ink-secondary">
-        Lo que tu asistente le pregunta al cliente antes de cerrar un pedido, además del nombre. Lo vas a ver en
-        cada venta, en Ventas.
+        Lo que tu asistente le pregunta al cliente antes de cerrar un pedido: cómo identificarlo y, si hacés envíos,
+        adónde mandarlo. Lo vas a ver en cada venta, en Ventas.
       </p>
       {guardado ? (
         // Se monta con lo guardado: el editor toma su estado inicial una sola vez.
@@ -67,7 +75,7 @@ function Editor({ guardado, onGuardado }: { guardado: Guardado; onGuardado: (gua
         return res.json() as Promise<Guardado>;
       })
       .then((agent) => {
-        onGuardado({ haceEnvios: agent.haceEnvios, datosCliente: agent.datosCliente });
+        onGuardado(aGuardado(agent));
         setAviso({ texto: "Listo: tu asistente ya pide estos datos.", tono: "ok" });
       })
       .catch(() => setAviso({ texto: "No pudimos guardar los cambios. Probá de nuevo.", tono: "error" }))

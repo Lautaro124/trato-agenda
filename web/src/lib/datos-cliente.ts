@@ -11,13 +11,35 @@ import { useCallback, useMemo, useState } from "react";
 export type TipoCampoEstandar = "codigoPostal" | "direccion" | "provincia" | "pais" | "email";
 export type TipoCampo = TipoCampoEstandar | "personalizado";
 
-export const CAMPOS_ESTANDAR: Array<{ tipo: TipoCampoEstandar; etiqueta: string }> = [
-  { tipo: "codigoPostal", etiqueta: "Código postal" },
-  { tipo: "direccion", etiqueta: "Dirección" },
-  { tipo: "provincia", etiqueta: "Provincia" },
-  { tipo: "pais", etiqueta: "País" },
-  { tipo: "email", etiqueta: "Email" },
+/** `envio`: sólo tiene sentido si hace envíos; sin envíos ni se muestra ni se guarda. */
+export const CAMPOS_ESTANDAR: Array<{ tipo: TipoCampoEstandar; etiqueta: string; envio: boolean }> = [
+  { tipo: "codigoPostal", etiqueta: "Código postal", envio: true },
+  { tipo: "direccion", etiqueta: "Dirección", envio: true },
+  { tipo: "provincia", etiqueta: "Provincia", envio: true },
+  { tipo: "pais", etiqueta: "País", envio: true },
+  { tipo: "email", etiqueta: "Email", envio: false },
 ];
+
+const ES_DE_ENVIO = new Set(CAMPOS_ESTANDAR.filter((campo) => campo.envio).map((campo) => campo.tipo));
+
+/** Lo que se tilda solo al elegir "Sí, hago envíos" si no había ningún dato de envío: lo que casi siempre hace falta. */
+const ENVIO_POR_DEFECTO: Partial<Record<TipoCampoEstandar, boolean>> = { codigoPostal: true, direccion: true, provincia: false };
+
+/**
+ * Cómo identifica el asistente al cliente. Espejo de `IDENTIFICADORES_CLIENTE`
+ * en api/src/comercio/datos-cliente.rules.ts.
+ */
+export type IdentificadorCliente = "nombre" | "nombreCompleto" | "alias";
+
+export const IDENTIFICADORES: Array<{ valor: IdentificadorCliente; etiqueta: string; ejemplo: string; frase: string }> = [
+  { valor: "nombre", etiqueta: "Nombre", ejemplo: "Ej.: Lucía", frase: "el nombre" },
+  { valor: "nombreCompleto", etiqueta: "Nombre y apellido", ejemplo: "Ej.: Lucía Pérez", frase: "el nombre y apellido" },
+  { valor: "alias", etiqueta: "Alias o apodo", ejemplo: "Ej.: Lu", frase: "un alias o apodo" },
+];
+
+function leerIdentificador(valor: unknown): IdentificadorCliente {
+  return IDENTIFICADORES.some((opcion) => opcion.valor === valor) ? (valor as IdentificadorCliente) : "nombre";
+}
 
 /**
  * El asistente no pide documentos de identidad (LAU-106): ni como campo
@@ -36,6 +58,7 @@ export type CampoCliente = { tipo: TipoCampo; etiqueta: string; obligatorio: boo
 
 /** Lo que viaja en `POST /agents/generate-ventas` y `PUT /agents/me/datos-cliente`. */
 export type PayloadDatosCliente = {
+  identificadorCliente: IdentificadorCliente;
   haceEnvios: boolean;
   datosCliente: Array<{ tipo: TipoCampo; etiqueta?: string; obligatorio: boolean }>;
 };
@@ -55,15 +78,17 @@ const CLAVES_ESTANDAR = new Set(CAMPOS_ESTANDAR.map((campo) => clave(campo.etiqu
 export function resumenDatosCliente(haceEnvios: boolean, cantidad: number): string {
   const datos = `${cantidad} ${cantidad === 1 ? "dato" : "datos"}`;
   if (haceEnvios) return cantidad > 0 ? `Envíos · ${datos}` : "Hace envíos";
-  return cantidad > 0 ? datos : "Sólo el nombre";
+  return cantidad > 0 ? datos : "Sólo identificarlo";
 }
 
 /**
  * Estado del editor de datos del cliente. Lo usan el paso del wizard y la
  * sección de /cuenta, que muestran los mismos controles sobre el mismo estado.
  */
-export function useDatosCliente(inicial?: { haceEnvios: boolean; datosCliente: CampoCliente[] }) {
-  const [haceEnvios, setHaceEnvios] = useState(inicial?.haceEnvios ?? false);
+export function useDatosCliente(inicial?: ConfigGuardada) {
+  const [conEnvios, setConEnvios] = useState(inicial?.haceEnvios ?? false);
+  const haceEnvios = conEnvios;
+  const [identificador, setIdentificador] = useState<IdentificadorCliente>(() => leerIdentificador(inicial?.identificadorCliente));
   /** tipo estándar → obligatorio. Sólo los tildados. */
   const [estandar, setEstandar] = useState<Partial<Record<TipoCampoEstandar, boolean>>>(() =>
     Object.fromEntries(
@@ -77,6 +102,19 @@ export function useDatosCliente(inicial?: { haceEnvios: boolean; datosCliente: C
       .filter((campo) => campo.tipo === "personalizado")
       .map(({ etiqueta, obligatorio }) => ({ etiqueta, obligatorio })),
   );
+  /**
+   * Con "Sí" aparecen los datos de envío; si no había ninguno tildado, vienen
+   * los de siempre marcados. Con "No" se ocultan pero quedan en el estado: si
+   * vuelve a "Sí", están como los dejó.
+   */
+  const setHaceEnvios = useCallback((valor: boolean) => {
+    setConEnvios(valor);
+    if (!valor) return;
+    setEstandar((previos) =>
+      Object.keys(previos).some((tipo) => ES_DE_ENVIO.has(tipo as TipoCampoEstandar)) ? previos : { ...previos, ...ENVIO_POR_DEFECTO },
+    );
+  }, []);
+
   const [nuevo, setNuevo] = useState("");
   const [avisoNuevo, setAvisoNuevo] = useState<string | null>(null);
 
@@ -134,24 +172,28 @@ export function useDatosCliente(inicial?: { haceEnvios: boolean; datosCliente: C
     setAvisoNuevo(null);
   }, []);
 
-  /** Los campos elegidos, en el orden de la lista: estándar primero, después los propios. */
+  /**
+   * Los campos que pide de verdad, en el orden de la lista: estándar primero,
+   * después los propios. Sin envíos no van los de envío.
+   */
   const campos: CampoCliente[] = useMemo(
     () => [
-      ...CAMPOS_ESTANDAR.filter((campo) => estandar[campo.tipo] !== undefined).map((campo) => ({
-        ...campo,
-        obligatorio: estandar[campo.tipo] as boolean,
-      })),
+      ...CAMPOS_ESTANDAR.filter((campo) => estandar[campo.tipo] !== undefined && (haceEnvios || !campo.envio)).map(
+        ({ tipo, etiqueta }) => ({ tipo, etiqueta, obligatorio: estandar[tipo] as boolean }),
+      ),
       ...personalizados.map((campo) => ({ tipo: "personalizado" as const, ...campo })),
     ],
-    [estandar, personalizados],
+    [estandar, personalizados, haceEnvios],
   );
 
   const payload = useCallback(
-    (): PayloadDatosCliente => payloadDatosCliente({ haceEnvios, datosCliente: campos }),
-    [haceEnvios, campos],
+    (): PayloadDatosCliente => payloadDatosCliente({ haceEnvios, datosCliente: campos, identificadorCliente: identificador }),
+    [haceEnvios, campos, identificador],
   );
 
   return {
+    identificador,
+    setIdentificador,
     haceEnvios,
     setHaceEnvios,
     estandar,
@@ -173,19 +215,30 @@ export function useDatosCliente(inicial?: { haceEnvios: boolean; datosCliente: C
 
 export type DatosClienteState = ReturnType<typeof useDatosCliente>;
 
+/** Lo que devuelve `GET /agents/me` de esta configuración. */
+export type ConfigGuardada = {
+  haceEnvios: boolean;
+  datosCliente: CampoCliente[];
+  identificadorCliente?: IdentificadorCliente;
+};
+
 /**
  * El body que corresponde a una config, en el orden del editor (estándar en
  * el orden de la lista, después los propios). Así lo guardado y lo que hay en
  * pantalla se comparan sin que el orden cuente como cambio.
  */
-export function payloadDatosCliente(config: { haceEnvios: boolean; datosCliente: CampoCliente[] }): PayloadDatosCliente {
-  const estandar = CAMPOS_ESTANDAR.flatMap(({ tipo }) =>
+export function payloadDatosCliente(config: ConfigGuardada): PayloadDatosCliente {
+  const estandar = CAMPOS_ESTANDAR.filter(({ envio }) => config.haceEnvios || !envio).flatMap(({ tipo }) =>
     config.datosCliente.filter((campo) => campo.tipo === tipo).slice(0, 1).map((campo) => ({ tipo, obligatorio: campo.obligatorio })),
   );
   const propios = config.datosCliente
     .filter((campo) => campo.tipo === "personalizado")
     .map(({ etiqueta, obligatorio }) => ({ tipo: "personalizado" as const, etiqueta, obligatorio }));
-  return { haceEnvios: config.haceEnvios, datosCliente: [...estandar, ...propios] };
+  return {
+    identificadorCliente: leerIdentificador(config.identificadorCliente),
+    haceEnvios: config.haceEnvios,
+    datosCliente: [...estandar, ...propios],
+  };
 }
 
 /** Para saber si lo que hay en pantalla difiere de lo guardado. */

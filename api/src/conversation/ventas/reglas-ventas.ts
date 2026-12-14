@@ -21,6 +21,7 @@ import {
   leerConfigDatosCliente,
   REGLA_SIN_DOCUMENTOS,
   reglaDeDatosCliente,
+  reglaDeIdentificador,
   type EtapaDeCompra,
 } from '../../comercio/datos-cliente.rules.js';
 import {
@@ -263,6 +264,7 @@ export function reglasDeVenta(
   const entrega = mpConectado ? 'mandale el link de pago' : 'decile que quedó anotado';
   const datos = leerConfigDatosCliente(agent);
   const reglaDatos = reglaDeDatosCliente(datos, etapa);
+  const reglaNombre = reglaDeIdentificador(datos.identificador);
   return (
     `Reglas de venta de ${titular} (no las rompas):\n` +
     `- Sos ${agent.nombreBot} y atendés las ventas por WhatsApp de ${titular}. Saludás y decís tu nombre sólo en tu ` +
@@ -325,6 +327,7 @@ export function reglasDeVenta(
     `nombre, preguntáselo en ese momento, antes de crear el pedido.\n` +
     `- El link de pago mandalo tal cual te lo devuelve crear_pedido, sin acortarlo ni cambiarlo, y avisale ` +
     `hasta qué hora vale.\n` +
+    (reglaNombre ? `${reglaNombre}\n` : '') +
     (reglaDatos ? `${reglaDatos}\n` : '') +
     `${REGLA_SIN_DOCUMENTOS}\n` +
     (enviosActivo

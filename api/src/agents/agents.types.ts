@@ -37,11 +37,13 @@ import {
 } from './turnos-grupales.js';
 import {
   esEtiquetaDeDocumento,
+  IDENTIFICADORES_CLIENTE,
   LARGO_MAX_ETIQUETA,
   leerConfigDatosCliente,
   MAX_CAMPOS,
   TIPOS_CAMPO,
   type CampoCliente,
+  type IdentificadorCliente,
   type TipoCampo,
 } from '../comercio/datos-cliente.rules.js';
 import { leerMensajes, MODOS_MENSAJE, type MensajesAgente, type ModoMensaje } from './mensajes.rules.js';
@@ -272,6 +274,11 @@ export class GenerarAgenteVentasDto {
   @Type(() => CampoClienteDto)
   datosCliente?: CampoClienteDto[];
 
+  /** Cómo identifica al cliente. Sin esto queda el nombre, como siempre. */
+  @IsOptional()
+  @IsIn(IDENTIFICADORES_CLIENTE)
+  identificadorCliente?: IdentificadorCliente;
+
   /** El paso "Tu local". Sin él (un cliente viejo de la API) el local queda sin cargar. */
   @IsOptional()
   @ValidateNested()
@@ -295,6 +302,11 @@ export class ActualizarDatosClienteDto {
   @ValidateNested({ each: true })
   @Type(() => CampoClienteDto)
   datosCliente!: CampoClienteDto[];
+
+  /** Opcional para no romper clientes viejos: sin esto no se toca. */
+  @IsOptional()
+  @IsIn(IDENTIFICADORES_CLIENTE)
+  identificadorCliente?: IdentificadorCliente;
 }
 
 /** Body de `PUT /agents/me/local`: reemplaza los datos del local enteros. */
@@ -391,6 +403,7 @@ export type AgentPublico = Pick<
   mensajes: MensajesAgente;
   local: LocalPresencial | null;
   datosCliente: CampoCliente[];
+  identificadorCliente: IdentificadorCliente;
 };
 
 export function aAgentPublico(agent: Agent): AgentPublico {
@@ -407,6 +420,7 @@ export function aAgentPublico(agent: Agent): AgentPublico {
     tiposEvento: leerTiposEvento(agent),
     haceEnvios: agent.haceEnvios,
     datosCliente: leerConfigDatosCliente(agent).campos,
+    identificadorCliente: leerConfigDatosCliente(agent).identificador,
     mensajes: leerMensajes(agent),
     local: leerLocal(agent, tipoAsistenteDe(agent)),
     allowedActions: agent.allowedActions,
