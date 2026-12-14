@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { decryptToken, encryptToken } from '../../auth/token-crypto.js';
 import type { Env } from '../../config/env.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { recordarMensajeEnviado, textoParaCitar } from '../mensajes-citados.js';
 import { idDeWhatsapp, resolverChat } from '../proveedor/contacto.js';
 import type {
   ContenidoEntrante,
@@ -380,6 +381,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
       telefono,
       enviadoEn: evento.enviadoEn,
       anuncio: evento.tipo === 'mensaje' && evento.anuncio ? { ...evento.anuncio, miniatura: null } : null,
+      ...(evento.tipo === 'mensaje' && evento.citado ? { citado: evento.citado } : {}),
       contenido:
         evento.tipo === 'eco'
           ? evento.texto
@@ -597,9 +599,19 @@ export class SesionCloud implements SesionCanal {
         ...(await this.cuerpoDe(contenido)),
       });
       if (id) this.recordarEnviado(id);
+      if (id && !('plantilla' in contenido)) this.recordarParaCitas(chat, id, contenido);
       this.escribiendoDesde.delete(chat);
       return id;
     });
+  }
+
+  /** Para que el asistente sepa qué le citan si el cliente responde a este mensaje. Nunca frena el envío. */
+  private recordarParaCitas(chat: string, id: string, contenido: ContenidoSaliente): void {
+    const texto = textoParaCitar(contenido);
+    if (!texto) return;
+    void recordarMensajeEnviado(this.prisma, this.userId, chat, id, texto).catch((error: unknown) =>
+      this.logger.warn(`No se pudo anotar un mensaje enviado de ${this.userId}: ${resumen(error)}`),
+    );
   }
 
   private async cuerpoDe(contenido: ContenidoSaliente | { plantilla: Record<string, unknown> }): Promise<Record<string, unknown>> {

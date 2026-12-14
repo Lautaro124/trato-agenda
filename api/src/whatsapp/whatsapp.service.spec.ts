@@ -28,6 +28,7 @@ import {
 import { CloudProveedor } from './cloud/cloud.proveedor.js';
 import { GraphClient } from './cloud/graph.client.js';
 import { CanalesWhatsapp } from './proveedor/canales.service.js';
+import { huella, PREFIJO_CITA } from './mensajes-citados.js';
 import type { ContenidoEntrante, ContenidoSaliente, EntranteCanal, MediaEntrante, SesionCanal } from './proveedor/proveedor.js';
 import type { HorarioAtencionService } from '../horario-atencion/horario-atencion.service.js';
 
@@ -103,10 +104,16 @@ class CanalDePrueba {
         enviadoEn: null,
         anuncio: mensaje.key.fromMe ? null : anuncioDe(mensaje.message),
         contenido: contenidoDe(mensaje.message, mensaje.key.fromMe),
+        ...(citadoDe(mensaje.message) ? { citado: citadoDe(mensaje.message) } : {}),
         ref: mensaje.key,
       })),
     );
   }
+}
+
+/** El id del mensaje que citó, como lo trae una respuesta de WhatsApp. */
+function citadoDe(message: Record<string, unknown>): string | undefined {
+  return (message.extendedTextMessage as { contextInfo?: { stanzaId?: string } } | undefined)?.contextInfo?.stanzaId;
 }
 
 type MediaDePrueba = { url?: string; mimetype?: string; seconds?: number; fileLength?: number; caption?: string };
@@ -185,6 +192,7 @@ function crearServicio(usuarios: UsuarioMock[] = []) {
     agent: { findUnique: vi.fn().mockResolvedValue({ tipoAsistente: 'ventas' }) },
     conversation: { findUnique: vi.fn().mockResolvedValue(null), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     message: { create: vi.fn().mockResolvedValue({}) },
+    mensajeEnviado: { findFirst: vi.fn().mockResolvedValue(null) },
     mensajeRecibido: {
       createMany: vi.fn().mockImplementation(({ data }: { data: { userId: string; waId: string }[] }) => {
         let count = 0;
@@ -687,6 +695,59 @@ describe('WhatsappService — mensajes de clientes', () => {
 
     expect(prisma.producto.count).toHaveBeenCalledWith({ where: { userId: 'user-1', activo: true }, take: 1 });
     expect(conversationService.responder).toHaveBeenCalled();
+  });
+
+  it('le pasa al asistente el mensaje suyo que el cliente citó al responder', async () => {
+    const { service, prisma, conversationService } = crearServicio();
+    vi.mocked(conversationService.responder).mockResolvedValue({ texto: 'Anotado', imagenes: [] });
+    vi.mocked(prisma.mensajeEnviado.findFirst).mockResolvedValue({ texto: 'Colador con mango de madera\n$ 8.900' } as never);
+    const sock = socketDeChat();
+
+    await (
+      prov(service) as unknown as { handleMessagesUpsert: (u: string, s: unknown, e: unknown) => Promise<void> }
+    ).handleMessagesUpsert('user-1', sock, {
+      type: 'notify',
+      messages: [
+        {
+          key: { remoteJid: JID, fromMe: false, id: 'm-cita' },
+          message: { extendedTextMessage: { text: 'quiero este', contextInfo: { stanzaId: 'wamid.FOTO' } } },
+        },
+      ],
+    });
+    await vi.runAllTimersAsync();
+
+    // Se busca sólo en este comercio y este chat.
+    expect(prisma.mensajeEnviado.findFirst).toHaveBeenCalledWith({
+      where: { idExternoHash: huella('wamid.FOTO'), conversation: { userId: 'user-1', remoteJid: JID } },
+      select: { texto: true },
+    });
+    expect(conversationService.responder).toHaveBeenCalledWith(
+      'user-1',
+      JID,
+      `${PREFIJO_CITA}Colador con mango de madera $ 8.900»]\nquiero este`,
+      expect.anything(),
+    );
+  });
+
+  it('si no encuentra el mensaje citado, contesta el texto del cliente tal cual', async () => {
+    const { service, conversationService } = crearServicio();
+    vi.mocked(conversationService.responder).mockResolvedValue({ texto: 'Dale', imagenes: [] });
+    const sock = socketDeChat();
+
+    await (
+      prov(service) as unknown as { handleMessagesUpsert: (u: string, s: unknown, e: unknown) => Promise<void> }
+    ).handleMessagesUpsert('user-1', sock, {
+      type: 'notify',
+      messages: [
+        {
+          key: { remoteJid: JID, fromMe: false, id: 'm-cita' },
+          message: { extendedTextMessage: { text: 'este', contextInfo: { stanzaId: 'wamid.DESCONOCIDO' } } },
+        },
+      ],
+    });
+    await vi.runAllTimersAsync();
+
+    expect(conversationService.responder).toHaveBeenCalledWith('user-1', JID, 'este', expect.anything());
   });
 
   it('espera a que el cliente termine de escribir y contesta la ráfaga entera de una vez', async () => {
