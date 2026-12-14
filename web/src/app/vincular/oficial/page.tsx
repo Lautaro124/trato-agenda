@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { ConnectedCard } from "@/components/TarjetaConectado";
+import { useAvisos } from "@/components/ui/Avisos";
 import { Button } from "@/components/ui/Button";
 import { apiFetch } from "@/lib/api";
 import { INPUT_FORM } from "@/lib/password";
@@ -32,6 +33,8 @@ export default function VincularOficialPage() {
   const [coexistencia, setCoexistencia] = useState(true);
   const [pin, setPin] = useState("");
   const [paso, setPaso] = useState<Paso>({ tipo: "elegir" });
+  const [desvinculando, setDesvinculando] = useState(false);
+  const { confirmar, avisar } = useAvisos();
   // Si ya está conectado, lo muestra en vez de volver a pedir el alta.
   useEffect(() => {
     if (status !== "authenticated") return;
@@ -92,12 +95,43 @@ export default function VincularOficialPage() {
     }
   }
 
+  /** Da de baja el número en Trato: el número sigue en Meta y en la app del celular. */
+  async function desvincular() {
+    const confirmado = await confirmar({
+      titulo: "¿Desvincular este número?",
+      texto:
+        "El asistente deja de responder en este WhatsApp. Tus conversaciones quedan guardadas y podés volver a conectarlo cuando quieras.",
+      confirmar: "Desvincular",
+      cancelar: "Mantener",
+      tono: "cuidado",
+    });
+    if (!confirmado) return;
+    setDesvinculando(true);
+    try {
+      const respuesta = await apiFetch("/whatsapp/unlink", { method: "POST" });
+      if (!respuesta.ok) throw new Error("no se pudo");
+      setPin("");
+      setPaso({ tipo: "elegir" });
+      avisar("Desvinculaste tu WhatsApp.");
+    } catch {
+      avisar("No pudimos desvincular tu WhatsApp. Probá de nuevo.", "error");
+    } finally {
+      setDesvinculando(false);
+    }
+  }
+
   return (
     <div className="flex min-h-dvh flex-col">
       <AppHeader active="vinculacion" user={user} />
       <main className="grid flex-1 place-items-center bg-page p-4 md:p-6">
         {paso.tipo === "conectado" ? (
-          <ConnectedCard phone={paso.telefono} tipoAsistente={user.tipoAsistente} onContinue={() => router.push("/inicio")} />
+          <ConnectedCard
+            phone={paso.telefono}
+            tipoAsistente={user.tipoAsistente}
+            onContinue={() => router.push("/inicio")}
+            onDesvincular={() => void desvincular()}
+            desvinculando={desvinculando}
+          />
         ) : (
           <section className="flex w-full max-w-[440px] flex-col gap-5 rounded-lg border border-line bg-card p-6 shadow-md">
             <div>

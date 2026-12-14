@@ -21,10 +21,15 @@ export function ConnectedCard({
   phone,
   tipoAsistente,
   onContinue,
+  onDesvincular,
+  desvinculando = false,
 }: Readonly<{
   phone: string;
   tipoAsistente: "agenda" | "ventas" | null;
   onContinue: () => void;
+  /** Sin él no se ofrece desvincular. */
+  onDesvincular?: () => void;
+  desvinculando?: boolean;
 }>) {
   return (
     <StateCard>
@@ -46,6 +51,17 @@ export function ConnectedCard({
       <Button variant="primary" size="md" fullWidth onClick={onContinue}>
         Ir al inicio
       </Button>
+      {onDesvincular && (
+        // Discreto a propósito: es una acción poco frecuente y pide confirmación.
+        <button
+          type="button"
+          onClick={onDesvincular}
+          disabled={desvinculando}
+          className="-mb-2 min-h-11 cursor-pointer rounded-sm px-2 text-[13px] text-ink-secondary underline-offset-2 hover:text-danger-text hover:underline disabled:cursor-default disabled:no-underline disabled:hover:text-ink-secondary"
+        >
+          {desvinculando ? "Desvinculando…" : "Desvincular este número"}
+        </button>
+      )}
     </StateCard>
   );
 }
