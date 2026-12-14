@@ -139,6 +139,7 @@ export class AgentsService {
       ...(dto.datosCliente
         ? { datosCliente: normalizarCampos(dto.datosCliente) as unknown as Prisma.InputJsonValue }
         : {}),
+      ...(dto.identificadorCliente ? { identificadorCliente: dto.identificadorCliente } : {}),
     };
 
     return this.guardarConHorario(userId, datos, horario);
@@ -201,8 +202,8 @@ export class AgentsService {
   }
 
   /**
-   * Qué datos le pide el asistente de ventas al cliente. Sólo toca esas dos
-   * columnas: las reglas que los piden viven en código (reglas-ventas.ts) y
+   * Qué datos le pide el asistente de ventas al cliente. Sólo toca esas columnas.
+   * Las reglas que los piden viven en código (reglas-ventas.ts) y
    * se arman desde la fila en cada mensaje, así que no hay prompt que regenerar.
    */
   async actualizarDatosCliente(userId: string, dto: ActualizarDatosClienteDto): Promise<Agent> {
@@ -216,6 +217,7 @@ export class AgentsService {
       data: {
         haceEnvios: dto.haceEnvios,
         datosCliente: normalizarCampos(dto.datosCliente) as unknown as Prisma.InputJsonValue,
+        ...(dto.identificadorCliente ? { identificadorCliente: dto.identificadorCliente } : {}),
       },
     });
   }

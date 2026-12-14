@@ -7,7 +7,9 @@
  * `Venta.datosCliente` (`[{ etiqueta, valor }]`), igual que `ItemVenta`: si el
  * dueño cambia o borra un campo después, el pedido viejo no se rompe.
  *
- * El nombre no está acá: se pide siempre y va en `Venta.nombreCliente`.
+ * El nombre no está acá: se pide siempre y va en `Venta.nombreCliente`. Lo que
+ * sí está es cómo se pide (`Agent.identificadorCliente`: nombre, nombre y
+ * apellido o alias).
  *
  * "¿Envío o retiro?" sólo tiene sentido si se puede retirar: eso lo dice el
  * local del comercio (`Agent.local.retiroEnLocal`, agents/local.ts). Si hace
@@ -65,7 +67,23 @@ export type CampoGuardado =
   | { tipo: TipoCampoEstandar; obligatorio: boolean }
   | { tipo: 'personalizado'; etiqueta: string; obligatorio: boolean };
 
+/**
+ * Cómo identifica el asistente al cliente en el pedido (`Agent.identificadorCliente`).
+ * Va en `Venta.nombreCliente` igual que siempre; lo que cambia es qué le pide.
+ * Un valor que no se conoce se lee como `nombre`, el comportamiento de siempre.
+ */
+export const IDENTIFICADORES_CLIENTE = ['nombre', 'nombreCompleto', 'alias'] as const;
+export type IdentificadorCliente = (typeof IDENTIFICADORES_CLIENTE)[number];
+
+export function leerIdentificadorCliente(valor: unknown): IdentificadorCliente {
+  return typeof valor === 'string' && (IDENTIFICADORES_CLIENTE as readonly string[]).includes(valor)
+    ? (valor as IdentificadorCliente)
+    : 'nombre';
+}
+
 export type ConfigDatosCliente = {
+  /** Qué le pide para identificarlo. */
+  identificador: IdentificadorCliente;
   haceEnvios: boolean;
   /** El cliente puede retirar en el local (`Agent.local.retiroEnLocal`). */
   puedeRetirar: boolean;
@@ -141,9 +159,10 @@ export function leerCamposCliente(json: unknown): CampoCliente[] {
 }
 
 export function leerConfigDatosCliente(
-  agent: { haceEnvios: boolean; datosCliente: unknown } & Partial<Pick<Agent, 'local'>>,
+  agent: { haceEnvios: boolean; datosCliente: unknown; identificadorCliente?: unknown } & Partial<Pick<Agent, 'local'>>,
 ): ConfigDatosCliente {
   return {
+    identificador: leerIdentificadorCliente(agent.identificadorCliente),
     haceEnvios: agent.haceEnvios === true,
     puedeRetirar: leerLocal(agent)?.retiroEnLocal === true,
     campos: leerCamposCliente(agent.datosCliente),
@@ -340,6 +359,39 @@ export function reglaDeDatosCliente(
     lineas.push(pedirTodo);
   }
   return lineas.join('\n');
+}
+
+/**
+ * El renglón de las reglas de venta sobre cómo identificar al cliente, o null
+ * con `nombre`: ahí alcanza con lo que ya dicen las reglas ("si no sabés su
+ * nombre, preguntáselo"), así los comercios de siempre no cambian de prompt.
+ */
+export function reglaDeIdentificador(identificador: IdentificadorCliente): string | null {
+  if (identificador === 'nombreCompleto') {
+    return (
+      '- Para el pedido necesitás su nombre y apellido: si sólo sabés el nombre, pedile el apellido antes de ' +
+      'crear el pedido y mandá los dos en "nombreCliente".'
+    );
+  }
+  if (identificador === 'alias') {
+    return (
+      '- Para identificarlo alcanza con cómo quiera que lo llamen (un nombre, alias o apodo): no le pidas ' +
+      'nombre y apellido. Mandá eso en "nombreCliente".'
+    );
+  }
+  return null;
+}
+
+/**
+ * El nombre que mandó el modelo contra lo que pide el comercio. Con
+ * `nombreCompleto` hacen falta al menos dos palabras (nombre y apellido).
+ * `nombre` ya llega sin espacios de más.
+ */
+export function problemaDeNombre(identificador: IdentificadorCliente, nombre: string): string | null {
+  if (identificador === 'nombreCompleto' && nombre.split(/\s+/).filter(Boolean).length < 2) {
+    return 'Falta el apellido de la persona que compra: pedíselo y mandá nombre y apellido en "nombreCliente".';
+  }
+  return null;
 }
 
 /**

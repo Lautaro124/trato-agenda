@@ -6,7 +6,7 @@
  */
 import { ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import { esAccionDeVentas } from '../../../agents/agent-catalog.js';
-import { leerConfigDatosCliente, validarDatosPedido } from '../../../comercio/datos-cliente.rules.js';
+import { leerConfigDatosCliente, problemaDeNombre, validarDatosPedido } from '../../../comercio/datos-cliente.rules.js';
 import { MAX_IMAGENES_POR_MENSAJE } from '../../../comercio/imagenes.rules.js';
 import { describirPregunta, preguntasSinHacer, type RespuestaDelModelo } from '../../../comercio/preguntas-pedido.rules.js';
 import { agruparItems, problemaDeForma, type ItemPedido } from '../../../comercio/ventas.rules.js';
@@ -363,6 +363,9 @@ export function validarLlamadaVentas(
     if (!nombreCliente) {
       return { ok: false, motivo: 'Falta el nombre de la persona que compra: preguntáselo antes de crear el pedido.' };
     }
+    const config = leerConfigDatosCliente(state.contexto.agent);
+    const sinApellido = problemaDeNombre(config.identificador, nombreCliente);
+    if (sinApellido) return { ok: false, motivo: sinApellido };
     const items = (args.items ?? []) as ItemPedido[];
     const problema = problemaDeForma(items);
     if (problema) return { ok: false, motivo: problema };
@@ -373,7 +376,7 @@ export function validarLlamadaVentas(
     if (args.formaPago === 'cuotas' && args.cuotas === undefined) {
       return { ok: false, motivo: 'Con formaPago "cuotas" mandá también `cuotas`: un plan de ver_formas_de_pago.' };
     }
-    const datos = validarDatosPedido(leerConfigDatosCliente(state.contexto.agent), args);
+    const datos = validarDatosPedido(config, args);
     if (!datos.ok) return { ok: false, motivo: datos.motivo };
     return {
       ok: true,

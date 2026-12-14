@@ -6,14 +6,18 @@ import {
   leerConfigDatosCliente,
   leerDatosDeVenta,
   MAX_CAMPOS_PERSONALIZADOS,
+  leerIdentificadorCliente,
   normalizarCampos,
+  problemaDeNombre,
   reglaDeDatosCliente,
+  reglaDeIdentificador,
   resumenDeDatos,
   validarDatosPedido,
   type ConfigDatosCliente,
 } from './datos-cliente.rules.js';
 
 const SIN_ENVIOS: ConfigDatosCliente = {
+  identificador: 'nombre',
   haceEnvios: false,
   puedeRetirar: false,
   campos: [
@@ -24,6 +28,7 @@ const SIN_ENVIOS: ConfigDatosCliente = {
 
 /** Hace envíos y también se puede retirar en el local: el cliente elige. */
 const CON_ENVIOS: ConfigDatosCliente = {
+  identificador: 'nombre',
   haceEnvios: true,
   puedeRetirar: true,
   campos: [
@@ -80,7 +85,7 @@ describe('lectura de las columnas Json', () => {
         datosCliente: [{ tipo: 'pais', obligatorio: false }, { tipo: 'dni' }, 'basura', null],
         local: { tieneLocal: true, horarios: [], retiroEnLocal: true },
       }),
-    ).toEqual({ haceEnvios: true, puedeRetirar: true, campos: [{ tipo: 'pais', etiqueta: 'País', obligatorio: false }] });
+    ).toEqual({ identificador: 'nombre', haceEnvios: true, puedeRetirar: true, campos: [{ tipo: 'pais', etiqueta: 'País', obligatorio: false }] });
     // Sin local cargado no hay retiro.
     expect(leerConfigDatosCliente({ haceEnvios: true, datosCliente: [] }).puedeRetirar).toBe(false);
     expect(leerCamposCliente({ no: 'es una lista' })).toEqual([]);
@@ -120,7 +125,7 @@ describe('camposAPedir', () => {
 describe('validarDatosPedido', () => {
   it('sin nada configurado no pide ni guarda nada, aunque el modelo mande datos', () => {
     expect(
-      validarDatosPedido({ haceEnvios: false, puedeRetirar: false, campos: [] }, { entrega: 'envio', datosCliente: [{ campo: 'DNI', valor: '1' }] }),
+      validarDatosPedido({ identificador: 'nombre' as const, haceEnvios: false, puedeRetirar: false, campos: [] }, { entrega: 'envio', datosCliente: [{ campo: 'DNI', valor: '1' }] }),
     ).toEqual({ ok: true, entrega: null, datos: [] });
   });
 
@@ -221,7 +226,7 @@ describe('validarDatosPedido', () => {
 
 describe('reglaDeDatosCliente', () => {
   it('no agrega nada si el comercio no pide datos', () => {
-    expect(reglaDeDatosCliente({ haceEnvios: false, puedeRetirar: true, campos: [] })).toBeNull();
+    expect(reglaDeDatosCliente({ identificador: 'nombre' as const, haceEnvios: false, puedeRetirar: true, campos: [] })).toBeNull();
   });
 
   it('con envíos y sin retiro no pregunta envío o retiro', () => {
@@ -259,10 +264,33 @@ describe('reglaDeDatosCliente', () => {
       expect(regla).toContain('no le pidas datos de contacto ni de envío');
       expect(regla).not.toContain('(obligatorio)');
     }
-    expect(reglaDeDatosCliente({ haceEnvios: false, puedeRetirar: true, campos: [] }, 'eligiendo')).toBeNull();
+    expect(reglaDeDatosCliente({ identificador: 'nombre' as const, haceEnvios: false, puedeRetirar: true, campos: [] }, 'eligiendo')).toBeNull();
   });
 });
 
 it('resumenDeDatos', () => {
   expect(resumenDeDatos([{ etiqueta: 'CP', valor: '1414' }, { etiqueta: 'DNI', valor: '30111222' }])).toBe('CP: 1414 · DNI: 30111222');
+});
+
+describe('identificador del cliente', () => {
+  it('lee lo guardado y cae en el nombre ante un valor desconocido', () => {
+    expect(leerIdentificadorCliente('alias')).toBe('alias');
+    expect(leerIdentificadorCliente('nombreCompleto')).toBe('nombreCompleto');
+    expect(leerIdentificadorCliente('dni')).toBe('nombre');
+    expect(leerIdentificadorCliente(undefined)).toBe('nombre');
+    expect(leerConfigDatosCliente({ haceEnvios: false, datosCliente: [] }).identificador).toBe('nombre');
+  });
+
+  it('con el nombre no agrega regla: el prompt de siempre no cambia', () => {
+    expect(reglaDeIdentificador('nombre')).toBeNull();
+    expect(reglaDeIdentificador('nombreCompleto')).toContain('nombre y apellido');
+    expect(reglaDeIdentificador('alias')).toContain('alias o apodo');
+  });
+
+  it('con nombre y apellido exige dos palabras', () => {
+    expect(problemaDeNombre('nombreCompleto', 'Ana')).toContain('apellido');
+    expect(problemaDeNombre('nombreCompleto', 'Ana Pérez')).toBeNull();
+    expect(problemaDeNombre('nombre', 'Ana')).toBeNull();
+    expect(problemaDeNombre('alias', 'Lu')).toBeNull();
+  });
 });

@@ -193,6 +193,10 @@ model Agent {
   /// pedido. [{ tipo, etiqueta?, obligatorio }] (comercio/datos-cliente.rules.ts).
   datosCliente Json @default("[]")
 
+  /// Sólo ventas: cómo identifica al cliente en el pedido: "nombre",
+  /// "nombreCompleto" (nombre y apellido) o "alias" (comercio/datos-cliente.rules.ts).
+  identificadorCliente String @default("nombre")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
