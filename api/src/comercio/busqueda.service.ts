@@ -78,9 +78,11 @@ export type ProductoEncontrado = {
   /** A demanda: en cuántos días se entrega; null o ausente = no lo dijo (o tiene stock). */
   plazoEntregaDias?: number | null;
   /**
-   * true si sólo lo trajo la búsqueda por significado (embeddings): ninguna
-   * palabra de la consulta aparece en el producto. Es "algo parecido", no lo
-   * que se pidió, y así se le presenta al modelo.
+   * true si no coincide por texto con lo que se pidió (`coincidenPorTexto`):
+   * lo trajo sólo la búsqueda por significado (embeddings), o sólo los
+   * trigramas cuando otros productos sí tienen la palabra tal cual. Es "algo
+   * parecido", no lo que se pidió: así se le presenta al modelo y su foto no
+   * sale sola con la búsqueda.
    */
   soloParecido?: boolean;
   /** Si tiene foto principal para mandarle al cliente (enviar_imagen_producto). */
@@ -98,6 +100,20 @@ export type OpcionesBusqueda = {
    */
   reservadas?: Map<string, number>;
 };
+
+/**
+ * Los productos que coinciden por texto con la consulta. Los trigramas
+ * toleran errores de tipeo, pero a costa de confundir palabras distintas que
+ * comparten la mitad de las letras: "colador" y "rallador" dan 0.5, lo mismo
+ * que "remra" y "remera". Si el código o el full-text ya encontraron la
+ * palabra tal cual, el cliente no se equivocó al escribirla y lo que sólo
+ * trajeron los trigramas es otra cosa. Si no encontraron nada, los trigramas
+ * son la mejor lectura de lo que quiso escribir.
+ */
+export function coincidenPorTexto(exactos: string[], fullText: string[], trigramas: string[]): Set<string> {
+  const talCual = new Set([...exactos, ...fullText]);
+  return talCual.size > 0 ? talCual : new Set(trigramas);
+}
 
 /**
  * El RAG del asistente de ventas. Cuatro estrategias sobre el catálogo de UNA
@@ -140,7 +156,7 @@ export class BusquedaService {
       { ids: vectoriales },
     ];
     const ids = fusionarRankings(rankings, opciones.limite ?? RESULTADOS_POR_BUSQUEDA);
-    const porTexto = new Set([...exactos, ...fullText, ...trigramas]);
+    const porTexto = coincidenPorTexto(exactos, fullText, trigramas);
     const productos = await this.cargar(userId, ids, opciones.reservadas);
     return productos.map((producto) =>
       porTexto.has(producto.productoId) ? producto : { ...producto, soloParecido: true },
