@@ -86,7 +86,8 @@ export function resumenDatosCliente(haceEnvios: boolean, cantidad: number): stri
  * sección de /cuenta, que muestran los mismos controles sobre el mismo estado.
  */
 export function useDatosCliente(inicial?: ConfigGuardada) {
-  const [haceEnvios, setHaceEnviosCrudo] = useState(inicial?.haceEnvios ?? false);
+  const [conEnvios, setConEnvios] = useState(inicial?.haceEnvios ?? false);
+  const haceEnvios = conEnvios;
   const [identificador, setIdentificador] = useState<IdentificadorCliente>(() => leerIdentificador(inicial?.identificadorCliente));
   /** tipo estándar → obligatorio. Sólo los tildados. */
   const [estandar, setEstandar] = useState<Partial<Record<TipoCampoEstandar, boolean>>>(() =>
@@ -107,7 +108,7 @@ export function useDatosCliente(inicial?: ConfigGuardada) {
    * vuelve a "Sí", están como los dejó.
    */
   const setHaceEnvios = useCallback((valor: boolean) => {
-    setHaceEnviosCrudo(valor);
+    setConEnvios(valor);
     if (!valor) return;
     setEstandar((previos) =>
       Object.keys(previos).some((tipo) => ES_DE_ENVIO.has(tipo as TipoCampoEstandar)) ? previos : { ...previos, ...ENVIO_POR_DEFECTO },

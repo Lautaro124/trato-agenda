@@ -63,7 +63,7 @@ const ICONO_INFO = (
 );
 
 /** El punto de un radio dibujado: relleno cuando está elegido. */
-function PuntoRadio({ activo, chico }: { activo: boolean; chico?: boolean }) {
+function PuntoRadio({ activo, chico }: Readonly<{ activo: boolean; chico?: boolean }>) {
   return (
     <span
       aria-hidden
@@ -84,13 +84,13 @@ function TarjetaEnvios({
   descripcion,
   icono,
   onElegir,
-}: {
+}: Readonly<{
   activo: boolean;
   titulo: string;
   descripcion: string;
   icono: ReactNode;
   onElegir: () => void;
-}) {
+}>) {
   const id = useId();
   return (
     <button
@@ -126,7 +126,7 @@ function TarjetaEnvios({
   );
 }
 
-function HaceEnvios({ datos }: { datos: DatosClienteState }) {
+function HaceEnvios({ datos }: Readonly<{ datos: DatosClienteState }>) {
   const id = useId();
   return (
     <div className="flex flex-col gap-3">
@@ -153,7 +153,7 @@ function HaceEnvios({ datos }: { datos: DatosClienteState }) {
   );
 }
 
-function Encabezado({ id, titulo, children }: { id?: string; titulo: string; children: ReactNode }) {
+function Encabezado({ id, titulo, children }: Readonly<{ id?: string; titulo: string; children: ReactNode }>) {
   return (
     <div className="flex flex-col gap-0.5">
       <p className="text-[15px] font-bold text-ink">{titulo}</p>
@@ -164,7 +164,7 @@ function Encabezado({ id, titulo, children }: { id?: string; titulo: string; chi
   );
 }
 
-function Identificador({ datos }: { datos: DatosClienteState }) {
+function Identificador({ datos }: Readonly<{ datos: DatosClienteState }>) {
   const id = useId();
   return (
     <div className="flex flex-col gap-2.5">
@@ -205,11 +205,11 @@ function ChipObligatorio({
   etiqueta,
   obligatorio,
   onCambio,
-}: {
+}: Readonly<{
   etiqueta: string;
   obligatorio: boolean;
   onCambio: (obligatorio: boolean) => void;
-}) {
+}>) {
   return (
     <button
       type="button"
@@ -228,12 +228,12 @@ function FilaCampo({
   activo,
   onAlternar,
   children,
-}: {
+}: Readonly<{
   etiqueta: string;
   activo: boolean;
   onAlternar?: () => void;
   children?: ReactNode;
-}) {
+}>) {
   const marca = (
     <span
       aria-hidden
@@ -277,7 +277,7 @@ function FilaCampo({
 }
 
 /** Una fila por campo estándar del grupo (de envío o no), con su chip si está tildado. */
-function CamposEstandar({ datos, envio }: { datos: DatosClienteState; envio: boolean }) {
+function CamposEstandar({ datos, envio }: Readonly<{ datos: DatosClienteState; envio: boolean }>) {
   return (
     <>
       {CAMPOS_ESTANDAR.filter((campo) => campo.envio === envio).map((campo) => {
@@ -299,12 +299,12 @@ function CamposEstandar({ datos, envio }: { datos: DatosClienteState; envio: boo
   );
 }
 
-function ParaElEnvio({ datos, puedeRetirar }: { datos: DatosClienteState; puedeRetirar?: boolean }) {
+function ParaElEnvio({ datos, puedeRetirar }: Readonly<{ datos: DatosClienteState; puedeRetirar?: boolean }>) {
   const conRetiro =
     "Si también se puede retirar en tu local, el asistente pregunta primero «¿envío o retiro?» y pide estos datos sólo si elige envío.";
   const sinRetiro = "Como no hay retiro en el local, todos los pedidos van con envío: el asistente pide estos datos siempre.";
-  const retiro =
-    puedeRetirar === undefined ? `${conRetiro} Si no hay retiro, los pide siempre.` : puedeRetirar ? conRetiro : sinRetiro;
+  let retiro = puedeRetirar ? conRetiro : sinRetiro;
+  if (puedeRetirar === undefined) retiro = `${conRetiro} Si no hay retiro, los pide siempre.`;
   return (
     <div className="flex flex-col gap-2.5 border-t border-line pt-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -315,7 +315,7 @@ function ParaElEnvio({ datos, puedeRetirar }: { datos: DatosClienteState; puedeR
         </div>
         <span className="inline-flex flex-none items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1 text-[12.5px] font-semibold text-success-text">
           <span className="[&>svg]:size-3.5">{ICONO_CAMION}</span>
-          Porque hacés envíos
+          <span>Porque hacés envíos</span>
         </span>
       </div>
       <div className="flex flex-col gap-1.5">
@@ -341,7 +341,7 @@ function SinEnvio() {
   );
 }
 
-function OtrosDatos({ datos }: { datos: DatosClienteState }) {
+function OtrosDatos({ datos }: Readonly<{ datos: DatosClienteState }>) {
   return (
     <div className="flex flex-col gap-2.5 border-t border-line pt-5">
       <Encabezado titulo="Otro dato que necesites">
@@ -390,17 +390,17 @@ function OtrosDatos({ datos }: { datos: DatosClienteState }) {
         </Button>
       </div>
       {datos.avisoNuevo && (
-        <p role="status" className="text-[12.5px] text-danger-text">
-          {datos.avisoNuevo}
-        </p>
+        <output className="block text-[12.5px] text-danger-text">{datos.avisoNuevo}</output>
       )}
       {datos.personalizadosLlenos && (
         <p className="text-[12.5px] text-muted">Llegaste al máximo de {MAX_CAMPOS_PERSONALIZADOS} datos propios.</p>
       )}
       <p className="flex items-start gap-2 text-[12.5px] leading-[1.5] text-ink-secondary">
         <span className="mt-0.5 flex-none">{ICONO_INFO}</span>
-        No se puede pedir DNI, pasaporte ni otros documentos de identidad, números de tarjeta o de cuenta bancaria: las
-        políticas de WhatsApp no lo permiten.
+        <span>
+          No se puede pedir DNI, pasaporte ni otros documentos de identidad, números de tarjeta o de cuenta bancaria:
+          las políticas de WhatsApp no lo permiten.
+        </span>
       </p>
     </div>
   );
@@ -423,7 +423,7 @@ function resumen(datos: DatosClienteState): string {
  * `puedeRetirar`: lo que dice el paso "Tu local". Sin saberlo (en /cuenta, que
  * edita el local en otra sección) la explicación cubre los dos casos.
  */
-export function EditorDatosCliente({ datos, puedeRetirar }: { datos: DatosClienteState; puedeRetirar?: boolean }) {
+export function EditorDatosCliente({ datos, puedeRetirar }: Readonly<{ datos: DatosClienteState; puedeRetirar?: boolean }>) {
   return (
     <div className="flex max-w-[720px] flex-col gap-6">
       <HaceEnvios datos={datos} />
