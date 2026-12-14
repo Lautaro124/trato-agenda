@@ -697,12 +697,8 @@ describe('WhatsappService — mensajes de clientes', () => {
     expect(conversationService.responder).toHaveBeenCalled();
   });
 
-  it('le pasa al asistente el mensaje suyo que el cliente citó al responder', async () => {
-    const { service, prisma, conversationService } = crearServicio();
-    vi.mocked(conversationService.responder).mockResolvedValue({ texto: 'Anotado', imagenes: [] });
-    vi.mocked(prisma.mensajeEnviado.findFirst).mockResolvedValue({ texto: 'Colador con mango de madera\n$ 8.900' } as never);
-    const sock = socketDeChat();
-
+  /** Una respuesta del cliente que cita el mensaje `citado`. */
+  async function recibirRespuestaCitada(service: WhatsappService, sock: unknown, texto: string, citado: string) {
     await (
       prov(service) as unknown as { handleMessagesUpsert: (u: string, s: unknown, e: unknown) => Promise<void> }
     ).handleMessagesUpsert('user-1', sock, {
@@ -710,10 +706,19 @@ describe('WhatsappService — mensajes de clientes', () => {
       messages: [
         {
           key: { remoteJid: JID, fromMe: false, id: 'm-cita' },
-          message: { extendedTextMessage: { text: 'quiero este', contextInfo: { stanzaId: 'wamid.FOTO' } } },
+          message: { extendedTextMessage: { text: texto, contextInfo: { stanzaId: citado } } },
         },
       ],
     });
+  }
+
+  it('le pasa al asistente el mensaje suyo que el cliente citó al responder', async () => {
+    const { service, prisma, conversationService } = crearServicio();
+    vi.mocked(conversationService.responder).mockResolvedValue({ texto: 'Anotado', imagenes: [] });
+    vi.mocked(prisma.mensajeEnviado.findFirst).mockResolvedValue({ texto: 'Colador con mango de madera\n$ 8.900' } as never);
+    const sock = socketDeChat();
+
+    await recibirRespuestaCitada(service, sock, 'quiero este', 'wamid.FOTO');
     await vi.runAllTimersAsync();
 
     // Se busca sólo en este comercio y este chat.
@@ -734,17 +739,7 @@ describe('WhatsappService — mensajes de clientes', () => {
     vi.mocked(conversationService.responder).mockResolvedValue({ texto: 'Dale', imagenes: [] });
     const sock = socketDeChat();
 
-    await (
-      prov(service) as unknown as { handleMessagesUpsert: (u: string, s: unknown, e: unknown) => Promise<void> }
-    ).handleMessagesUpsert('user-1', sock, {
-      type: 'notify',
-      messages: [
-        {
-          key: { remoteJid: JID, fromMe: false, id: 'm-cita' },
-          message: { extendedTextMessage: { text: 'este', contextInfo: { stanzaId: 'wamid.DESCONOCIDO' } } },
-        },
-      ],
-    });
+    await recibirRespuestaCitada(service, sock, 'este', 'wamid.DESCONOCIDO');
     await vi.runAllTimersAsync();
 
     expect(conversationService.responder).toHaveBeenCalledWith('user-1', JID, 'este', expect.anything());
