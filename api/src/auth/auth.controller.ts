@@ -11,7 +11,7 @@ import { CuentaService } from './cuenta.service.js';
 import { EmailRecuperacionService } from './email-recuperacion.service.js';
 import { aUsuarioPublico, aUsuarioPublicoDeMiembro, type UsuarioPublico } from './auth.types.js';
 import { nombreCookie, opcionesDeCookie } from './cookie.js';
-import { COOKIE_CONECTAR, SEGUNDOS_CONECTAR } from './cookies-de-paso.js';
+import { COOKIE_CONECTAR, COOKIE_CONSENTIR, SEGUNDOS_CONECTAR } from './cookies-de-paso.js';
 import { CurrentMiembro, CurrentUser } from './current-user.decorator.js';
 import { GoogleAuthGuard, type RequestConConexion } from './guards/google-auth.guard.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
@@ -70,7 +70,10 @@ export class AuthController {
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  /** Arranca el flujo: el guard redirige a la pantalla de consentimiento. */
+  /**
+   * Arranca el flujo: el guard redirige a Google. Con `?consentir=1` fuerza la
+   * pantalla de consentimiento (ver GoogleAuthGuard).
+   */
   @Get('google')
   @UseGuards(GoogleAuthGuard)
   google(): void {}
@@ -96,6 +99,13 @@ export class AuthController {
     @Req() req: RequestConConexion,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
+    if (req.reconsentirGoogle) {
+      // El token guardado falta o ya no sirve: otra vuelta, esta vez consintiendo.
+      res.redirect('/auth/google?consentir=1');
+      return;
+    }
+
+    res.clearCookie(COOKIE_CONSENTIR, opcionesDeCookie(this.config));
     ponerCookieDeSesion(res, this.config, await this.authService.issueSessionToken(user));
     const frontendUrl = this.config.get('FRONTEND_URL', { infer: true });
 
