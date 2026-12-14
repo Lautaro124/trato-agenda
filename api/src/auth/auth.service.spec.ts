@@ -1,11 +1,12 @@
 import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../config/env.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { AuthService } from './auth.service.js';
-import { decryptToken } from './token-crypto.js';
+import { SCOPE_CALENDARIO } from './google-refresh.js';
+import { decryptToken, encryptToken } from './token-crypto.js';
 
 const CLAVE = randomBytes(32).toString('hex');
 
@@ -75,6 +76,49 @@ describe('AuthService.conectarGoogle', () => {
     await expect(service.conectarGoogle('wa-1', { ...PERFIL, refreshToken: undefined })).rejects.toThrow(
       'no devolvió acceso',
     );
+  });
+});
+
+describe('AuthService.necesitaConsentimientoGoogle', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function googleResponde(status: number, cuerpo: unknown) {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(cuerpo), { status }));
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  }
+
+  it('no pide consentimiento si el token guardado sigue sirviendo', async () => {
+    const fetch = googleResponde(200, { access_token: 'x', scope: SCOPE_CALENDARIO });
+    const { service } = crear([{ id: 'u', googleId: 'g-1', googleRefreshToken: encryptToken('1//r', CLAVE) }]);
+
+    await expect(service.necesitaConsentimientoGoogle('g-1')).resolves.toBe(false);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('pide consentimiento si la cuenta no existe o no tiene token, sin llamar a Google', async () => {
+    const fetch = googleResponde(200, {});
+    const { service } = crear([{ id: 'u', googleId: 'g-1', googleRefreshToken: null }]);
+
+    await expect(service.necesitaConsentimientoGoogle('g-1')).resolves.toBe(true);
+    await expect(service.necesitaConsentimientoGoogle('g-nuevo')).resolves.toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('pide consentimiento si Google dice que el token fue revocado', async () => {
+    googleResponde(400, { error: 'invalid_grant' });
+    const { service } = crear([{ id: 'u', googleId: 'g-1', googleRefreshToken: encryptToken('1//r', CLAVE) }]);
+
+    await expect(service.necesitaConsentimientoGoogle('g-1')).resolves.toBe(true);
+  });
+
+  it('con Google caído no fuerza el consentimiento', async () => {
+    googleResponde(503, {});
+    const { service } = crear([{ id: 'u', googleId: 'g-1', googleRefreshToken: encryptToken('1//r', CLAVE) }]);
+
+    await expect(service.necesitaConsentimientoGoogle('g-1')).resolves.toBe(false);
   });
 });
 

@@ -6,7 +6,8 @@ import type { User } from '../generated/prisma/client.js';
 import type { Env } from '../config/env.js';
 import { permisosDeRol, type MiembroDeSesion } from '../equipo/permisos.js';
 import type { JwtPayload, PerfilGoogle } from './auth.types.js';
-import { encryptToken } from './token-crypto.js';
+import { SCOPE_CALENDARIO, verificarRefreshTokenDeGoogle } from './google-refresh.js';
+import { decryptToken, encryptToken } from './token-crypto.js';
 import { esGoogleIdDev, googleIdDev } from './usuario-dev.js';
 
 @Injectable()
@@ -53,6 +54,37 @@ export class AuthService {
         ...(refreshCifrado ? { googleRefreshToken: refreshCifrado } : {}),
       },
     });
+  }
+
+  /**
+   * Para un login que volvió de Google sin refresh token: ¿hay que pedir el
+   * consentimiento de nuevo? Sí si la cuenta no existe o no tiene token, o si
+   * Google dice que el guardado ya no sirve. Con Google sin responder no se
+   * fuerza nada: el login sigue con lo que hay.
+   */
+  async necesitaConsentimientoGoogle(googleId: string): Promise<boolean> {
+    const user = await this.prisma.user.findUnique({
+      where: { googleId },
+      select: { googleRefreshToken: true },
+    });
+    if (!user?.googleRefreshToken) return true;
+
+    let refreshToken: string;
+    try {
+      refreshToken = decryptToken(user.googleRefreshToken, this.config.get('TOKEN_ENCRYPTION_KEY', { infer: true }));
+    } catch {
+      return true;
+    }
+
+    const estado = await verificarRefreshTokenDeGoogle(
+      refreshToken,
+      {
+        clientId: this.config.get('GOOGLE_CLIENT_ID', { infer: true }),
+        clientSecret: this.config.get('GOOGLE_CLIENT_SECRET', { infer: true }),
+      },
+      SCOPE_CALENDARIO,
+    );
+    return estado === 'requiere_consentimiento';
   }
 
   /**

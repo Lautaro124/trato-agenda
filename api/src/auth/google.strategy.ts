@@ -6,7 +6,8 @@ import type { Request } from 'express';
 import type { Env } from '../config/env.js';
 import { AuthService } from './auth.service.js';
 import { nombreCookie } from './cookie.js';
-import { COOKIE_CONECTAR } from './cookies-de-paso.js';
+import { COOKIE_CONECTAR, COOKIE_CONSENTIR } from './cookies-de-paso.js';
+import { SCOPE_CALENDARIO } from './google-refresh.js';
 
 /**
  * Qué pasó en el callback cuando se estaba conectando Google a una cuenta
@@ -14,6 +15,13 @@ import { COOKIE_CONECTAR } from './cookies-de-paso.js';
  * y GoogleAuthGuard lo deja en la request.
  */
 export type ResultadoConexionGoogle = 'conectado' | 'google_en_uso';
+
+/** Lo que la estrategia le deja al guard como `info` de Passport. */
+export interface InfoGoogle {
+  conexion?: ResultadoConexionGoogle;
+  /** Login sin token usable: hay que volver a Google con `prompt: consent`. */
+  reconsentir?: boolean;
+}
 
 /**
  * Los scopes tienen que coincidir exactamente con los que figuran en la
@@ -35,7 +43,7 @@ export const GOOGLE_SCOPES = [
   'openid',
   'profile',
   'email',
-  'https://www.googleapis.com/auth/calendar',
+  SCOPE_CALENDARIO,
 ];
 
 @Injectable()
@@ -93,6 +101,18 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
           const user = await this.authService.findById(userId);
           done(null, user ?? false, { conexion: 'google_en_uso' satisfies ResultadoConexionGoogle });
         }
+        return;
+      }
+
+      // El login común no fuerza el consentimiento (ver GoogleAuthGuard), así
+      // que lo normal es que Google no mande refresh token. Sólo si el guardado
+      // falta o ya no sirve se vuelve a Google a consentir, una sola vez.
+      if (
+        !refreshToken &&
+        !cookies?.[COOKIE_CONSENTIR] &&
+        (await this.authService.necesitaConsentimientoGoogle(perfil.googleId))
+      ) {
+        done(null, false, { reconsentir: true } satisfies InfoGoogle);
         return;
       }
 
