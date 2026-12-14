@@ -5,6 +5,7 @@ import { etiquetaDeEstado, type Envio, type Plantilla } from "@/lib/plantillas";
 const CUANDO: Record<Envio, string> = {
   manual: "La mandás vos desde un chat",
   pago: "Cuando se aprueba un pago",
+  seguimiento: "Cuando un cliente posterga la compra",
 };
 
 /** Las plantillas de la cuenta y las de Trato, con su estado en Meta. */

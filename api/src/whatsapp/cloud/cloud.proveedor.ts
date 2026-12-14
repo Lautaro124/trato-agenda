@@ -236,7 +236,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
       coexistencia: alta.coexistencia,
       numeroDesde,
       // Otra WABA es otra facturación: hay que volver a aceptarlo.
-      ...(previa?.wabaId === alta.wabaId ? {} : { plantillaPago: null }),
+      ...(previa?.wabaId === alta.wabaId ? {} : { plantillaPago: null, plantillaSeguimiento: null }),
     };
     try {
       await this.prisma.$transaction([

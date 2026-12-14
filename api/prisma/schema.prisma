@@ -78,6 +78,7 @@ model User {
   plantillasWhatsapp    PlantillaWhatsapp[]
   variablesPlantilla    VariablePlantilla[]
   enviosPlantilla       EnvioPlantilla[]
+  seguimientosVenta     SeguimientoVenta[]
   whatsappCloud         CuentaWhatsappCloud?
   agent                 Agent?
   conversaciones        Conversation[]
@@ -231,6 +232,7 @@ model Conversation {
   messages        Message[]
   turnos          Turno[]
   enviosPlantilla EnvioPlantilla[]
+  seguimientos    SeguimientoVenta[]
   ventas          Venta[]
 
   etapaChat        EtapaChat?
@@ -1270,6 +1272,11 @@ model CuentaWhatsappCloud {
   /// PlantillaWhatsapp. Null = apagado. Vale para esta WABA: con otra, vuelve a null.
   plantillaPago String?
 
+  /// La que activó para el seguimiento de una compra postergada: "trato-seguimiento"
+  /// o el id de una PlantillaWhatsapp. Null = el asistente no programa
+  /// seguimientos. Como `plantillaPago`, vale para esta WABA.
+  plantillaSeguimiento String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -1371,6 +1378,41 @@ model EnvioPlantilla {
   updatedAt DateTime @updatedAt
 
   @@id([conversationId, clave])
+  @@index([userId])
+}
+
+/// El seguimiento de un cliente que postergó la compra: el asistente lo
+/// programa y a la hora indicada sale una plantilla (api/src/seguimientos/).
+/// Uno solo "programado" por chat: programar otro reemplaza al anterior. Después
+/// de mandarlo no se hace nada más aunque el cliente no conteste.
+model SeguimientoVenta {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "programado" | "enviando" | "aceptado" | "entregado" | "fallido" |
+  /// "no_enviado" | "incierto" | "cancelado". Sólo "programado" sale.
+  estado         String   @default("programado")
+  /// Cuándo sale, en UTC.
+  programadoPara DateTime
+  /// "plazo": el cliente dijo cuándo; "por_defecto": no dijo y se esperan 2 días.
+  origen         String
+  /// La frase que escribió el asistente para la plantilla. Se vacía al cerrarlo:
+  /// lo mandado queda en el historial del chat, con su retención.
+  mensaje        String
+  /// Un código de cloud/plantilla-pago.ts o de seguimientos/, nunca el mensaje de Meta.
+  motivo         String?
+  /// SHA-256 del id del mensaje, como en AvisoPago.
+  idExternoHash  String?  @unique
+  enviadoAt      DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([estado, programadoPara])
+  @@index([conversationId])
   @@index([userId])
 }
 

@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 11 de diciembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 12 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -135,7 +135,10 @@ export default function PrivacidadPage() {
             cada aviso de pago, sin su nombre, su número ni el texto. Guardamos las plantillas que
             escribís y los valores y ejemplos de sus variables: no pongas ahí datos de tus clientes. De
             cada plantilla que mandás desde un chat guardamos el resultado, sin esos datos; el mensaje
-            queda en la conversación.
+            queda en la conversación. Si activás el seguimiento de compras postergadas y un cliente
+            dice que va a comprar más adelante, el asistente programa un mensaje: guardamos cuándo sale
+            y la frase con la que retoma la charla hasta que se manda o se cancela; después queda sólo
+            el resultado, y el mensaje, en la conversación.
           </p>
           <p>
             <Fuerte>Si atendés un chat vos.</Fuerte> En la pantalla Chats de tu panel ves el texto de
@@ -493,9 +496,10 @@ export default function PrivacidadPage() {
               por la API oficial de WhatsApp Business (Cloud API), con el permiso que le das a Trato
               desde tu cuenta de Meta. Cuando mandás una plantilla a revisión, Meta recibe el texto y
               los ejemplos de sus variables. Cuando se envía (desde un chat, o con un pago aprobado si lo
-              activás), recibe el número del cliente y los datos que use la plantilla: su primer nombre
-              (si lo tenemos), el nombre de tu negocio, el total y el detalle del pedido, y los valores
-              que escribiste.
+              activás, o para retomar una compra postergada si lo activás), recibe el número del
+              cliente y los datos que use la plantilla: su primer nombre (si lo tenemos), el nombre de
+              tu negocio, el total y el detalle del pedido, la frase del seguimiento y los valores que
+              escribiste.
             </Punto>
             <Punto>
               <Fuerte>Mercado Pago</Fuerte>: el cobro de la suscripción y, si lo conectás, el de tus
@@ -576,6 +580,10 @@ export default function PrivacidadPage() {
               <Fuerte>Plantillas de WhatsApp:</Fuerte> las plantillas y sus variables se conservan hasta
               que las borrás o eliminás tu cuenta. Las que mandaste a revisión siguen en tu cuenta de
               Meta. El resultado de cada envío se conserva con la conversación.
+            </Punto>
+            <Punto>
+              <Fuerte>Seguimientos de compras postergadas:</Fuerte> la frase se borra apenas el mensaje
+              sale o se cancela; el registro de cuándo salió y cómo le fue se borra a los 90 días.
             </Punto>
             <Punto>
               <Fuerte>Anuncios:</Fuerte> los datos de cada anuncio desde el que te escribieron se

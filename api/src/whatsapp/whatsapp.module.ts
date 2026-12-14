@@ -10,6 +10,7 @@ import { AvisosPorWhatsapp } from './avisos-por-whatsapp.js';
 import { AvisosDePago } from './cloud/avisos-de-pago.service.js';
 import { CloudController, CloudWebhookController } from './cloud/cloud.controller.js';
 import { CloudProveedor } from './cloud/cloud.proveedor.js';
+import { EnvioSeguimientos } from './cloud/envio-seguimientos.service.js';
 import { EnviosPlantilla } from './cloud/envios-plantilla.service.js';
 import { GraphClient } from './cloud/graph.client.js';
 import { PlantillasController } from './cloud/plantillas.controller.js';
@@ -32,7 +33,7 @@ import { WhatsappService } from './whatsapp.service.js';
     ComercioModule,
   ],
   // WhatsappService, para la baja de cuenta (cierra la conexión); EnviosPlantilla, para Chats.
-  exports: [WhatsappService, EnviosPlantilla],
+  exports: [WhatsappService, EnviosPlantilla, EnvioSeguimientos],
   controllers: [WhatsappController, AsistenteController, CloudController, CloudWebhookController, PlantillasController],
   providers: [
     WhatsappService,
@@ -43,6 +44,7 @@ import { WhatsappService } from './whatsapp.service.js';
     AvisosDePago,
     PlantillasWhatsapp,
     EnviosPlantilla,
+    EnvioSeguimientos,
     TranscripcionClient,
   ],
 })

@@ -63,6 +63,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       const envios = await this.purgarConsultasEnvio();
       const recibidos = await this.purgarMensajesRecibidos();
       const verificaciones = await this.purgarVerificacionesDeEmail();
+      const seguimientos = await this.purgarSeguimientos();
       if (
         mensajes > 0 ||
         anonimizadas > 0 ||
@@ -74,7 +75,8 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         preguntas > 0 ||
         envios > 0 ||
         recibidos > 0 ||
-        verificaciones > 0
+        verificaciones > 0 ||
+        seguimientos > 0
       ) {
         this.logger.log(
           `Retención: ${mensajes} mensajes borrados, ${anonimizadas} conversaciones anonimizadas, ` +
@@ -82,7 +84,8 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
             `${sugerencias} sugerencias ya enviadas borradas, ${performance} registros de performance desligados, ` +
             `${preguntas} preguntas de clientes sin texto, ${envios} consultas de envío sin resolver borradas, ` +
             `${recibidos} ids de mensajes recibidos borrados, ` +
-            `${verificaciones} verificaciones de email vencidas borradas.`,
+            `${verificaciones} verificaciones de email vencidas borradas, ` +
+            `${seguimientos} seguimientos cerrados borrados.`,
         );
       }
     } catch (error) {
@@ -241,6 +244,18 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
    */
   private async purgarVerificacionesDeEmail(ahora: Date = new Date()): Promise<number> {
     const { count } = await this.prisma.verificacionEmail.deleteMany({ where: { expiraAt: { lt: ahora } } });
+    return count;
+  }
+
+  /**
+   * Seguimientos de compras postergadas ya cerrados (mandados, cancelados o
+   * que no salieron) de hace más de `DIAS_RETENCION_MENSAJES`. Lo que se le
+   * mandó al cliente queda en `Message`, con su propia retención.
+   */
+  private async purgarSeguimientos(ahora: Date = new Date()): Promise<number> {
+    const { count } = await this.prisma.seguimientoVenta.deleteMany({
+      where: { estado: { not: 'programado' }, createdAt: { lt: fechaLimite(DIAS_RETENCION_MENSAJES, ahora) } },
+    });
     return count;
   }
 

@@ -55,6 +55,8 @@ export type ChatResumen = {
   accion: AccionChat | null;
   /** Ids de las etiquetas que le puso el dueño, en el orden de sus etiquetas. */
   etiquetas: string[];
+  /** Sólo en ventas: el mensaje para retomar que espera su hora, si hay uno. */
+  seguimiento: { programadoPara: Date } | null;
 };
 
 export type ListaChats = {
@@ -73,6 +75,11 @@ export type DetalleChat = {
   mensajes: MensajeChat[];
   /** Por la API oficial: si se le puede escribir libremente o hace falta una plantilla. null si no aplica. */
   ventana: 'abierta' | 'cerrada' | null;
+  /**
+   * El mensaje para retomar que espera su hora. `texto` es cómo saldría con la
+   * plantilla activa; null si hoy no se puede armar (se muestra `mensaje`).
+   */
+  seguimiento: { programadoPara: Date; mensaje: string; texto: string | null } | null;
 };
 
 /** Resultado de cambiar quién contesta: el chat y si el asistente va a contestar lo pendiente. */

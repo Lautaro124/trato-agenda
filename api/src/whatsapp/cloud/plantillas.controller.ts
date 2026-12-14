@@ -16,6 +16,7 @@ import {
 } from './plantillas.rules.js';
 import {
   PlantillasWhatsapp,
+  type Activas,
   type ConfiguracionPlantillas,
   type Personalizada,
   type PlantillaPublica,
@@ -133,7 +134,7 @@ export class PlantillasController {
     @CurrentUser() user: User,
     @Param('id') id: string,
     @Body() dto: DescartarPlantillaDto,
-  ): Promise<{ descartada: boolean; activaPago: string | null }> {
+  ): Promise<{ descartada: boolean } & Activas> {
     return this.plantillas.descartar(user.id, id, dto.descartada);
   }
 
@@ -143,7 +144,7 @@ export class PlantillasController {
     @CurrentUser() user: User,
     @Param('id') id: string,
     @Body() dto: ActivarPlantillaDto,
-  ): Promise<{ activaPago: string | null }> {
+  ): Promise<Activas> {
     return this.plantillas.activar(user.id, id, dto.activa);
   }
 }

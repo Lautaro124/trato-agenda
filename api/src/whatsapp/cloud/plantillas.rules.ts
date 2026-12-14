@@ -9,8 +9,12 @@
  */
 import { enUnaLinea, IDIOMA_PLANTILLAS, PLANTILLA_PAGO, type EstadoPlantilla, type PlantillaEnviable } from './plantilla-pago.js';
 
-/** "manual": el dueño la manda desde un chat. "pago": sale sola cuando se aprueba un pago. */
-export const ENVIOS = ['manual', 'pago'] as const;
+/**
+ * "manual": el dueño la manda desde un chat. "pago": sale sola cuando se
+ * aprueba un pago. "seguimiento": sale sola cuando un cliente postergó la
+ * compra (api/src/seguimientos/).
+ */
+export const ENVIOS = ['manual', 'pago', 'seguimiento'] as const;
 export type Envio = (typeof ENVIOS)[number];
 
 /** "fija": siempre el mismo valor. "enviar": el dueño la escribe en cada envío. */
@@ -32,10 +36,18 @@ const LARGO_MAX_DATO = 300;
 
 /** Las que completa Trato: en qué envíos hay con qué completarlas y el ejemplo (inventado) para Meta. */
 const VARIABLES_TRATO = new Map<string, { etiqueta: string; envios: readonly Envio[]; ejemplo: string }>([
-  ['nombre', { etiqueta: 'Nombre del cliente', envios: ['manual', 'pago'], ejemplo: 'Ana' }],
-  ['negocio', { etiqueta: 'Tu negocio', envios: ['manual', 'pago'], ejemplo: 'Almacén Norte' }],
+  ['nombre', { etiqueta: 'Nombre del cliente', envios: ['manual', 'pago', 'seguimiento'], ejemplo: 'Ana' }],
+  ['negocio', { etiqueta: 'Tu negocio', envios: ['manual', 'pago', 'seguimiento'], ejemplo: 'Almacén Norte' }],
   ['total', { etiqueta: 'Total del pedido', envios: ['pago'], ejemplo: '$ 16.000' }],
   ['detalle', { etiqueta: 'Qué pidió', envios: ['pago'], ejemplo: '2 × Yerba 1 kg ($ 16.000)' }],
+  [
+    'seguimiento',
+    {
+      etiqueta: 'Mensaje para retomar',
+      envios: ['seguimiento'],
+      ejemplo: '¿Pudiste pensar lo de la yerba que consultaste?',
+    },
+  ],
 ]);
 
 export function esVariableDeTrato(clave: string): boolean {
@@ -44,6 +56,7 @@ export function esVariableDeTrato(clave: string): boolean {
 
 /** El id de la de Trato para el aviso de pago. También está en la migración 20261130210000. */
 export const ID_PLANTILLA_PAGO = 'trato-pago';
+export const ID_PLANTILLA_SEGUIMIENTO = 'trato-seguimiento';
 
 export type PlantillaDeTrato = { id: string; nombre: string; envio: Envio; texto: string; nombreMeta: string };
 
@@ -66,7 +79,22 @@ export const PLANTILLAS_DE_TRATO: readonly PlantillaDeTrato[] = [
     texto: 'Hola, {nombre}. Te escribimos de {negocio} por tu consulta.\nSi querés seguir, respondé este mensaje.',
     nombreMeta: 'trato_follow_up_v1',
   },
+  {
+    id: ID_PLANTILLA_SEGUIMIENTO,
+    nombre: 'Seguimiento de compra',
+    envio: 'seguimiento',
+    texto: 'Hola, {nombre}. Te escribimos de {negocio} por tu consulta. {seguimiento}\nSi querés seguir, respondé este mensaje.',
+    nombreMeta: 'trato_seguimiento_compra_v1',
+  },
 ];
+
+/** Las formas de envío que salen solas y se activan de a una plantilla por cuenta. */
+export const ENVIOS_AUTOMATICOS = ['pago', 'seguimiento'] as const;
+export type EnvioAutomatico = (typeof ENVIOS_AUTOMATICOS)[number];
+
+export function esAutomatico(envio: Envio): envio is EnvioAutomatico {
+  return (ENVIOS_AUTOMATICOS as readonly string[]).includes(envio);
+}
 
 const VARIABLE = /\{(\w+)\}/g;
 

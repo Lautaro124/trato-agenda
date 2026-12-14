@@ -12,6 +12,8 @@ import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../.
 import { ChatsService } from './chats.service.js';
 import { MAX_ETIQUETAS } from './etiquetas.rules.js';
 import { EtiquetasService } from './etiquetas.service.js';
+import type { SeguimientosService } from '../seguimientos/seguimientos.service.js';
+import type { EnvioSeguimientos } from '../whatsapp/cloud/envio-seguimientos.service.js';
 import type { EnviosPlantilla } from '../whatsapp/cloud/envios-plantilla.service.js';
 
 describe.skipIf(!hayBaseDePrueba)('Etiquetas de chats (Postgres)', () => {
@@ -24,6 +26,8 @@ describe.skipIf(!hayBaseDePrueba)('Etiquetas de chats (Postgres)', () => {
       {} as VentasService,
       {} as RegistroPerformanceService,
       {} as EnviosPlantilla,
+      {} as SeguimientosService,
+      {} as EnvioSeguimientos,
     );
 
   async function chatDe(userId: string, numero: string) {
