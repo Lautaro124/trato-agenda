@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
-import { ArrayMaxSize, IsArray, IsIn, IsObject, IsOptional } from 'class-validator';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, UseGuards } from '@nestjs/common';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsObject, IsOptional } from 'class-validator';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { User } from '../generated/prisma/client.js';
@@ -11,6 +11,7 @@ import {
   type SinCoincidencia,
 } from './recomendaciones.rules.js';
 import { RecomendacionesService } from './recomendaciones.service.js';
+import { AprendizajeRecomendacionesService, type AprendizajePublico } from './aprendizaje-recomendaciones.service.js';
 import { Seccion } from '../equipo/permisos.js';
 
 export class GuardarRecomendacionesDto {
@@ -30,12 +31,21 @@ export class GuardarRecomendacionesDto {
   sinCoincidencia?: SinCoincidencia;
 }
 
+export class AceptarSugerenciaDto {
+  /** true: la regla se agrega activa; false: pausada, para revisarla o probarla antes. */
+  @IsBoolean()
+  activar!: boolean;
+}
+
 /** Recomendaciones y flujos de la cuenta (LAU-105). El probador está en conversation/. */
 @Seccion('catalogo')
 @Controller('recomendaciones')
 @UseGuards(JwtAuthGuard)
 export class RecomendacionesController {
-  constructor(private readonly recomendaciones: RecomendacionesService) {}
+  constructor(
+    private readonly recomendaciones: RecomendacionesService,
+    private readonly aprendizaje: AprendizajeRecomendacionesService,
+  ) {}
 
   @Get()
   obtener(@CurrentUser() user: User): Promise<ConfiguracionRecomendaciones> {
@@ -49,5 +59,27 @@ export class RecomendacionesController {
       propiedades: dto.propiedades,
       sinCoincidencia: dto.sinCoincidencia ?? 'catalogo',
     });
+  }
+
+  /** Lo que se aprendió de los chats: sugerencias para aceptar y necesidades que todavía no alcanzan. */
+  @Get('aprendizaje')
+  aprendido(@CurrentUser() user: User): Promise<AprendizajePublico> {
+    return this.aprendizaje.listar(user.id);
+  }
+
+  @Post('aprendizaje/:id/aceptar')
+  @HttpCode(200)
+  aceptar(
+    @CurrentUser() user: User,
+    @Param('id') id: string,
+    @Body() dto: AceptarSugerenciaDto,
+  ): Promise<{ configuracion: ConfiguracionRecomendaciones; reglaId: string }> {
+    return this.aprendizaje.aceptar(user.id, id, dto.activar);
+  }
+
+  @Post('aprendizaje/:id/descartar')
+  @HttpCode(204)
+  descartar(@CurrentUser() user: User, @Param('id') id: string): Promise<void> {
+    return this.aprendizaje.descartar(user.id, id);
   }
 }
