@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
 import { ElegirProductos, SEGMENTO, type ProductoElegible } from "@/components/preguntas/EditorPregunta";
 import { INPUT, LABEL } from "@/components/productos/EditorProducto";
@@ -28,6 +29,28 @@ const TARJETA = "flex flex-col gap-4 rounded-lg border border-line bg-card p-5 m
 const TITULO = "font-display text-[19px] font-bold text-ink";
 const AYUDA = "text-[14px] leading-[1.5] text-ink-secondary";
 const CHECK = "size-4 flex-none accent-[var(--color-semantic-primary-hover)]";
+
+function IconoCandado() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" className="flex-none" {...ICONO}>
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
+}
+
+/** Explica por qué una opción está bloqueada. Abre Preguntas en otra pestaña para no perder lo que no se guardó. */
+function AvisoSinPreguntas({ id, texto }: Readonly<{ id: string; texto: string }>) {
+  return (
+    <span id={id} className="text-[13px] leading-[1.45] text-ink-secondary">
+      {texto}{" "}
+      <Link href="/preguntas" target="_blank" rel="noopener" className="font-semibold text-link underline">
+        Creala en Preguntas
+      </Link>
+      . Al volver a esta pestaña se habilita sola.
+    </span>
+  );
+}
 
 function Seccion({ id, titulo, ayuda, children }: Readonly<{ id: string; titulo: string; ayuda?: string; children: ReactNode }>) {
   return (
@@ -395,38 +418,50 @@ export function EditorRecomendacion({
               ],
               ["paso", "Después de un paso del pedido", "Elegís una pregunta y, si querés, la respuesta que la activa."],
             ] as const
-          ).map(([tipo, titulo, detalle]) => (
-            <label
-              key={tipo}
-              className="flex cursor-pointer flex-col gap-1 rounded-md border-2 border-line bg-card p-4 has-checked:border-primary has-checked:bg-primary-subtle has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[var(--color-semantic-border-focus)]"
-            >
-              <span className="flex items-center gap-2 text-[15px] font-bold text-ink">
-                <input
-                  type="radio"
-                  name={`${id}-disparador`}
-                  className={CHECK}
-                  checked={disparador.tipo === tipo}
-                  disabled={tipo !== "consulta" && conOpciones.length === 0}
-                  onChange={() => {
-                    if (tipo === "pregunta") {
-                      enPregunta(conOpciones[0]?.id ?? "", null);
-                      return;
-                    }
-                    cambiar({
-                      disparador:
-                        tipo === "consulta"
-                          ? { tipo: "consulta", ...necesidadActual }
-                          : { tipo: "paso", preguntaId: conOpciones[0]?.id ?? "", opciones: [] },
-                    });
-                  }}
-                />
-                {titulo}
-              </span>
-              <span className="text-[13px] leading-[1.45] text-ink-secondary">
-                {tipo !== "consulta" && conOpciones.length === 0 ? "Primero creá una pregunta con opciones en Preguntas." : detalle}
-              </span>
-            </label>
-          ))}
+          ).map(([tipo, titulo, detalle]) => {
+            const bloqueada = tipo !== "consulta" && conOpciones.length === 0;
+            return (
+              <label
+                key={tipo}
+                className={cn(
+                  "flex flex-col gap-1 rounded-md border-2 p-4 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[var(--color-semantic-border-focus)]",
+                  bloqueada
+                    ? "cursor-not-allowed border-dashed border-line bg-sunken"
+                    : "cursor-pointer border-line bg-card has-checked:border-primary has-checked:bg-primary-subtle",
+                )}
+              >
+                <span className={cn("flex items-center gap-2 text-[15px] font-bold", bloqueada ? "text-ink-secondary" : "text-ink")}>
+                  <input
+                    type="radio"
+                    name={`${id}-disparador`}
+                    className={CHECK}
+                    checked={disparador.tipo === tipo}
+                    disabled={bloqueada}
+                    aria-describedby={bloqueada ? `${id}-bloqueo-${tipo}` : undefined}
+                    onChange={() => {
+                      if (tipo === "pregunta") {
+                        enPregunta(conOpciones[0]?.id ?? "", null);
+                        return;
+                      }
+                      cambiar({
+                        disparador:
+                          tipo === "consulta"
+                            ? { tipo: "consulta", ...necesidadActual }
+                            : { tipo: "paso", preguntaId: conOpciones[0]?.id ?? "", opciones: [] },
+                      });
+                    }}
+                  />
+                  {titulo}
+                  {bloqueada && <IconoCandado />}
+                </span>
+                {bloqueada ? (
+                  <AvisoSinPreguntas id={`${id}-bloqueo-${tipo}`} texto="Para usarla necesitás una pregunta de opciones con al menos una opción." />
+                ) : (
+                  <span className="text-[13px] leading-[1.45] text-ink-secondary">{detalle}</span>
+                )}
+              </label>
+            );
+          })}
         </div>
 
         {disparador.tipo === "consulta" && (
@@ -536,20 +571,37 @@ export function EditorRecomendacion({
 
       <Seccion id={`${id}-hace`} titulo="Qué hace el asistente">
         <div role="radiogroup" aria-labelledby={`${id}-hace`} className="flex flex-wrap gap-2">
-          {ACCIONES.map((tipo) => (
-            <label key={tipo} className={SEGMENTO}>
-              <input
-                type="radio"
-                name={`${id}-accion`}
-                className={CHECK}
-                checked={accion.tipo === tipo}
-                disabled={tipo === "continuar" && preguntas.length === 0}
-                onChange={() => cambiar({ accion: accionVacia(tipo) })}
-              />
-              {ETIQUETA_ACCION[tipo]}
-            </label>
-          ))}
+          {ACCIONES.map((tipo) => {
+            const bloqueada = tipo === "continuar" && preguntas.length === 0;
+            return (
+              <label
+                key={tipo}
+                className={cn(
+                  SEGMENTO,
+                  "has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:bg-sunken has-disabled:text-ink-secondary",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`${id}-accion`}
+                  className={CHECK}
+                  checked={accion.tipo === tipo}
+                  disabled={bloqueada}
+                  aria-describedby={bloqueada ? `${id}-bloqueo-continuar` : undefined}
+                  onChange={() => cambiar({ accion: accionVacia(tipo) })}
+                />
+                {ETIQUETA_ACCION[tipo]}
+                {bloqueada && <IconoCandado />}
+              </label>
+            );
+          })}
         </div>
+        {preguntas.length === 0 && (
+          <AvisoSinPreguntas
+            id={`${id}-bloqueo-continuar`}
+            texto={`«${ETIQUETA_ACCION.continuar}» necesita al menos una pregunta del pedido.`}
+          />
+        )}
 
         {accion.tipo === "responder" && (
           <div>

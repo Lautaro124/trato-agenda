@@ -124,6 +124,23 @@ function Recomendaciones() {
     };
   }, []);
 
+  // Si crea una pregunta en otra pestaña (el aviso de bloqueo abre Preguntas aparte), al volver se habilitan
+  // los disparadores que la necesitan. Sólo relee preguntas: no toca la configuración sin guardar.
+  useEffect(() => {
+    let vigente = true;
+    const releer = () => {
+      if (document.visibilityState !== "visible") return;
+      obtenerPreguntas()
+        .then((lista) => vigente && setPreguntas(lista))
+        .catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", releer);
+    return () => {
+      vigente = false;
+      document.removeEventListener("visibilitychange", releer);
+    };
+  }, []);
+
   const hayCambios = configuracion !== null && JSON.stringify(configuracion) !== guardada;
 
   // Avisa antes de cerrar la pestaña con cambios sin guardar.
