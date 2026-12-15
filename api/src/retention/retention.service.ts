@@ -259,7 +259,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
    * Recomendaciones aprendidas: el texto de la necesidad de cada chat (ya
    * saneado) dura lo mismo que las preguntas, `DIAS_RETENCION_MENSAJES` o
    * hasta que el chat se desliga. Un grupo sin chats nuevos en ese plazo que
-   * el dueño no respondió se borra; uno aceptado o descartado pierde los
+   * el dueño no respondió se borra; uno aceptado, editado o descartado pierde los
    * ejemplos y conserva la necesidad general, para no volver a proponerlo.
    */
   private async purgarNecesidades(ahora: Date = new Date()): Promise<number> {
@@ -275,7 +275,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       where: { estado: { in: ['en_camino', 'sugerida'] }, ultimoChatAt: { lt: limite } },
     });
     const cerrados = await this.prisma.grupoNecesidad.updateMany({
-      where: { estado: { in: ['aceptada', 'descartada'] }, ultimoChatAt: { lt: limite }, NOT: { ejemplos: { equals: [] } } },
+      where: { estado: { in: ['aceptada', 'editada', 'descartada'] }, ultimoChatAt: { lt: limite }, NOT: { ejemplos: { equals: [] } } },
       data: { ejemplos: [] },
     });
     return textos.count + abiertos.count + cerrados.count;

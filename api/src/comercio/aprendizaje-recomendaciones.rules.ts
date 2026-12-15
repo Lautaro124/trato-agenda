@@ -13,6 +13,15 @@
  *   productos que recomienda salen de lo que esos clientes pidieron de verdad
  *   (InteresProducto), nunca del modelo.
  *
+ * - Fase 3: una regla aceptada sigue aprendiendo: los chats nuevos con su
+ *   necesidad le suman ejemplos y productos (`actualizarReglaAprendida`) hasta
+ *   que el dueño la edita. La edición se detecta con la huella de la última
+ *   versión que escribió el sistema (`huellaDeRegla`, sin `activa`): pausarla
+ *   o activarla no cuenta como editarla.
+ * - Fase 4 (autopiloto, opcional por cuenta y apagado por defecto): una
+ *   sugerencia con mucha más evidencia (`alcanzaParaAutopiloto`) se activa sola,
+ *   con un tope por día, y se le avisa al dueño.
+ *
  * Todo queda dentro de una cuenta: lo que se aprende de sus chats sólo
  * configura su propio asistente y no se usa para entrenar ni mejorar ningún
  * modelo (términos de la WhatsApp Business Solution). La charla va siempre como
@@ -20,6 +29,7 @@
  * un reclamo a validar: el texto se sanea y una referencia que no se le dio se
  * descarta.
  */
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { HORAS_ESTANCADO } from '../performance/lectura.rules.js';
 import { sanear, type MensajeAClasificar } from '../performance/preguntas.rules.js';
@@ -56,7 +66,15 @@ export const MAX_EN_CAMINO_LISTADOS = 10;
 export const LARGO_MAX_NECESIDAD = 160;
 export const LARGO_MAX_EJEMPLO = LARGOS_RECOMENDACION.ejemplo;
 
-export const ESTADOS_GRUPO = ['en_camino', 'sugerida', 'aceptada', 'descartada'] as const;
+/** Autopiloto: evidencia que hace falta para activar una sugerencia sin que el dueño la mire. */
+export const MIN_CHATS_AUTOPILOTO = 10;
+export const MIN_COMPRAS_AUTOPILOTO = 6;
+/** Reglas que el autopiloto activa por cuenta en 24 horas. */
+export const MAX_AUTOPILOTO_POR_DIA = 2;
+/** Versiones de una regla que se recuerdan: el panel puede guardar una apenas anterior sin que cuente como edición. */
+export const MAX_HUELLAS = 5;
+
+export const ESTADOS_GRUPO = ['en_camino', 'sugerida', 'aceptada', 'editada', 'descartada'] as const;
 export type EstadoGrupo = (typeof ESTADOS_GRUPO)[number];
 
 /** Una necesidad que el modelo puede reconocer: la de una regla de la cuenta o la de un grupo. */
@@ -259,4 +277,67 @@ export function reglaPropuesta(
     retomarPedido: true,
     excepciones: [],
   };
+}
+
+// ---------------------------------------------------------------------------
+// Fase 3: reglas aceptadas que siguen aprendiendo.
+
+/**
+ * Lo que identifica una versión de la regla, sin `activa`: pausarla o
+ * activarla no es editarla. Se calcula sobre la regla ya normalizada (como la
+ * devuelve leerConfiguracion), así el mismo contenido da siempre la misma huella.
+ */
+export function huellaDeRegla(regla: Recomendacion): string {
+  const { activa: _activa, ...contenido } = regla;
+  return createHash('sha256').update(JSON.stringify(contenido)).digest('hex').slice(0, 32);
+}
+
+/** Si el dueño cambió la regla desde la última vez que la escribió el sistema. */
+export function fueEditada(regla: Recomendacion, huellas: readonly string[]): boolean {
+  return !huellas.includes(huellaDeRegla(regla));
+}
+
+/** Suma la huella nueva y se queda con las últimas MAX_HUELLAS. */
+export function conHuella(huellas: readonly string[], regla: Recomendacion): string[] {
+  const huella = huellaDeRegla(regla);
+  return [...huellas.filter((h) => h !== huella), huella].slice(-MAX_HUELLAS);
+}
+
+/**
+ * La regla con lo nuevo que aprendió el grupo: ejemplos que no tenía (hasta
+ * MAX_EJEMPLOS) y productos propuestos que no recomendaba (hasta
+ * MAX_PRODUCTOS_SUGERIDOS en total). No quita nada ni toca el resto. Null si
+ * no hay nada nuevo.
+ */
+export function actualizarReglaAprendida(
+  regla: Recomendacion,
+  ejemplosDelGrupo: string[],
+  propuestos: ProductoPropuesto[],
+): Recomendacion | null {
+  if (regla.disparador.tipo !== 'consulta' || regla.accion.tipo !== 'recomendar') return null;
+  const ejemplos = [...regla.disparador.ejemplos];
+  for (const ejemplo of ejemplosDelGrupo) {
+    if (ejemplos.length >= MAX_EJEMPLOS) break;
+    const recortado = recortar(ejemplo, LARGOS_RECOMENDACION.ejemplo);
+    if (!ejemplos.some((otro) => normalizarTexto(otro) === normalizarTexto(recortado))) ejemplos.push(recortado);
+  }
+  const productos = [...regla.accion.productos];
+  for (const producto of propuestos) {
+    if (productos.length >= MAX_PRODUCTOS_SUGERIDOS) break;
+    if (!productos.includes(producto.id)) productos.push(producto.id);
+  }
+  if (ejemplos.length === regla.disparador.ejemplos.length && productos.length === regla.accion.productos.length) return null;
+  return {
+    ...regla,
+    disparador: { ...regla.disparador, ejemplos },
+    accion: { ...regla.accion, productos },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Fase 4: autopiloto.
+
+/** Si una sugerencia tiene evidencia para que el autopiloto la active sin el dueño. */
+export function alcanzaParaAutopiloto(grupo: { chats: number; compras: number }, propuestos: ProductoPropuesto[]): boolean {
+  return grupo.chats >= MIN_CHATS_AUTOPILOTO && grupo.compras >= MIN_COMPRAS_AUTOPILOTO && propuestos.length > 0;
 }

@@ -37,6 +37,12 @@ export class AceptarSugerenciaDto {
   activar!: boolean;
 }
 
+export class AutopilotoDto {
+  /** true: las sugerencias con evidencia de sobra se activan solas (con tope por día) y se avisa. */
+  @IsBoolean()
+  activo!: boolean;
+}
+
 /** Recomendaciones y flujos de la cuenta (LAU-105). El probador está en conversation/. */
 @Seccion('catalogo')
 @Controller('recomendaciones')
@@ -65,6 +71,11 @@ export class RecomendacionesController {
   @Get('aprendizaje')
   aprendido(@CurrentUser() user: User): Promise<AprendizajePublico> {
     return this.aprendizaje.listar(user.id);
+  }
+
+  @Put('aprendizaje/autopiloto')
+  autopiloto(@CurrentUser() user: User, @Body() dto: AutopilotoDto): Promise<AprendizajePublico> {
+    return this.aprendizaje.cambiarAutopiloto(user.id, dto.activo);
   }
 
   @Post('aprendizaje/:id/aceptar')

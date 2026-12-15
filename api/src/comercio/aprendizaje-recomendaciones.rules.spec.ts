@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  actualizarReglaAprendida,
+  alcanzaParaAutopiloto,
   alcanzaParaSugerir,
+  conHuella,
+  fueEditada,
+  huellaDeRegla,
+  MAX_HUELLAS,
   armarPedidoDeNecesidad,
   faltantes,
   idDeReglaAprendida,
@@ -148,5 +154,52 @@ describe('necesidadesDeReglas', () => {
       { reglaId: 'a', necesidad: 'Tiene mascotas' },
       { reglaId: 'c', necesidad: 'Es para exterior' },
     ]);
+  });
+});
+
+describe('fase 3: reglas que siguen aprendiendo', () => {
+  const base = reglaPropuesta(
+    { id: 'cmabcdefghijklmnopqrstuvw', necesidad: 'Tiene mascotas', ejemplos: ['Tengo gatos'] },
+    [{ id: 'p1', nombre: 'Sillón', pedidos: 3 }],
+    [],
+    false,
+  );
+
+  it('la huella no cambia al pausar o activar, sí al editar', () => {
+    expect(huellaDeRegla({ ...base, activa: true })).toBe(huellaDeRegla(base));
+    expect(huellaDeRegla({ ...base, nombre: 'Otro' })).not.toBe(huellaDeRegla(base));
+    const huellas = conHuella([], base);
+    expect(fueEditada({ ...base, activa: true }, huellas)).toBe(false);
+    expect(fueEditada({ ...base, nombre: 'Otro' }, huellas)).toBe(true);
+  });
+
+  it('recuerda las últimas huellas sin repetir', () => {
+    let huellas: string[] = [];
+    for (let i = 0; i < MAX_HUELLAS + 2; i++) huellas = conHuella(huellas, { ...base, nombre: `n${i}` });
+    huellas = conHuella(huellas, { ...base, nombre: `n${MAX_HUELLAS + 1}` });
+    expect(huellas).toHaveLength(MAX_HUELLAS);
+    expect(fueEditada({ ...base, nombre: 'n0' }, huellas)).toBe(true);
+    expect(fueEditada({ ...base, nombre: `n${MAX_HUELLAS + 1}` }, huellas)).toBe(false);
+  });
+
+  it('suma ejemplos y productos nuevos sin quitar nada; null si no hay nada nuevo', () => {
+    const nueva = actualizarReglaAprendida(base, ['tengo gatos', 'Mi perro sube'], [
+      { id: 'p2', nombre: 'Funda', pedidos: 4 },
+      { id: 'p1', nombre: 'Sillón', pedidos: 3 },
+    ]);
+    expect(nueva?.disparador).toMatchObject({ ejemplos: ['Tengo gatos', 'Mi perro sube'] });
+    expect(nueva?.accion).toMatchObject({ productos: ['p1', 'p2'] });
+    expect(nueva && actualizarReglaAprendida(nueva, ['Mi perro sube'], [{ id: 'p2', nombre: 'Funda', pedidos: 9 }])).toBeNull();
+    expect(actualizarReglaAprendida({ ...base, accion: { tipo: 'responder', texto: 'x' } }, ['Nuevo'], [])).toBeNull();
+  });
+});
+
+describe('fase 4: autopiloto', () => {
+  it('pide 10 chats, 6 compras y algún producto', () => {
+    const producto = [{ id: 'p1', nombre: 'X', pedidos: 6 }];
+    expect(alcanzaParaAutopiloto({ chats: 10, compras: 6 }, producto)).toBe(true);
+    expect(alcanzaParaAutopiloto({ chats: 9, compras: 6 }, producto)).toBe(false);
+    expect(alcanzaParaAutopiloto({ chats: 20, compras: 5 }, producto)).toBe(false);
+    expect(alcanzaParaAutopiloto({ chats: 20, compras: 20 }, [])).toBe(false);
   });
 });

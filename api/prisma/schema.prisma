@@ -807,7 +807,7 @@ model Notificacion {
   /// "venta_pagada" | "pedido_manual" | "stock_bajo" | "stock_agotado" |
   /// "consulta_derivada" | "mercadopago_desconectado" | "whatsapp_desconectado" |
   /// "cupo_chats" | "aviso_pago_no_enviado" | "plantilla_no_entregada" |
-  /// "configurar_plantillas"
+  /// "configurar_plantillas" | "recomendacion_activada"
   tipo   String
   titulo String
   cuerpo String
@@ -1065,7 +1065,8 @@ model GrupoNecesidad {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  /// "en_camino" | "sugerida" | "aceptada" | "descartada"
+  /// "en_camino" | "sugerida" | "aceptada" | "editada" | "descartada". "aceptada": su regla
+  /// sigue sumando ejemplos y productos; "editada": el dueño la cambió o la borró y ya no se toca.
   estado    String  @default("en_camino")
   /// La necesidad que lo abrió (frase general del modelo, saneada).
   necesidad String
@@ -1078,6 +1079,14 @@ model GrupoNecesidad {
   productos Json    @default("{}")
   /// La regla que se creó al aceptarlo.
   reglaId   String?
+  /// "dueno" | "autopiloto": quién la aceptó.
+  aceptadaPor String?
+  aceptadaAt  DateTime?
+  /// Huellas de las últimas versiones de la regla que escribió el sistema
+  /// (huellaDeRegla, sin `activa`): otra distinta es una edición del dueño.
+  huellas     String[]
+  /// Última vez que el sistema le sumó ejemplos o productos a la regla.
+  reglaActualizadaAt DateTime?
 
   necesidades   NecesidadChat[]
   ultimoChatAt  DateTime @default(now())
@@ -1304,6 +1313,8 @@ model ConfiguracionRecomendaciones {
   propiedades     Json   @default("[]")
   /// "catalogo" | "derivar": qué hace el asistente si ninguna regla aplica.
   sinCoincidencia String @default("catalogo")
+  /// Recomendaciones aprendidas: activar solas las sugerencias con mucha evidencia.
+  autopiloto      Boolean @default(false)
 
   updatedAt DateTime @updatedAt
 }

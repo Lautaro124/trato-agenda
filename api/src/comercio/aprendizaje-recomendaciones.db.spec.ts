@@ -6,6 +6,7 @@
 import type { ConfigService } from '@nestjs/config';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenRouterClient } from '../agents/openrouter.client.js';
+import type { NotificacionesService } from '../notificaciones/notificaciones.service.js';
 import type { Env } from '../config/env.js';
 import type { User } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -24,6 +25,7 @@ describe.skipIf(!hayBaseDePrueba)('recomendaciones aprendidas (Postgres)', () =>
   let otro: User;
   let numero = 0;
   const chat = vi.fn();
+  const avisar = vi.fn();
   const conClave = { get: () => 'clave' } as unknown as ConfigService<Env, true>;
   let recomendaciones: RecomendacionesService;
   let servicio: AprendizajeRecomendacionesService;
@@ -64,11 +66,18 @@ describe.skipIf(!hayBaseDePrueba)('recomendaciones aprendidas (Postgres)', () =>
     prisma = crearPrismaDePrueba();
     await prisma.$connect();
     recomendaciones = new RecomendacionesService(prisma, new PreguntasService(prisma));
-    servicio = new AprendizajeRecomendacionesService(prisma, { chat } as unknown as OpenRouterClient, recomendaciones, conClave);
+    servicio = new AprendizajeRecomendacionesService(
+      prisma,
+      { chat } as unknown as OpenRouterClient,
+      recomendaciones,
+      conClave,
+      { avisar } as unknown as NotificacionesService,
+    );
   });
 
   beforeEach(async () => {
     chat.mockReset();
+    avisar.mockReset();
     if (dueno) await prisma.user.deleteMany({ where: { id: { in: [dueno.id, otro.id] } } });
     dueno = await crearUsuarioDePrueba(prisma);
     otro = await crearUsuarioDePrueba(prisma);
@@ -131,7 +140,7 @@ describe.skipIf(!hayBaseDePrueba)('recomendaciones aprendidas (Postgres)', () =>
     });
     expect(sugerida.regla).toMatchObject({ activa: false, accion: { tipo: 'recomendar', productos: [sillon.id] } });
     // La otra cuenta no ve nada.
-    expect(await servicio.listar(otro.id)).toEqual({ sugeridas: [], enCamino: [], aprendidas: [] });
+    expect(await servicio.listar(otro.id)).toEqual({ sugeridas: [], enCamino: [], aprendidas: [], autopiloto: false });
 
     // Aceptarla agrega la regla pausada; dos veces no la duplica.
     const { configuracion, reglaId } = await servicio.aceptar(dueno.id, sugerida.id, false);
@@ -139,14 +148,82 @@ describe.skipIf(!hayBaseDePrueba)('recomendaciones aprendidas (Postgres)', () =>
     expect(configuracion.recomendaciones).toEqual([expect.objectContaining({ id: reglaId, activa: false })]);
     await expect(servicio.aceptar(dueno.id, sugerida.id, true)).rejects.toThrow('ya la respondiste');
     await expect(servicio.aceptar(otro.id, sugerida.id, true)).rejects.toThrow('ya la respondiste');
-    expect(await servicio.listar(dueno.id)).toMatchObject({ sugeridas: [], aprendidas: [reglaId] });
+    expect(await servicio.listar(dueno.id)).toMatchObject({
+      sugeridas: [],
+      aprendidas: [{ reglaId, estado: 'aprendiendo', por: 'dueno', chats: 5, compras: 3 }],
+    });
 
-    // Un chat nuevo con la misma necesidad ya lo cubre la regla: no abre otro grupo.
-    modeloDice('Busca un sillón que resista mascotas', 'r');
-    await chatDe(dueno.id, { pidio: [sillon.id] });
+    // Fase 3: un chat nuevo con la misma necesidad le suma a la regla aceptada (no abre otro grupo).
+    const funda = await prisma.producto.create({
+      data: { userId: dueno.id, codigo: 'F1', nombre: 'Funda lavable', precioCentavos: 100, stock: 5 },
+    });
+    chat.mockImplementation(() =>
+      Promise.resolve({ content: JSON.stringify({ necesidad: 'Sillón para mascotas', ejemplo: 'El perro sube al sillón', coincideCon: 'r1' }) }),
+    );
+    await chatDe(dueno.id, { pidio: [sillon.id, funda.id] });
+    await chatDe(dueno.id, { pidio: [funda.id] });
     await servicio.barrer(AHORA, cuentas());
-    expect(await prisma.necesidadChat.count({ where: { userId: dueno.id, cubierta: true } })).toBe(1);
     expect(await prisma.grupoNecesidad.count({ where: { userId: dueno.id } })).toBe(1);
+    expect(await prisma.necesidadChat.count({ where: { userId: dueno.id, cubierta: true } })).toBe(2);
+    let regla = (await recomendaciones.obtener(dueno.id)).recomendaciones[0];
+    expect(regla.disparador).toMatchObject({ ejemplos: ['Tengo gatos', 'El perro sube al sillón'] });
+    expect(regla.accion).toMatchObject({ productos: [sillon.id, funda.id] });
+
+    // Pausarla no es editarla: sigue aprendiendo.
+    await recomendaciones.guardar(dueno.id, { ...(await recomendaciones.obtener(dueno.id)), recomendaciones: [{ ...regla, activa: true }] });
+    chat.mockImplementation(() =>
+      Promise.resolve({ content: JSON.stringify({ necesidad: 'Sillón para mascotas', ejemplo: 'Mi gata rasguña', coincideCon: 'r1' }) }),
+    );
+    await chatDe(dueno.id, { pidio: [] });
+    await servicio.barrer(AHORA, cuentas());
+    regla = (await recomendaciones.obtener(dueno.id)).recomendaciones[0];
+    expect(regla.disparador).toMatchObject({ ejemplos: ['Tengo gatos', 'El perro sube al sillón', 'Mi gata rasguña'] });
+
+    // Si el dueño la edita, deja de tocarse.
+    const editada = { ...regla, nombre: 'Mascotas', disparador: { tipo: 'consulta' as const, necesidad: 'Tiene mascotas', ejemplos: [] } };
+    await recomendaciones.guardar(dueno.id, { ...(await recomendaciones.obtener(dueno.id)), recomendaciones: [editada] });
+    chat.mockImplementation(() =>
+      Promise.resolve({ content: JSON.stringify({ necesidad: 'Tiene mascotas', ejemplo: 'Tengo un loro', coincideCon: 'r1' }) }),
+    );
+    await chatDe(dueno.id, { pidio: [] });
+    await servicio.barrer(AHORA, cuentas());
+    expect((await recomendaciones.obtener(dueno.id)).recomendaciones[0]).toMatchObject({ nombre: 'Mascotas', disparador: { ejemplos: [] } });
+    expect((await servicio.listar(dueno.id)).aprendidas).toEqual([expect.objectContaining({ reglaId, estado: 'editada' })]);
+  });
+
+  it('autopiloto: activa sola una sugerencia con evidencia de sobra, avisa y respeta el tope por día', async () => {
+    const producto = await prisma.producto.create({
+      data: { userId: dueno.id, codigo: 'P1', nombre: 'Mochila', precioCentavos: 100, stock: 5 },
+    });
+    const grupo = (necesidad: string, chats: number, compras: number) =>
+      prisma.grupoNecesidad.create({
+        data: { userId: dueno.id, necesidad, estado: 'sugerida', chats, compras, productos: { [producto.id]: compras } },
+      });
+    const poca = await grupo('Va a la facultad', 5, 3);
+    const mucha1 = await grupo('Viaja seguido', 12, 7);
+    const mucha2 = await grupo('Hace trekking', 11, 6);
+    const mucha3 = await grupo('Lleva la notebook', 10, 6);
+
+    const apagado = await servicio.listar(dueno.id);
+    expect(apagado.autopiloto).toBe(false);
+
+    const prendido = await servicio.cambiarAutopiloto(dueno.id, true, AHORA);
+    expect(prendido.autopiloto).toBe(true);
+    // Tope de 2 por día: la de más evidencia primero; la de poca evidencia queda para el dueño.
+    expect(prendido.aprendidas.map((a) => a.reglaId).sort()).toEqual(
+      [idDeReglaAprendida(mucha1.id), idDeReglaAprendida(mucha2.id)].sort(),
+    );
+    expect(prendido.aprendidas.every((a) => a.por === 'autopiloto')).toBe(true);
+    expect(prendido.sugeridas.map((s) => s.id).sort()).toEqual([poca.id, mucha3.id].sort());
+    const reglas = (await recomendaciones.obtener(dueno.id)).recomendaciones;
+    expect(reglas.every((r) => r.activa)).toBe(true);
+    expect(avisar).toHaveBeenCalledTimes(2);
+    expect(avisar.mock.calls[0][1]).toMatchObject({ tipo: 'recomendacion_activada', enlace: '/recomendaciones' });
+
+    // Apagado, una sugerencia con evidencia de sobra no se activa.
+    await servicio.cambiarAutopiloto(dueno.id, false, AHORA);
+    const otra = await grupo('Sale en bici', 20, 10);
+    expect(await servicio['intentarAutopiloto'](dueno.id, otra.id, new Date(AHORA.getTime() + 2 * 24 * 60 * 60 * 1000))).toBe(false);
   });
 
   it('una sugerencia descartada sigue juntando chats y no se vuelve a proponer', async () => {

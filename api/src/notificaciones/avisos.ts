@@ -17,6 +17,7 @@ export const TIPOS_NOTIFICACION = [
   'aviso_pago_no_enviado',
   'plantilla_no_entregada',
   'configurar_plantillas',
+  'recomendacion_activada',
 ] as const;
 
 export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number];
@@ -238,6 +239,21 @@ export function avisoConfigurarPlantillas(): Aviso {
       'retomar, así tu asistente puede volver a escribirles.',
     enlace: '/plantillas',
     clave: 'configurar-plantillas',
+  };
+}
+
+/**
+ * El autopiloto de recomendaciones activó una regla aprendida de los chats.
+ * Sin clave: cada regla es un aviso distinto (el tope por día lo pone el autopiloto).
+ */
+export function avisoRecomendacionActivada(nombre: string, chats: number, compras: number): Aviso {
+  return {
+    tipo: 'recomendacion_activada',
+    titulo: 'Activamos una recomendación aprendida',
+    cuerpo:
+      `«${nombre}»: la contaron ${chats} clientes y ${compras} compraron. El asistente ya la usa. ` +
+      'Revisala en Recomendaciones: podés pausarla, editarla o borrarla.',
+    enlace: '/recomendaciones',
   };
 }
 
