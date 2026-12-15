@@ -7,7 +7,6 @@ import { AppHeader } from "@/components/AppHeader";
 import { FilaProducto } from "@/components/productos/FilaProducto";
 import { ImportarProductos } from "@/components/productos/ImportarProductos";
 import { ProbarBusqueda } from "@/components/productos/ProbarBusqueda";
-import { Promociones } from "@/components/productos/Promociones";
 import { useAvisos } from "@/components/ui/Avisos";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
@@ -153,7 +152,7 @@ function Catalogo() {
           </div>
         </div>
 
-        {/* Desde lg, la prueba de búsqueda y las promos van en una columna a la derecha. */}
+        {/* Desde lg, la prueba de búsqueda y el acceso a las promos van en una columna a la derecha. */}
         <div className={cn("grid gap-5", !catalogoVacio && "lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start")}>
           <div className="@container flex min-w-0 flex-col gap-4">
             {importando && <ImportarProductos onCerrar={() => setImportando(false)} onImportado={recargar} />}
@@ -249,7 +248,15 @@ function Catalogo() {
           {!catalogoVacio && (
             <aside data-tutorial="herramientas-catalogo" aria-label="Herramientas del catálogo" className="flex flex-col gap-4 lg:sticky lg:top-5">
               <ProbarBusqueda />
-              <Promociones categorias={categorias} onCambio={recargar} />
+              <Link
+                href="/promociones"
+                className="flex flex-col gap-1 rounded-lg border border-line bg-card p-5 hover:border-line-strong"
+              >
+                <span className="font-display text-[16px] font-bold text-ink">Promociones y cuotas</span>
+                <span className="text-[13px] leading-[1.5] text-ink-secondary">
+                  Cuotas, descuentos y promos para todo el catálogo, una categoría o cada producto.
+                </span>
+              </Link>
             </aside>
           )}
         </div>

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cuotasDePromociones,
+  cuotasEfectivas,
   cuotasEnComun,
+  normalizarCuotasPromocion,
   describirCuotas,
   descuentoEfectivo,
   filaDeCobroManual,
@@ -237,5 +240,57 @@ describe('problemaDeFormaDePago', () => {
 
   it('un pedido en dólares no va en cuotas', () => {
     expect(problemaDeFormaDePago(CONDICIONES, 'cuotas', 3, 'USD', [SIN_INTERES])).toContain('dólares');
+  });
+});
+
+describe('promociones de cuotas', () => {
+  const promo = (datos: Partial<{ id: string; categoria: string | null; recargoPorcentaje: number; planes: number[]; activo: boolean }>) => ({
+    id: 'c1',
+    categoria: null,
+    recargoPorcentaje: 0,
+    planes: [3, 6],
+    activo: true,
+    ...datos,
+  });
+  const MATE = { categoria: 'Mates', moneda: 'ARS' };
+
+  it('valida recargo y cantidades', () => {
+    expect(normalizarCuotasPromocion({ recargoPorcentaje: 0, planes: [6, 3, 3] })).toEqual({ recargoPorcentaje: 0, planes: [3, 6] });
+    expect(normalizarCuotasPromocion({ recargoPorcentaje: -1, planes: [3] })).toHaveProperty('error');
+    expect(normalizarCuotasPromocion({ recargoPorcentaje: 0, planes: [] })).toHaveProperty('error');
+    expect(normalizarCuotasPromocion({ recargoPorcentaje: 0, planes: [1] })).toHaveProperty('error');
+  });
+
+  it('con un solo recargo quedan como recargo', () => {
+    expect(cuotasDePromociones([promo({})], MATE)).toEqual({ modo: 'recargo', recargoPorcentaje: 0, planes: [3, 6] });
+  });
+
+  it('junta varias y de cada cantidad toma el menor recargo', () => {
+    const cuotas = cuotasDePromociones(
+      [promo({ id: 'a', recargoPorcentaje: 20, planes: [6, 12] }), promo({ id: 'b', categoria: 'mates', planes: [3, 6] })],
+      MATE,
+    );
+    expect(cuotas).toEqual({
+      modo: 'por_plan',
+      planes: [
+        { cuotas: 3, recargoPorcentaje: 0 },
+        { cuotas: 6, recargoPorcentaje: 0 },
+        { cuotas: 12, recargoPorcentaje: 20 },
+      ],
+    });
+    expect(describirCuotas(cuotas as CuotasProducto)).toBe('3 cuotas sin interés; 6 cuotas sin interés; 12 cuotas con 20% de recargo');
+    expect(recargoDeRenglon(cuotas as CuotasProducto, 12, { cantidad: 1, subtotalCentavos: 1000 })).toBe(200);
+  });
+
+  it('no aplican en dólares, a otra categoría ni pausadas', () => {
+    expect(cuotasDePromociones([promo({})], { categoria: 'Mates', moneda: 'USD' })).toBeNull();
+    expect(cuotasDePromociones([promo({ categoria: 'Yerbas' })], MATE)).toBeNull();
+    expect(cuotasDePromociones([promo({ activo: false })], MATE)).toBeNull();
+  });
+
+  it('las cuotas propias del producto ganan', () => {
+    const propio = { cuotas: { modo: 'recargo', recargoPorcentaje: 10, planes: [9] }, precioCentavos: 1000, moneda: 'ARS', categoria: 'Mates' };
+    expect(cuotasEfectivas(propio, [promo({})])).toEqual({ modo: 'recargo', recargoPorcentaje: 10, planes: [9] });
+    expect(cuotasEfectivas({ ...propio, cuotas: null }, [promo({})])).toEqual({ modo: 'recargo', recargoPorcentaje: 0, planes: [3, 6] });
   });
 });

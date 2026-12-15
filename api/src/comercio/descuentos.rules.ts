@@ -13,6 +13,10 @@
  * - Un monto fijo de una promo (de categoría o de catálogo) está en pesos y
  *   no le toca a un producto en dólares; el porcentaje le toca a cualquiera.
  *   El monto fijo del descuento propio de un producto está en su moneda.
+ * - "Llevá X, pagá Y" (`lleva_paga`) es sólo de promos de catálogo o de
+ *   categoría y depende de la cantidad: de cada X unidades del mismo producto,
+ *   se cobran Y. Compite con los demás descuentos por renglón
+ *   (`mejorPrecioDeRenglon`) y tampoco se suma a ninguno.
  */
 import { claveDia, fechaEnDia } from '../conversation/graph/agenda-rules.js';
 import { formatearMonto, monedaDe, normalizarTexto } from './catalogo.rules.js';
@@ -22,6 +26,13 @@ export type ProductoDeDescuento = { id: string; categoria: string | null; moneda
 
 export const TIPOS_DESCUENTO = ['porcentaje', 'monto'] as const;
 export type TipoDescuento = (typeof TIPOS_DESCUENTO)[number];
+
+/** Las promos (catálogo o categoría) además pueden ser "llevá X, pagá Y". */
+export const TIPOS_PROMOCION = [...TIPOS_DESCUENTO, 'lleva_paga'] as const;
+export type TipoPromocion = (typeof TIPOS_PROMOCION)[number];
+
+/** Tope de X en "llevá X, pagá Y": más que esto ya no es una promo de mostrador. */
+export const LLEVA_MAX = 20;
 
 /** Más que esto ya no es un descuento sino casi regalarlo: lo frena la validación. */
 export const PORCENTAJE_MAX = 90;
@@ -38,6 +49,8 @@ export type DescuentoParaAplicar = {
   nombre: string;
   tipo: string;
   valor: number;
+  /** Sólo en "lleva_paga": las unidades que se llevan. */
+  lleva?: number | null;
   activo: boolean;
   desde: Date | null;
   hasta: Date | null;
@@ -112,9 +125,92 @@ export function montoDeDescuento(descuento: Pick<DescuentoParaAplicar, 'tipo' | 
   return monto > 0 && monto < precioCentavos ? monto : 0;
 }
 
-/** "20% off", "$ 500 off" o "US$ 5 off" (el monto, en la moneda del producto). */
-export function etiquetaDescuento(descuento: Pick<DescuentoParaAplicar, 'tipo' | 'valor'>, moneda: string = 'ARS'): string {
+/** "20% off", "$ 500 off", "US$ 5 off" (el monto, en la moneda del producto) o "Llevá 3, pagá 2". */
+export function etiquetaDescuento(
+  descuento: Pick<DescuentoParaAplicar, 'tipo' | 'valor'> & { lleva?: number | null },
+  moneda: string = 'ARS',
+): string {
+  if (descuento.tipo === 'lleva_paga') return `Llevá ${descuento.lleva ?? '?'}, pagá ${descuento.valor}`;
   return descuento.tipo === 'porcentaje' ? `${descuento.valor}% off` : `${formatearMonto(descuento.valor, moneda)} off`;
+}
+
+/** Si es un "llevá X, pagá Y" bien formado. */
+function esLlevaPaga(descuento: Pick<DescuentoParaAplicar, 'tipo' | 'valor' | 'lleva'>): descuento is DescuentoParaAplicar & {
+  lleva: number;
+} {
+  return (
+    descuento.tipo === 'lleva_paga' &&
+    typeof descuento.lleva === 'number' &&
+    Number.isInteger(descuento.lleva) &&
+    Number.isInteger(descuento.valor) &&
+    descuento.valor >= 1 &&
+    descuento.lleva > descuento.valor
+  );
+}
+
+/** Centavos que ahorra un "llevá X, pagá Y" en un renglón de `cantidad` unidades a `precioCentavos`. */
+export function ahorroLlevaPaga(
+  descuento: Pick<DescuentoParaAplicar, 'tipo' | 'valor' | 'lleva'>,
+  precioCentavos: number,
+  cantidad: number,
+): number {
+  if (!esLlevaPaga(descuento) || precioCentavos <= 0 || cantidad < descuento.lleva) return 0;
+  return Math.floor(cantidad / descuento.lleva) * (descuento.lleva - descuento.valor) * precioCentavos;
+}
+
+/** Cómo queda un renglón de un pedido con el descuento que más le conviene al cliente. */
+export type PrecioDeRenglon = {
+  /** Lo que se cobra por el renglón entero. */
+  subtotalCentavos: number;
+  /**
+   * Por unidad: el subtotal repartido. Con un "llevá X, pagá Y" puede no dar
+   * justo (subtotal / cantidad con decimales): manda `subtotalCentavos`.
+   */
+  precioUnitarioCentavos: number;
+  /** Cuánto se descontó por unidad, redondeado (0 sin descuento). */
+  descuentoCentavos: number;
+  /** "20% off · Semana del mate", "Llevá 3, pagá 2 · Yerbas", o null sin descuento. */
+  descuentoEtiqueta: string | null;
+};
+
+/**
+ * El precio de un renglón: el mejor descuento por unidad (`mejorDescuento`) o
+ * el mejor "llevá X, pagá Y" que le toque, el que deje el subtotal más bajo.
+ * Nunca los dos: no se acumulan. A igual subtotal gana el de por unidad.
+ */
+export function mejorPrecioDeRenglon(
+  descuentos: DescuentoParaAplicar[],
+  producto: ProductoDeDescuento,
+  precioCentavos: number,
+  cantidad: number,
+  ahora: Date = new Date(),
+): PrecioDeRenglon {
+  const porUnidad = mejorDescuento(descuentos, producto, precioCentavos, ahora);
+  const unitario = porUnidad?.precioFinalCentavos ?? precioCentavos;
+  let mejor: PrecioDeRenglon = {
+    subtotalCentavos: unitario * cantidad,
+    precioUnitarioCentavos: unitario,
+    descuentoCentavos: porUnidad?.descuentoCentavos ?? 0,
+    descuentoEtiqueta: porUnidad ? [porUnidad.etiqueta, porUnidad.nombre].filter(Boolean).join(' · ') : null,
+  };
+  let mejorId: string | null = null;
+  for (const descuento of descuentos) {
+    if (!descuentoVigente(descuento, ahora) || alcanceDe(descuento) === 'producto' || !aplicaA(descuento, producto)) continue;
+    const ahorro = ahorroLlevaPaga(descuento, precioCentavos, cantidad);
+    if (ahorro === 0) continue;
+    const subtotal = precioCentavos * cantidad - ahorro;
+    if (subtotal > mejor.subtotalCentavos) continue;
+    if (subtotal === mejor.subtotalCentavos && (mejorId === null || descuento.id > mejorId)) continue;
+    const precioUnitario = Math.round(subtotal / cantidad);
+    mejor = {
+      subtotalCentavos: subtotal,
+      precioUnitarioCentavos: precioUnitario,
+      descuentoCentavos: precioCentavos - precioUnitario,
+      descuentoEtiqueta: [etiquetaDescuento(descuento), descuento.nombre].filter(Boolean).join(' · '),
+    };
+    mejorId = descuento.id;
+  }
+  return mejor;
 }
 
 /**
@@ -202,14 +298,30 @@ export function detalleParaElModelo(aplicado: DescuentoAplicado): string {
  * service además de class-validator, porque el tope depende del tipo y
  * `hasta` no puede ser anterior a `desde`.
  */
-export function problemaDeDescuento(datos: {
-  tipo: string;
-  valor: number;
-  desde?: string | null;
-  hasta?: string | null;
-}): string | null {
-  if (!(TIPOS_DESCUENTO as readonly string[]).includes(datos.tipo)) return 'El tipo de descuento es porcentaje o monto.';
-  if (!Number.isInteger(datos.valor) || datos.valor <= 0) return 'El descuento tiene que ser mayor que cero.';
+export function problemaDeDescuento(
+  datos: {
+    tipo: string;
+    valor: number;
+    lleva?: number | null;
+    desde?: string | null;
+    hasta?: string | null;
+  },
+  /** Sólo una promo (catálogo o categoría) puede ser "llevá X, pagá Y". */
+  esPromocion: boolean = false,
+): string | null {
+  const tipos: readonly string[] = esPromocion ? TIPOS_PROMOCION : TIPOS_DESCUENTO;
+  if (!tipos.includes(datos.tipo)) {
+    return esPromocion ? 'El tipo de promoción es porcentaje, monto o llevá X, pagá Y.' : 'El tipo de descuento es porcentaje o monto.';
+  }
+  if (datos.tipo === 'lleva_paga') {
+    const lleva = datos.lleva;
+    if (typeof lleva !== 'number' || !Number.isInteger(lleva) || lleva < 2 || lleva > LLEVA_MAX) {
+      return `En "llevá X, pagá Y", X va de 2 a ${LLEVA_MAX}.`;
+    }
+    if (!Number.isInteger(datos.valor) || datos.valor < 1 || datos.valor >= lleva) {
+      return 'En "llevá X, pagá Y", Y tiene que ser al menos 1 y menor que X.';
+    }
+  } else if (!Number.isInteger(datos.valor) || datos.valor <= 0) return 'El descuento tiene que ser mayor que cero.';
   if (datos.tipo === 'porcentaje' && datos.valor > PORCENTAJE_MAX) {
     return `El porcentaje de descuento va de 1 a ${PORCENTAJE_MAX}.`;
   }
@@ -291,7 +403,7 @@ export function descuentosParaElCliente(
         conStock.some(
           (producto) =>
             aplicaA(descuento, producto) &&
-            montoDeDescuento(descuento, producto.precioCentavos) > 0,
+            (esLlevaPaga(descuento) || montoDeDescuento(descuento, producto.precioCentavos) > 0),
         ),
     )
     .sort(

@@ -163,7 +163,7 @@ export function SeccionCuotas({
         titulo="Ofrecer cuotas"
         ayuda={
           !activo
-            ? "Apagado: el cliente paga en un solo pago."
+            ? "Apagado: usa las cuotas de Promociones y cuotas que le toquen, o se paga en un solo pago."
             : elegidas.length > 0
               ? `Se ofrecen ${elegidas.join(", ")} cuotas (hasta ${Math.max(...elegidas)}).`
               : "Todavía no elegiste ninguna cantidad."

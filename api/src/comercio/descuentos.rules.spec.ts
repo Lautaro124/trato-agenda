@@ -12,7 +12,9 @@ import {
   finDeVigencia,
   inicioDeVigencia,
   MAX_DESCUENTOS_LISTADO,
+  ahorroLlevaPaga,
   mejorDescuento,
+  mejorPrecioDeRenglon,
   montoDeDescuento,
   problemaDeDescuento,
   type DescuentoParaAplicar,
@@ -263,5 +265,66 @@ describe('descuentosParaElCliente', () => {
     );
     expect(resultado.productos).toHaveLength(MAX_DESCUENTOS_LISTADO);
     expect(resultado.restantes).toBe(3);
+  });
+});
+
+describe('llevá X, pagá Y', () => {
+  const llevaPaga = (datos: Partial<DescuentoParaAplicar> = {}) =>
+    descuento({ id: 'lp', tipo: 'lleva_paga', valor: 2, lleva: 3, nombre: 'Tres por dos', ...datos });
+
+  it('ahorra las unidades gratis de cada grupo completo', () => {
+    expect(ahorroLlevaPaga(llevaPaga(), 1000, 2)).toBe(0);
+    expect(ahorroLlevaPaga(llevaPaga(), 1000, 3)).toBe(1000);
+    expect(ahorroLlevaPaga(llevaPaga(), 1000, 7)).toBe(2000);
+  });
+
+  it('no aplica si está mal formado', () => {
+    expect(ahorroLlevaPaga(llevaPaga({ lleva: null }), 1000, 6)).toBe(0);
+    expect(ahorroLlevaPaga(llevaPaga({ valor: 3 }), 1000, 6)).toBe(0);
+  });
+
+  it('no entra en mejorDescuento (no es por unidad)', () => {
+    expect(mejorDescuento([llevaPaga()], MATE, 1000, AHORA)).toBeNull();
+  });
+
+  it('gana si deja el renglón más barato y reparte el subtotal', () => {
+    const precio = mejorPrecioDeRenglon([llevaPaga(), descuento({ id: 'p10', valor: 10 })], MATE, 1000, 3, AHORA);
+    expect(precio.subtotalCentavos).toBe(2000);
+    expect(precio.precioUnitarioCentavos).toBe(667);
+    expect(precio.descuentoCentavos).toBe(333);
+    expect(precio.descuentoEtiqueta).toBe('Llevá 3, pagá 2 · Tres por dos');
+  });
+
+  it('con menos unidades vale el descuento por unidad, sin sumarse', () => {
+    const precio = mejorPrecioDeRenglon([llevaPaga(), descuento({ id: 'p10', valor: 10 })], MATE, 1000, 2, AHORA);
+    expect(precio.subtotalCentavos).toBe(1800);
+    expect(precio.precioUnitarioCentavos).toBe(900);
+  });
+
+  it('a igual subtotal gana el descuento por unidad', () => {
+    const mitad = descuento({ id: 'p50', valor: 50 });
+    const dosPorUno = llevaPaga({ lleva: 2, valor: 1 });
+    expect(mejorPrecioDeRenglon([dosPorUno, mitad], MATE, 1000, 2, AHORA).descuentoEtiqueta).toBe('50% off');
+  });
+
+  it('respeta categoría y vigencia', () => {
+    expect(mejorPrecioDeRenglon([llevaPaga({ categoria: 'Yerbas' })], MATE, 1000, 3, AHORA).subtotalCentavos).toBe(3000);
+    expect(mejorPrecioDeRenglon([llevaPaga({ activo: false })], MATE, 1000, 3, AHORA).subtotalCentavos).toBe(3000);
+  });
+
+  it('valida X e Y sólo en promos', () => {
+    expect(problemaDeDescuento({ tipo: 'lleva_paga', valor: 2, lleva: 3 })).toMatch(/porcentaje o monto/);
+    expect(problemaDeDescuento({ tipo: 'lleva_paga', valor: 2, lleva: 3 }, true)).toBeNull();
+    expect(problemaDeDescuento({ tipo: 'lleva_paga', valor: 3, lleva: 3 }, true)).toMatch(/menor que X/);
+    expect(problemaDeDescuento({ tipo: 'lleva_paga', valor: 1, lleva: 1 }, true)).toMatch(/X va de 2/);
+  });
+
+  it('figura en los descuentos para el cliente con su etiqueta', () => {
+    const resultado = descuentosParaElCliente(
+      [llevaPaga()],
+      [{ id: 'p-mate', nombre: 'Mate', categoria: 'Mates', precioCentavos: 1000, conStock: true }],
+      AHORA,
+    );
+    expect(resultado.promociones).toEqual([{ nombre: 'Tres por dos', etiqueta: 'Llevá 3, pagá 2', categoria: null, hastaDia: null }]);
   });
 });

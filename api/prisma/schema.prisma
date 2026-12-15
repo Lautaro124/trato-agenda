@@ -88,6 +88,7 @@ model User {
   verificacionEmail     VerificacionEmail?
   productos             Producto[]
   descuentos            Descuento[]
+  cuotasPromociones     CuotasPromocion[]
   imagenesProducto      ImagenProducto[]
   ventas                Venta[]
   cuentaMercadoPago     CuentaMercadoPago?
@@ -581,15 +582,42 @@ model Descuento {
 
   /// Nombre de la promo para el dueño ("Semana del mate"). "" en los de producto.
   nombre String @default("")
-  /// "porcentaje" | "monto"
+  /// "porcentaje" | "monto" | "lleva_paga". "lleva_paga" (llevá X, pagá Y)
+  /// es sólo de promos de catálogo o de categoría.
   tipo   String
-  /// Porcentaje (1 a 90) o centavos, según `tipo`.
+  /// Porcentaje (1 a 90) o centavos, según `tipo`. En "lleva_paga", las
+  /// unidades que se pagan (Y).
   valor  Int
+  /// Sólo en "lleva_paga": las unidades que se llevan (X > Y).
+  lleva  Int?
 
   activo Boolean   @default(true)
   /// Vigencia [desde, hasta). Null = sin límite de ese lado.
   desde  DateTime?
   hasta  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, activo])
+}
+
+/// Cuotas de todo el catálogo o de una categoría (promociones y cuotas): un
+/// recargo (0 = sin interés) para las cantidades elegidas. Las usa un producto
+/// en pesos que no tiene cuotas propias (`Producto.cuotas`); si le tocan
+/// varias con la misma cantidad, vale la de menor recargo. Reglas en
+/// comercio/condiciones-pago.rules.ts.
+model CuotasPromocion {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// null = todo el catálogo.
+  categoria         String?
+  recargoPorcentaje Int
+  /// Cantidades de cuotas, ordenadas y sin repetir (MIN_CUOTAS a MAX_CUOTAS).
+  planes            Int[]
+  activo            Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

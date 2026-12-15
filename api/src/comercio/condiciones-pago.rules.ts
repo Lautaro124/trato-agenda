@@ -11,6 +11,10 @@
  *   - `precios`: el total de una unidad en cada cantidad, que no puede ser
  *     menor que el precio. Un plan que quedó por debajo (porque el precio
  *     subió) no se ofrece hasta que el dueño lo corrija.
+ * - Un producto en pesos sin cuotas propias toma las de las promociones de
+ *   cuotas de la cuenta (todo el catálogo o su categoría, `CuotasPromocion`):
+ *   un recargo para las cantidades elegidas. Si dos le dan la misma cantidad,
+ *   vale el menor recargo. Las propias del producto siempre ganan.
  * - Un pedido con varios productos sólo va en las cuotas que tienen todos: el
  *   link de Mercado Pago tiene una sola cantidad. Cada renglón suma su recargo.
  * - Las cuotas son en pesos: Mercado Pago no cobra en dólares y no se
@@ -26,7 +30,15 @@
  *
  * La web copia los topes y la validación (web/src/lib/condiciones-pago.ts).
  */
-import { enUnaLinea, esObjeto, formatearMonto, monedaDe, PRECIO_MAX_PESOS, type Moneda } from './catalogo.rules.js';
+import {
+  enUnaLinea,
+  esObjeto,
+  formatearMonto,
+  monedaDe,
+  normalizarTexto,
+  PRECIO_MAX_PESOS,
+  type Moneda,
+} from './catalogo.rules.js';
 import { PORCENTAJE_MAX, type DescuentoParaAplicar } from './descuentos.rules.js';
 
 export const FORMAS_DE_PAGO = ['efectivo', 'cuotas'] as const;
@@ -39,10 +51,28 @@ export const RECARGO_MAX_PORCENTAJE = 100;
 export const MODOS_CUOTAS = ['recargo', 'precios'] as const;
 export type ModoCuotas = (typeof MODOS_CUOTAS)[number];
 
-/** Las cuotas de un producto. Las cantidades van ordenadas y sin repetir. */
+/**
+ * Las cuotas de un producto. Las cantidades van ordenadas y sin repetir.
+ * `por_plan` (un recargo por cantidad) no se carga en un producto: sale de
+ * juntar promociones de cuotas con recargos distintos (`cuotasDePromociones`).
+ */
 export type CuotasProducto =
   | { modo: 'recargo'; recargoPorcentaje: number; planes: number[] }
-  | { modo: 'precios'; planes: Array<{ cuotas: number; totalCentavos: number }> };
+  | { modo: 'precios'; planes: Array<{ cuotas: number; totalCentavos: number }> }
+  | { modo: 'por_plan'; planes: Array<{ cuotas: number; recargoPorcentaje: number }> };
+
+/** Promociones de cuotas por cuenta. */
+export const MAX_CUOTAS_PROMOCIONES = 10;
+
+/** Una promoción de cuotas de la cuenta, como sale de la base. */
+export type CuotasPromocionParaAplicar = {
+  id: string;
+  /** null = todo el catálogo. */
+  categoria: string | null;
+  recargoPorcentaje: number;
+  planes: number[];
+  activo: boolean;
+};
 
 export const MODOS_COBRO_MANUAL = ['transferencia', 'otro_canal'] as const;
 export type ModoCobroManual = (typeof MODOS_COBRO_MANUAL)[number];
@@ -247,6 +277,83 @@ export function cantidadesDe(cuotas: CuotasProducto | null): number[] {
   return cuotas.modo === 'recargo' ? cuotas.planes : cuotas.planes.map((plan) => plan.cuotas);
 }
 
+/**
+ * Valida una promoción de cuotas (la pantalla de promociones y cuotas):
+ * recargo de 0 a RECARGO_MAX_PORCENTAJE y al menos una cantidad, sin repetir.
+ */
+export function normalizarCuotasPromocion(entrada: {
+  recargoPorcentaje: unknown;
+  planes: unknown;
+}): { recargoPorcentaje: number; planes: number[] } | { error: string } {
+  if (!esEntero(entrada.recargoPorcentaje, 0, RECARGO_MAX_PORCENTAJE)) {
+    return { error: `El recargo tiene que ser de 0% a ${RECARGO_MAX_PORCENTAJE}%.` };
+  }
+  if (!Array.isArray(entrada.planes) || entrada.planes.length === 0) {
+    return { error: 'Elegí al menos una cantidad de cuotas.' };
+  }
+  const planes = new Set<number>();
+  for (const crudo of entrada.planes) {
+    if (!esEntero(crudo, MIN_CUOTAS, MAX_CUOTAS)) return { error: `Las cuotas tienen que ser de ${MIN_CUOTAS} a ${MAX_CUOTAS}.` };
+    planes.add(crudo);
+  }
+  return { recargoPorcentaje: entrada.recargoPorcentaje, planes: [...planes].sort((x, y) => x - y) };
+}
+
+/** Si la promoción de cuotas le toca a un producto (sin mirar si está activa). */
+export function cuotasPromocionAplicaA(
+  promocion: Pick<CuotasPromocionParaAplicar, 'categoria'>,
+  producto: { categoria: string | null; moneda?: string },
+): boolean {
+  if (monedaDe(producto.moneda) !== 'ARS') return false;
+  if (promocion.categoria === null) return true;
+  return producto.categoria !== null && normalizarTexto(producto.categoria) === normalizarTexto(promocion.categoria);
+}
+
+/**
+ * Las cuotas que las promociones de la cuenta le dan a un producto en pesos:
+ * de cada cantidad, el menor recargo. Con un solo recargo queda como `recargo`;
+ * con varios, `por_plan`. null si ninguna le toca. Lo guardado que no cierra
+ * se ignora.
+ */
+export function cuotasDePromociones(
+  promociones: CuotasPromocionParaAplicar[],
+  producto: { categoria: string | null; moneda?: string },
+): CuotasProducto | null {
+  const recargos = new Map<number, number>();
+  for (const promocion of promociones) {
+    if (!promocion.activo || !cuotasPromocionAplicaA(promocion, producto)) continue;
+    const valida = normalizarCuotasPromocion(promocion);
+    if ('error' in valida) continue;
+    for (const cuotas of valida.planes) {
+      const actual = recargos.get(cuotas);
+      if (actual === undefined || valida.recargoPorcentaje < actual) recargos.set(cuotas, valida.recargoPorcentaje);
+    }
+  }
+  if (recargos.size === 0) return null;
+  const planes = [...recargos.entries()]
+    .map(([cuotas, recargoPorcentaje]) => ({ cuotas, recargoPorcentaje }))
+    .sort((x, y) => x.cuotas - y.cuotas);
+  const distintos = new Set(planes.map((plan) => plan.recargoPorcentaje));
+  if (distintos.size === 1) {
+    return { modo: 'recargo', recargoPorcentaje: planes[0].recargoPorcentaje, planes: planes.map((plan) => plan.cuotas) };
+  }
+  return { modo: 'por_plan', planes };
+}
+
+/**
+ * Las cuotas con las que se vende un producto: las suyas si tiene (validadas
+ * contra su precio), y si no, las de las promociones de cuotas que le tocan.
+ */
+export function cuotasEfectivas(
+  producto: { cuotas: unknown; precioCentavos: number; moneda: string; categoria: string | null },
+  promociones: CuotasPromocionParaAplicar[],
+): CuotasProducto | null {
+  if (producto.cuotas !== null && producto.cuotas !== undefined) {
+    return leerCuotasProducto(producto.cuotas, producto.precioCentavos, producto.moneda);
+  }
+  return cuotasDePromociones(promociones, producto);
+}
+
 /** Las cuotas que tienen todos los productos de un pedido: ninguna si alguno se vende en un pago. */
 export function cuotasEnComun(productos: Array<CuotasProducto | null>): number[] {
   if (productos.length === 0) return [];
@@ -264,6 +371,10 @@ export function recargoDeRenglon(
   renglon: { cantidad: number; subtotalCentavos: number },
 ): number {
   if (cuotas.modo === 'recargo') return Math.round((renglon.subtotalCentavos * cuotas.recargoPorcentaje) / 100);
+  if (cuotas.modo === 'por_plan') {
+    const recargo = cuotas.planes.find((candidato) => candidato.cuotas === plan)?.recargoPorcentaje ?? 0;
+    return Math.round((renglon.subtotalCentavos * recargo) / 100);
+  }
   const total = cuotas.planes.find((candidato) => candidato.cuotas === plan)?.totalCentavos ?? 0;
   return Math.max(0, total * renglon.cantidad - renglon.subtotalCentavos);
 }
@@ -272,6 +383,11 @@ export function recargoDeRenglon(
 export function describirCuotas(cuotas: CuotasProducto, moneda: string = 'ARS'): string {
   if (cuotas.modo === 'precios') {
     return cuotas.planes.map((plan) => `${plan.cuotas} cuotas: total ${formatearMonto(plan.totalCentavos, moneda)}`).join('; ');
+  }
+  if (cuotas.modo === 'por_plan') {
+    return cuotas.planes
+      .map((plan) => `${plan.cuotas} cuotas ${plan.recargoPorcentaje === 0 ? 'sin interés' : `con ${plan.recargoPorcentaje}% de recargo`}`)
+      .join('; ');
   }
   const lista =
     cuotas.planes.length === 1

@@ -30,7 +30,7 @@ export function seccionesVisibles(tipo: "agenda" | "ventas" | null): Array<{ cla
     {
       clave: "catalogo",
       nombre: "Productos",
-      detalle: "Catálogo, preguntas, recomendaciones, envíos, anuncios y descuentos.",
+      detalle: "Catálogo, promociones y cuotas, preguntas, recomendaciones, envíos y anuncios.",
       solo: "ventas",
     },
     { clave: "asistente", nombre: "Tu asistente", detalle: "Cómo responde, mensajes para retomar y el banco de pruebas." },
@@ -53,6 +53,7 @@ export function seccionDeRuta(pathname: string): SeccionEquipo | null {
     case "rendimiento":
       return "rendimiento";
     case "productos":
+    case "promociones":
     case "preguntas":
     case "recomendaciones":
     case "envios":

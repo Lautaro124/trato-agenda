@@ -56,8 +56,9 @@ function descuentoDesdeProducto(producto: Producto | null): DescuentoEnEdicion {
   if (!d) return { tiene: false, tipo: "porcentaje", valor: "", desde: "", hasta: "", activo: true };
   return {
     tiene: true,
-    tipo: d.tipo,
-    valor: d.tipo === "porcentaje" ? String(d.valor) : centavosParaInput(d.valor),
+    // El descuento propio de un producto nunca es "llevá X, pagá Y" (sólo las promos).
+    tipo: d.tipo === "monto" ? "monto" : "porcentaje",
+    valor: d.tipo === "monto" ? centavosParaInput(d.valor) : String(d.valor),
     desde: d.desde ?? "",
     hasta: d.hasta ?? "",
     activo: d.activo,

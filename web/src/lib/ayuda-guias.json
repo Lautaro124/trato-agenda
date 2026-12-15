@@ -282,7 +282,53 @@
       },
       {
         "tipo": "parrafo",
-        "texto": "Desde el catálogo también podés probar qué encuentra tu asistente cuando un cliente pregunta algo, y armar promociones por producto o categoría."
+        "texto": "Desde el catálogo también podés probar qué encuentra tu asistente cuando un cliente pregunta algo. Las cuotas, descuentos y promos para todo el catálogo o una categoría se arman en Productos › Promociones y cuotas."
+      }
+    ]
+  },
+  {
+    "slug": "promociones-y-cuotas",
+    "tema": "productos",
+    "titulo": "Armar promociones y cuotas",
+    "resumen": "Cuotas, descuentos, llevá X pagá Y, efectivo y envío gratis, en un solo lugar.",
+    "minutos": 3,
+    "acceso": "catalogo",
+    "para": "ventas",
+    "bloques": [
+      {
+        "tipo": "parrafo",
+        "texto": "En «Productos» › «Promociones y cuotas» ves todo lo que tu asistente ofrece: lo de todo el catálogo o una categoría arriba, y lo que cargaste en productos puntuales abajo. Con los filtros ves sólo cuotas, descuentos u otras."
+      },
+      {
+        "tipo": "pasos",
+        "items": [
+          "Tocá «Nueva promoción» y elegí qué querés armar: cuotas, descuento, pago en efectivo, llevá X pagá Y o envío gratis.",
+          "En «Categoría» elegí todo el catálogo o una categoría.",
+          "Si es sólo para algunos productos, abrí «Productos», buscalos y marcalos. La lista ya viene filtrada por la categoría que elegiste, y lo que marcaste queda abajo en «Sólo para:»; con la × lo sacás.",
+          "Completá el resto y guardá. Con el interruptor de cada fila la pausás sin borrarla."
+        ]
+      },
+      {
+        "tipo": "subtitulo",
+        "texto": "Qué ofrece cada una"
+      },
+      {
+        "tipo": "lista",
+        "items": [
+          "Cuotas: las cantidades y un recargo (0% es sin interés). Sólo para productos en pesos.",
+          "Descuento: un porcentaje o un monto fijo, con fechas de inicio y fin si querés.",
+          "Llevá X, pagá Y: por ejemplo, llevá 3 y pagá 2. Sólo para todo el catálogo o una categoría.",
+          "Pago en efectivo: un porcentaje de descuento si el cliente paga en efectivo.",
+          "Envío gratis: se configura en cada zona de «Envíos», desde un monto de compra; acá lo ves junto al resto."
+        ]
+      },
+      {
+        "tipo": "dato",
+        "texto": "Lo que elegís para productos puntuales se guarda como las cuotas o el descuento propio de cada uno (reemplaza lo que tuviera) y también lo editás desde el producto. Las cuotas propias de un producto ganan sobre las de su categoría o del catálogo."
+      },
+      {
+        "tipo": "dato",
+        "texto": "Los descuentos no se suman: a cada producto se le aplica el que más le conviene al cliente. El precio final lo calcula Trato, nunca el asistente."
       }
     ]
   },
@@ -298,7 +344,7 @@
       {
         "tipo": "pasos",
         "items": [
-          "Abrí el producto y, en «Cuotas», prendé el interruptor. Apagado, el cliente paga en un solo pago.",
+          "Abrí el producto y, en «Cuotas», prendé el interruptor. Apagado, usa las cuotas de Promociones y cuotas que le toquen o, si no hay, se paga en un solo pago.",
           "Elegí cómo las cobrás: con recargo ponés un solo porcentaje para todas; con precio por cuota escribís vos el total de cada plan.",
           "Tocá las cantidades que ofrecés. Si necesitás otra, de 2 a 24, agregala en «Otra cantidad».",
           "Revisá lo que ve tu cliente: cuánto paga por mes y el total, sobre el precio con descuento."
@@ -306,7 +352,7 @@
       },
       {
         "tipo": "dato",
-        "texto": "En un pedido con varios productos sólo valen las cuotas que tienen todos."
+        "texto": "En un pedido con varios productos sólo valen las cuotas que tienen todos. Para dar las mismas cuotas a todo el catálogo o a una categoría, usá Productos › Promociones y cuotas."
       }
     ]
   },

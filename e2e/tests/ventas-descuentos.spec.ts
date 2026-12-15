@@ -90,16 +90,20 @@ test.describe('descuentos del asistente de ventas', () => {
       precioCentavos: 650_000,
     });
 
-    await page.goto('/productos');
-    const promos = page.getByRole('region', { name: 'Promociones' });
-    await promos.getByRole('button', { name: 'Nueva promoción' }).click();
-    const formulario = promos.getByRole('form', { name: 'Nueva promoción' });
+    await page.goto('/promociones');
+    await page.getByRole('button', { name: 'Nueva promoción' }).click();
+    await page.getByRole('button', { name: /^Descuento/ }).click();
+    const formulario = page.getByRole('form', { name: 'Nueva promoción' });
     await formulario.getByLabel('Nombre').fill('Semana del mate');
-    await formulario.getByLabel('Para').selectOption('Yerbas');
+    await formulario.getByLabel('Categoría').selectOption('Yerbas');
     await formulario.getByLabel('%').fill('10');
     await formulario.getByRole('button', { name: 'Guardar promoción' }).click();
-    await expect(promos.getByText('10% off · Categoría: Yerbas · sin vencimiento')).toBeVisible();
+    const promos = page.getByRole('list', { name: 'Promociones y cuotas de la cuenta' });
+    await expect(promos.getByText('10% off · sin vencimiento')).toBeVisible();
+    await expect(promos.getByText('Categoría: Yerbas')).toBeVisible();
 
+    const interruptor = promos.getByRole('button', { name: 'Semana del mate: activa' });
+    await page.goto('/productos');
     const probar = page.getByRole('region', { name: 'Probar la búsqueda del asistente' });
     await probar.getByLabel('Consulta de prueba').fill('yerba orgánica');
     await probar.getByRole('button', { name: 'Probar' }).click();
@@ -107,9 +111,11 @@ test.describe('descuentos del asistente de ventas', () => {
     await expect(resultados.getByText('$ 5.850')).toBeVisible();
     await expect(resultados.getByText(/10% off/)).toBeVisible();
 
-    const interruptor = promos.getByRole('button', { name: 'Semana del mate: activa' });
+    await page.goto('/promociones');
     await interruptor.click();
     await expect(promos.getByRole('button', { name: 'Semana del mate: pausada' })).toHaveAttribute('aria-pressed', 'false');
+    await page.goto('/productos');
+    await probar.getByLabel('Consulta de prueba').fill('yerba orgánica');
     await probar.getByRole('button', { name: 'Probar' }).click();
     await expect(resultados.getByText(/\$ 6\.500/)).toBeVisible();
     await expect(resultados.getByText(/10% off/)).toBeHidden();
