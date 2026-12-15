@@ -106,12 +106,12 @@ export function ProbadorRecomendaciones({ hayCambios }: Readonly<{ hayCambios: b
   return (
     <section aria-labelledby={`${id}-titulo`} className="flex flex-col gap-4 rounded-lg border border-line bg-card p-5 md:p-6">
       <div className="flex flex-col gap-1">
-        <h2 id={`${id}-titulo`} className="font-display text-[19px] font-bold text-ink">
-          Probar antes de activar
+        <h2 id={`${id}-titulo`} className="font-display text-[17px] font-bold text-ink">
+          Probala como cliente
         </h2>
         <p className="text-[14px] leading-[1.5] text-ink-secondary">
-          Escribí un mensaje como lo mandaría un cliente. Ves qué regla se activa y qué respondería el asistente. No se
-          envía nada por WhatsApp.
+          Escribí como lo haría un cliente y mirá qué regla usa y qué respondería. No se
+          envía nada por WhatsApp y las pausadas también se prueban.
         </p>
         {hayCambios && (
           <p role="status" className="rounded-md bg-warning-subtle px-3.5 py-2.5 text-[14px] text-warning-text">
