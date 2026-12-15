@@ -47,6 +47,7 @@ import {
   esperaDeEscucha,
   partirEnMensajes,
 } from './ritmo-humano.js';
+import { conCita, textoCitado } from './mensajes-citados.js';
 import { PREFIJO_TIEMPOS, demoraDeEntrega, resumenDeRafaga } from './metricas.js';
 import type { WhatsappStatus } from './whatsapp.types.js';
 
@@ -690,9 +691,10 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
       // Mientras tanto se cerró o reemplazó la sesión: `descartar` ya no lo alcanza y no saldría.
       if (!sesion.vigente()) return;
     }
+    const cita = await this.citaDe(entrante);
     // Mientras se leía, el comercio pausó o cambió de proveedor: queda para el dueño.
     if (!this.canales.vigente(userId, sesion.proveedor, generacion)) {
-      await this.guardarParaElDueno(userId, remoteJid, entrada);
+      await this.guardarParaElDueno(userId, remoteJid, entrada, cita);
       return;
     }
 
@@ -704,7 +706,8 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
       sesion,
       generacion,
       ...(anuncioId ? { anuncioId } : {}),
-      texto: entrada.texto.slice(0, entrada.maxCaracteres ?? MAX_CARACTERES_RAFAGA),
+      // La cita va después del recorte: un mensaje largo no la pierde, ni ella le come el texto al cliente.
+      texto: conCita(entrada.texto.slice(0, entrada.maxCaracteres ?? MAX_CARACTERES_RAFAGA), cita),
       enviadoEn: entrante.enviadoEn,
       recibidoEn: Date.now(),
     });
@@ -724,12 +727,32 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
     await this.registrarAnuncio(entrante);
     // Un audio que no se pudo escuchar no se guarda: el dueño lo tiene en su teléfono.
     const entrada = await leer();
-    if ('texto' in entrada) await this.guardarParaElDueno(userId, entrante.chat, entrada);
+    if ('texto' in entrada) await this.guardarParaElDueno(userId, entrante.chat, entrada, await this.citaDe(entrante));
+  }
+
+  /**
+   * El texto del mensaje de Trato que el cliente citó al responder, si citó
+   * uno de este chat. Si la base falla, el mensaje se atiende sin la cita.
+   */
+  private async citaDe(entrante: EntranteCanal): Promise<string | null> {
+    if (!entrante.citado) return null;
+    const { userId } = entrante.sesion;
+    try {
+      return await textoCitado(this.prisma, userId, entrante.chat, entrante.citado);
+    } catch (error) {
+      this.logger.warn(`No se pudo leer el mensaje citado por un cliente de ${userId}: ${resumenDeError(error)}`);
+      return null;
+    }
   }
 
   /** Lo que el asistente no va a contestar, en el historial para el dueño. */
-  private async guardarParaElDueno(userId: string, remoteJid: string, entrada: { texto: string; maxCaracteres?: number }): Promise<void> {
-    const texto = entrada.texto.slice(0, entrada.maxCaracteres ?? MAX_CARACTERES_RAFAGA);
+  private async guardarParaElDueno(
+    userId: string,
+    remoteJid: string,
+    entrada: { texto: string; maxCaracteres?: number },
+    cita: string | null = null,
+  ): Promise<void> {
+    const texto = conCita(entrada.texto.slice(0, entrada.maxCaracteres ?? MAX_CARACTERES_RAFAGA), cita);
     await guardarMensajeEnPausa(this.prisma, userId, remoteJid, texto).catch((error: unknown) =>
       this.logger.error(`No se pudo guardar un mensaje en atención humana de ${userId}: ${(error as Error).message}`),
     );

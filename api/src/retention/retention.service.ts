@@ -62,6 +62,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       const preguntas = await this.purgarPreguntas();
       const envios = await this.purgarConsultasEnvio();
       const recibidos = await this.purgarMensajesRecibidos();
+      const enviados = await this.purgarMensajesEnviados();
       const verificaciones = await this.purgarVerificacionesDeEmail();
       const seguimientos = await this.purgarSeguimientos();
       if (
@@ -75,6 +76,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         preguntas > 0 ||
         envios > 0 ||
         recibidos > 0 ||
+        enviados > 0 ||
         verificaciones > 0 ||
         seguimientos > 0
       ) {
@@ -84,6 +86,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
             `${sugerencias} sugerencias ya enviadas borradas, ${performance} registros de performance desligados, ` +
             `${preguntas} preguntas de clientes sin texto, ${envios} consultas de envío sin resolver borradas, ` +
             `${recibidos} ids de mensajes recibidos borrados, ` +
+            `${enviados} mensajes enviados para citas borrados, ` +
             `${verificaciones} verificaciones de email vencidas borradas, ` +
             `${seguimientos} seguimientos cerrados borrados.`,
         );
@@ -198,6 +201,18 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   private async purgarMensajesRecibidos(ahora: Date = new Date()): Promise<number> {
     const { count } = await this.prisma.mensajeRecibido.deleteMany({
       where: { createdAt: { lt: fechaLimite(DIAS_RETENCION_MENSAJES_RECIBIDOS, ahora) } },
+    });
+    return count;
+  }
+
+  /**
+   * Lo que se guardó de cada mensaje enviado para leer las respuestas citadas:
+   * es texto de la charla, con el plazo de los mensajes (`DIAS_RETENCION_MENSAJES`)
+   * desde que se mandó, sin esperar a que la conversación quede inactiva.
+   */
+  private async purgarMensajesEnviados(ahora: Date = new Date()): Promise<number> {
+    const { count } = await this.prisma.mensajeEnviado.deleteMany({
+      where: { createdAt: { lt: fechaLimite(DIAS_RETENCION_MENSAJES, ahora) } },
     });
     return count;
   }

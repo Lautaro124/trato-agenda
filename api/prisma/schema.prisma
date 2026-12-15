@@ -233,11 +233,12 @@ model Conversation {
   /// y reusado en los siguientes para no volver a pedirlo.
   nombreCliente String?
 
-  messages        Message[]
-  turnos          Turno[]
-  enviosPlantilla EnvioPlantilla[]
-  seguimientos    SeguimientoVenta[]
-  ventas          Venta[]
+  messages         Message[]
+  mensajesEnviados MensajeEnviado[]
+  turnos           Turno[]
+  enviosPlantilla  EnvioPlantilla[]
+  seguimientos     SeguimientoVenta[]
+  ventas           Venta[]
 
   etapaChat        EtapaChat?
   interesProductos InteresProducto[]
@@ -1158,6 +1159,26 @@ model Anuncio {
   @@index([userId, ultimoChatAt])
 }
 
+/// Lo que Trato le mandó a un cliente (texto, o el epígrafe de una foto),
+/// por la huella de su id de WhatsApp: cuando el cliente responde citando un
+/// mensaje, WhatsApp manda sólo ese id y el asistente necesita leer qué citó.
+/// Un mensaje del asistente sale partido en varios, así que esto no sale de
+/// `Message`. Es contenido de la charla: se borra con la conversación y la
+/// retención lo purga con el mismo plazo que los mensajes.
+model MensajeEnviado {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /// sha256 del id del mensaje en WhatsApp: el id puede llevar el número del cliente.
+  idExternoHash  String       @unique
+  texto          String
+
+  createdAt DateTime @default(now())
+
+  @@index([conversationId])
+  @@index([createdAt])
+}
+
 /// Mensajes de clientes que ya se atendieron, por su id de WhatsApp. WhatsApp
 /// puede volver a entregar un mensaje viejo (Meta reintenta un webhook que no
 /// contestamos a tiempo): sin esto el asistente lo contestaba otra vez. Sólo
@@ -1398,7 +1419,7 @@ model SeguimientoVenta {
 
   /// "programado" | "enviando" | "aceptado" | "entregado" | "fallido" |
   /// "no_enviado" | "incierto" | "cancelado". Sólo "programado" sale.
-  estado         String   @default("programado")
+  estado         String    @default("programado")
   /// Cuándo sale, en UTC.
   programadoPara DateTime
   /// "plazo": el cliente dijo cuándo; "por_defecto": no dijo y se esperan 2 días.
@@ -1409,7 +1430,7 @@ model SeguimientoVenta {
   /// Un código de cloud/plantilla-pago.ts o de seguimientos/, nunca el mensaje de Meta.
   motivo         String?
   /// SHA-256 del id del mensaje, como en AvisoPago.
-  idExternoHash  String?  @unique
+  idExternoHash  String?   @unique
   enviadoAt      DateTime?
 
   createdAt DateTime @default(now())

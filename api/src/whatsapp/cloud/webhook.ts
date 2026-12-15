@@ -39,6 +39,8 @@ export type EventoCloud =
       enviadoEn: number | null;
       contenido: ContenidoCloud;
       anuncio: ReferenciaCloud | null;
+      /** El `wamid` del mensaje que el cliente citó al responder (`context.id`), si citó uno. */
+      citado?: string;
       /** Lo generó WhatsApp (por ejemplo, cambió de número): no abre la ventana de 24 h. */
       sistema?: true;
     }
@@ -130,6 +132,7 @@ function mensajesDe(valor: Objeto, phoneNumberId: string): EventoCloud[] {
     const de = texto(mensaje?.from);
     const id = texto(mensaje?.id);
     if (!mensaje || !de || !id) continue;
+    const citado = texto(objeto(mensaje.context)?.id);
     eventos.push({
       tipo: 'mensaje',
       phoneNumberId,
@@ -138,6 +141,7 @@ function mensajesDe(valor: Objeto, phoneNumberId: string): EventoCloud[] {
       enviadoEn: milisegundos(mensaje.timestamp),
       contenido: contenidoDe(mensaje),
       anuncio: anuncioDe(mensaje),
+      ...(citado ? { citado } : {}),
       ...(mensaje.type === 'system' ? { sistema: true as const } : {}),
     });
   }

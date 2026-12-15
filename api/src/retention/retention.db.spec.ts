@@ -159,6 +159,20 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     const quedan = await prisma.mensajeRecibido.findMany({ where: { userId: dueno.id }, select: { waId: true } });
     expect(quedan.map(({ waId }) => waId)).toEqual(['NUEVO']);
   });
+  it('borra lo guardado de los mensajes enviados (para las citas) con el plazo de los mensajes', async () => {
+    const conversacion = await prisma.conversation.create({ data: { userId: dueno.id, remoteJid: 'citas@s.whatsapp.net' } });
+    await prisma.mensajeEnviado.createMany({
+      data: [
+        { conversationId: conversacion.id, idExternoHash: 'viejo', texto: 'Hola', createdAt: pasado(DIAS_RETENCION_MENSAJES) },
+        { conversationId: conversacion.id, idExternoHash: 'nuevo', texto: 'Chau', createdAt: reciente(DIAS_RETENCION_MENSAJES) },
+      ],
+    });
+
+    await servicio['purgarMensajesEnviados'](AHORA);
+
+    const quedan = await prisma.mensajeEnviado.findMany({ where: { conversationId: conversacion.id }, select: { idExternoHash: true } });
+    expect(quedan.map(({ idExternoHash }) => idExternoHash)).toEqual(['nuevo']);
+  });
   it('borra las verificaciones de email vencidas sin confirmar y deja las vigentes', async () => {
     const otro = await crearUsuarioDePrueba(prisma);
     await prisma.verificacionEmail.createMany({
