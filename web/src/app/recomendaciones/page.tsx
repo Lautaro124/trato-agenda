@@ -20,6 +20,7 @@ import {
   MAX_RECOMENDACIONES,
   conPropiedades,
   guardarRecomendaciones,
+  APRENDIZAJE_VACIO,
   obtenerAprendizaje,
   obtenerRecomendaciones,
   problemaDe,
@@ -109,7 +110,7 @@ function Recomendaciones() {
   const guardarArriba = useMediaQuery("(min-width: 768px)");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [aprendizaje, setAprendizaje] = useState<Aprendizaje>({ sugeridas: [], enCamino: [], aprendidas: [] });
+  const [aprendizaje, setAprendizaje] = useState<Aprendizaje>(APRENDIZAJE_VACIO);
 
   useEffect(() => {
     let vigente = true;
@@ -215,7 +216,7 @@ function Recomendaciones() {
 
   const probador = <ProbadorRecomendaciones hayCambios={hayCambios} />;
 
-  const aprendidas = new Set(aprendizaje.aprendidas);
+  const aprendidas = new Map(aprendizaje.aprendidas.map((aprendida) => [aprendida.reglaId, aprendida]));
   const sugerencias = (
     <SugerenciasAprendidas
       aprendizaje={aprendizaje}
@@ -224,11 +225,28 @@ function Recomendaciones() {
         setConfiguracion(guardadaAhora);
         setGuardada(JSON.stringify(guardadaAhora));
         setElegida(reglaId);
-        setAprendizaje((actual) => ({
-          ...actual,
-          sugeridas: actual.sugeridas.filter((s) => s.id !== sugerenciaId),
-          aprendidas: [...actual.aprendidas, reglaId],
-        }));
+        setAprendizaje((actual) => {
+          const sugerida = actual.sugeridas.find((s) => s.id === sugerenciaId);
+          return {
+            ...actual,
+            sugeridas: actual.sugeridas.filter((s) => s.id !== sugerenciaId),
+            aprendidas: [
+              ...actual.aprendidas,
+              { reglaId, estado: "aprendiendo", por: "dueno", chats: sugerida?.chats ?? 0, compras: sugerida?.compras ?? 0 },
+            ],
+          };
+        });
+      }}
+      alCambiar={(nuevo) => {
+        setAprendizaje(nuevo);
+        // Si el autopiloto activó alguna, la lista de reglas cambió en el servidor.
+        // Sólo se llega acá sin cambios sin guardar (el autopiloto no se prende con cambios pendientes).
+        if (nuevo.aprendidas.length !== aprendizaje.aprendidas.length) {
+          void obtenerRecomendaciones().then((config) => {
+            setConfiguracion(config);
+            setGuardada(JSON.stringify(config));
+          });
+        }
       }}
       alDescartar={(sugerenciaId) =>
         setAprendizaje((actual) => ({ ...actual, sugeridas: actual.sugeridas.filter((s) => s.id !== sugerenciaId) }))
@@ -263,9 +281,7 @@ function Recomendaciones() {
         </div>
       </div>
 
-      {(aprendizaje.sugeridas.length > 0 || aprendizaje.enCamino.length > 0) && (
-        <div className={cn(editandoEnCelular && "max-md:hidden")}>{sugerencias}</div>
-      )}
+      <div className={cn(editandoEnCelular && "max-md:hidden")}>{sugerencias}</div>
 
       {reglas.length === 0 ? (
         <section className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-line-strong bg-card p-6">
@@ -327,7 +343,11 @@ function Recomendaciones() {
                             <Badge tone={regla.activa ? "success" : "neutral"}>{regla.activa ? "Activa" : "Pausada"}</Badge>
                             <Badge tone={regla.disparador.tipo === "consulta" ? "info" : "primary"}>{cuando.etiqueta}</Badge>
                             <Badge>{alcance}</Badge>
-                            {aprendidas.has(regla.id) && <Badge tone="info">Sugerida por Trato</Badge>}
+                            {aprendidas.get(regla.id)?.estado === "aprendiendo" && (
+                              <Badge tone="info">Aprende de tus chats</Badge>
+                            )}
+                            {aprendidas.get(regla.id)?.estado === "editada" && <Badge tone="info">Sugerida por Trato</Badge>}
+                            {aprendidas.get(regla.id)?.por === "autopiloto" && <Badge tone="warning">Activada por el autopiloto</Badge>}
                           </span>
                           <span className="line-clamp-2 text-[12.5px] text-ink-secondary">
                             {cuando.detalle} · {ETIQUETA_ACCION[regla.accion.tipo]}

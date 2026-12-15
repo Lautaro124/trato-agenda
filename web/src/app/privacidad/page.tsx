@@ -309,7 +309,10 @@ export default function PrivacidadPage() {
             mascotas») y cómo lo dijo, reescrito sin datos personales. Cuando varios chats de tu
             cuenta cuentan lo mismo, te mostramos esa necesidad con cuántos chats la contaron,
             cuántos compraron y qué productos pidieron, para que decidas si la convertís en una
-            recomendación. Nada se activa sin que lo aceptes. Lo que sale de tus chats sólo se usa
+            recomendación. Nada se activa sin que lo aceptes, salvo que prendas el autopiloto: en ese
+            caso se activan solas las que contaron al menos 10 clientes y en las que 6 compraron
+            (hasta 2 por día), y te avisamos. Una recomendación aceptada sigue sumando ejemplos y
+            productos de los chats nuevos hasta que la edites. Lo que sale de tus chats sólo se usa
             para configurar tu propio asistente: no se mezcla con el de otras cuentas ni se usa para
             entrenar o mejorar ningún modelo.
           </p>
@@ -630,7 +633,7 @@ export default function PrivacidadPage() {
               <Fuerte>Necesidades de los clientes (recomendaciones sugeridas):</Fuerte> la frase de
               cada chat y cómo lo dijo el cliente se borran a los 90 días (antes, si el chat se
               desliga). Una sugerencia que no respondiste y que no sumó chats en 90 días se borra.
-              Si la aceptaste o la descartaste, a los 90 días sin chats nuevos se borran los ejemplos y
+              Si la aceptaste, la editaste o la descartaste, a los 90 días sin chats nuevos se borran los ejemplos y
               queda sólo la frase general, para no volver a proponértela.
             </Punto>
             <Punto>

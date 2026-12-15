@@ -3,10 +3,12 @@
 import { useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { FilaInterruptor } from "@/components/ui/FilaInterruptor";
 import { useAvisos } from "@/components/ui/Avisos";
 import { ErrorDeApi } from "@/lib/productos";
 import {
   aceptarSugerencia,
+  cambiarAutopiloto,
   descartarSugerencia,
   type Aprendizaje,
   type ConfiguracionRecomendaciones,
@@ -32,15 +34,45 @@ export function SugerenciasAprendidas({
   hayCambios,
   alAceptar,
   alDescartar,
+  alCambiar,
 }: {
   aprendizaje: Aprendizaje;
   /** Con cambios sin guardar no se acepta: la regla se guarda en el servidor y pisaría la edición. */
   hayCambios: boolean;
   alAceptar: (sugerenciaId: string, configuracion: ConfiguracionRecomendaciones, reglaId: string) => void;
   alDescartar: (sugerenciaId: string) => void;
+  /** Lo que devolvió la API al prender o apagar el autopiloto (puede haber activado sugerencias). */
+  alCambiar: (aprendizaje: Aprendizaje) => void;
 }) {
-  const { sugeridas, enCamino } = aprendizaje;
-  if (sugeridas.length === 0 && enCamino.length === 0) return null;
+  const { avisar } = useAvisos();
+  const { sugeridas, enCamino, autopiloto } = aprendizaje;
+  const [cambiando, setCambiando] = useState(false);
+
+  const cambiar = async (activo: boolean) => {
+    if (cambiando) return;
+    if (activo && hayCambios) {
+      avisar("Guardá tus cambios antes de prender el autopiloto: puede agregar recomendaciones.", "error");
+      return;
+    }
+    setCambiando(true);
+    try {
+      const nuevo = await cambiarAutopiloto(activo);
+      alCambiar(nuevo);
+      const activadas = nuevo.aprendidas.length - aprendizaje.aprendidas.length;
+      avisar(
+        activo
+          ? activadas > 0
+            ? `Autopiloto prendido: activamos ${activadas === 1 ? "1 recomendación" : `${activadas} recomendaciones`} con mucha evidencia.`
+            : "Autopiloto prendido."
+          : "Autopiloto apagado: las sugerencias esperan a que las revises.",
+        "exito",
+      );
+    } catch (e) {
+      avisar(e instanceof ErrorDeApi ? e.message : "No pudimos cambiar el autopiloto. Probá de nuevo.", "error");
+    } finally {
+      setCambiando(false);
+    }
+  };
 
   return (
     <section aria-labelledby="aprendidas" className="flex flex-col gap-3">
@@ -50,9 +82,18 @@ export function SugerenciasAprendidas({
         </h2>
         <p className="text-[13.5px] text-ink-secondary">
           Trato lee qué necesitan tus clientes y qué terminan comprando. Cuando varios chats cuentan lo mismo, te propone
-          una recomendación. Nada se activa sin que lo aceptes, y sólo se usan los chats de tu cuenta.
+          una recomendación. Las que aceptás siguen sumando ejemplos y productos de los chats nuevos hasta que las
+          edites. Sólo se usan los chats de tu cuenta.
         </p>
       </div>
+
+      <FilaInterruptor
+        titulo="Autopiloto"
+        ayuda="Activa sola una sugerencia cuando la contaron al menos 10 clientes y 6 compraron (hasta 2 por día), y te avisa. Las demás esperan a que las revises."
+        checked={autopiloto}
+        onChange={(activo) => void cambiar(activo)}
+        className="max-w-[720px] bg-card"
+      />
 
       {sugeridas.length > 0 && (
         <ul className="grid gap-3 lg:grid-cols-2">

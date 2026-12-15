@@ -146,7 +146,24 @@ export type NecesidadEnCamino = {
   faltan: { chats: number; compras: number };
 };
 
-export type Aprendizaje = { sugeridas: SugerenciaAprendida[]; enCamino: NecesidadEnCamino[]; aprendidas: string[] };
+/** Una regla que nació de una sugerencia aceptada. */
+export type ReglaAprendida = {
+  reglaId: string;
+  /** "aprendiendo": suma ejemplos y productos de los chats; "editada": la cambiaste y ya no se toca. */
+  estado: "aprendiendo" | "editada";
+  por: "dueno" | "autopiloto";
+  chats: number;
+  compras: number;
+};
+
+export type Aprendizaje = {
+  sugeridas: SugerenciaAprendida[];
+  enCamino: NecesidadEnCamino[];
+  aprendidas: ReglaAprendida[];
+  autopiloto: boolean;
+};
+
+export const APRENDIZAJE_VACIO: Aprendizaje = { sugeridas: [], enCamino: [], aprendidas: [], autopiloto: false };
 
 export function obtenerAprendizaje(): Promise<Aprendizaje> {
   return apiFetch("/recomendaciones/aprendizaje").then((res) => json<Aprendizaje>(res));
@@ -158,6 +175,14 @@ export function aceptarSugerencia(id: string, activar: boolean) {
     headers: JSON_HEADERS,
     body: JSON.stringify({ activar }),
   }).then((res) => json<{ configuracion: ConfiguracionRecomendaciones; reglaId: string }>(res));
+}
+
+export function cambiarAutopiloto(activo: boolean): Promise<Aprendizaje> {
+  return apiFetch("/recomendaciones/aprendizaje/autopiloto", {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ activo }),
+  }).then((res) => json<Aprendizaje>(res));
 }
 
 export async function descartarSugerencia(id: string): Promise<void> {
