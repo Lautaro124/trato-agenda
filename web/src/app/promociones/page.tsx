@@ -18,6 +18,7 @@ import {
   obtenerResumenPromociones,
   tituloCuotas,
   type CuotasPromocion,
+  type ProductoConCondiciones,
   type ResumenPromociones,
 } from "@/lib/promociones";
 import { useRequireSession } from "@/lib/session";
@@ -90,6 +91,20 @@ const ESTILO_TIPO: Record<Tipo, string> = {
   descuento: "bg-primary-subtle text-primary-active",
   otra: "bg-warning-subtle text-warning-text",
 };
+
+/** El formulario vacío de lo que se eligió en «¿Qué querés ofrecer?». */
+function edicionNueva(clase: Exclude<Edicion["clase"], "elegir">): Edicion {
+  if (clase === "cuotas") return { clase, cuotas: null };
+  if (clase === "descuento" || clase === "lleva_paga") return { clase, promo: null };
+  return { clase };
+}
+
+/** Si un producto puntual suma al filtro de ese tipo (cuotas o descuento propios). */
+function productoTieneTipo(producto: ProductoConCondiciones, tipo: Tipo): boolean {
+  if (tipo === "cuotas") return producto.cuotas !== null;
+  if (tipo === "descuento") return producto.descuento !== null;
+  return false;
+}
 
 function alcanceDe(categoria: string | null): string {
   return categoria ? `Categoría: ${categoria}` : "Todo el catálogo";
@@ -248,8 +263,7 @@ function PromocionesYCuotas() {
   const filasVisibles = filas.filter((fila) => filtro === "todas" || fila.tipo === filtro);
   const contar = (tipo: Tipo) =>
     filas.filter((fila) => fila.tipo === tipo).length +
-    (resumen?.productos ?? []).filter((producto) => (tipo === "cuotas" ? producto.cuotas : tipo === "descuento" ? producto.descuento : null))
-      .length;
+    (resumen?.productos ?? []).filter((producto) => productoTieneTipo(producto, tipo)).length;
   const filtros: Array<{ valor: Filtro; texto: string; cantidad: number }> = [
     { valor: "todas", texto: "Todas", cantidad: contar("cuotas") + contar("descuento") + contar("otra") },
     { valor: "cuotas", texto: "Cuotas", cantidad: contar("cuotas") },
@@ -292,7 +306,7 @@ function PromocionesYCuotas() {
 
         {resumen && (
           <>
-            <div role="group" aria-label="Filtrar por tipo" className="flex flex-wrap gap-2">
+            <fieldset aria-label="Filtrar por tipo" className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0">
               {filtros.map((opcion) => (
                 <button
                   key={opcion.valor}
@@ -307,7 +321,7 @@ function PromocionesYCuotas() {
                   {opcion.texto} <span className="opacity-80">{opcion.cantidad}</span>
                 </button>
               ))}
-            </div>
+            </fieldset>
 
             {filasVisibles.length > 0 && (
               <Seccion titulo="Para todo el catálogo o una categoría">
@@ -472,10 +486,11 @@ function Panel({
   const editando =
     (edicion.clase === "cuotas" && edicion.cuotas !== null) ||
     ((edicion.clase === "descuento" || edicion.clase === "lleva_paga") && edicion.promo !== null);
+  const accion = editando ? "Editar" : "Nueva";
   return (
     <section aria-labelledby={id} className="flex flex-col gap-5 rounded-lg border border-line bg-card p-5 sm:p-6">
       <h2 id={id} className="font-display text-[18px] font-bold text-ink">
-        {edicion.clase === "elegir" ? "¿Qué querés ofrecer?" : `${editando ? "Editar" : "Nueva"}: ${TITULO_EDICION[edicion.clase]}`}
+        {edicion.clase === "elegir" ? "¿Qué querés ofrecer?" : `${accion}: ${TITULO_EDICION[edicion.clase]}`}
       </h2>
       {edicion.clase === "elegir" && (
         <>
@@ -484,15 +499,7 @@ function Panel({
               <button
                 key={opcion.clase}
                 type="button"
-                onClick={() =>
-                  onElegir(
-                    opcion.clase === "cuotas"
-                      ? { clase: "cuotas", cuotas: null }
-                      : opcion.clase === "descuento" || opcion.clase === "lleva_paga"
-                        ? { clase: opcion.clase, promo: null }
-                        : { clase: opcion.clase },
-                  )
-                }
+                onClick={() => onElegir(edicionNueva(opcion.clase))}
                 className="flex cursor-pointer flex-col items-start gap-1 rounded-md border border-line bg-card p-3.5 text-left hover:border-primary hover:bg-primary-subtle"
               >
                 <span className="text-[15px] font-bold text-ink">{opcion.titulo}</span>

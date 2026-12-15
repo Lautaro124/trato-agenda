@@ -114,8 +114,12 @@ export function tituloCuotas(
   const lista =
     cuotas.planes.length === 1
       ? String(cuotas.planes[0])
-      : `${cuotas.planes.slice(0, -1).join(", ")} y ${cuotas.planes[cuotas.planes.length - 1]}`;
-  return `${lista} cuotas ${cuotas.recargoPorcentaje === 0 ? "sin interés" : `con ${cuotas.recargoPorcentaje}% de recargo`}`;
+      : `${cuotas.planes.slice(0, -1).join(", ")} y ${cuotas.planes.at(-1)}`;
+  const recargo =
+    cuotas.recargoPorcentaje === 0
+      ? "sin interés"
+      : `con ${cuotas.recargoPorcentaje}% de recargo`;
+  return `${lista} cuotas ${recargo}`;
 }
 
 /** Las mismas reglas que normalizarCuotasPromocion en la API, o null si se puede guardar. */

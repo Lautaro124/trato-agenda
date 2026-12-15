@@ -5,7 +5,7 @@ import { monedaDe, type Moneda } from './catalogo.rules.js';
 import { describirCuotas, leerCondiciones, leerCuotasProducto, normalizarCuotasProducto } from './condiciones-pago.rules.js';
 import { aCuotasPromocionPublica, type CuotasPromocionPublica } from './cuotas-promociones.types.js';
 import { aDescuentoPublico, type DescuentoPublico } from './descuentos.types.js';
-import { descuentoDesdeDto } from './productos.service.js';
+import { descuentoDesdeDto, type DescuentoAGuardar } from './productos.service.js';
 import type { AplicarAProductosDto } from './promociones.types.js';
 
 /** Productos con descuento o cuotas propios que lista el resumen; el resto se cuenta. */
@@ -106,7 +106,7 @@ export class PromocionesService {
    * Todo o nada: si un producto no es de la cuenta o no admite las cuotas
    * (dólares), no se cambia ninguno.
    */
-  async aplicarAProductos(userId: string, dto: AplicarAProductosDto): Promise<{ actualizados: number }> {
+  aplicarAProductos(userId: string, dto: AplicarAProductosDto): Promise<{ actualizados: number }> {
     if (dto.cuotas === undefined && dto.descuento === undefined) {
       throw new BadRequestException('Elegí cuotas o un descuento para aplicar.');
     }
@@ -124,23 +124,33 @@ export class PromocionesService {
           if ('error' in resultado) throw new BadRequestException(`${producto.nombre}: ${resultado.error}`);
           await tx.producto.updateMany({
             where: { id: producto.id, userId },
-            data: { cuotas: resultado.cuotas === null ? Prisma.DbNull : resultado.cuotas },
+            data: { cuotas: resultado.cuotas ?? Prisma.DbNull },
           });
         }
-        if (descuento === null) {
-          await tx.descuento.deleteMany({ where: { productoId: producto.id, userId } });
-        } else if (descuento) {
-          if (descuento.tipo === 'monto' && descuento.valor >= producto.precioCentavos) {
-            throw new BadRequestException(`${producto.nombre}: el descuento es igual o mayor que el precio.`);
-          }
-          await tx.descuento.upsert({
-            where: { productoId: producto.id },
-            create: { userId, productoId: producto.id, ...descuento },
-            update: descuento,
-          });
-        }
+        if (descuento !== undefined) await guardarDescuentoPropio(tx, userId, producto, descuento);
       }
       return { actualizados: productos.length };
     });
   }
+}
+
+/** El descuento propio de un producto: null lo borra; un monto no puede comerse el precio. */
+async function guardarDescuentoPropio(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  producto: { id: string; nombre: string; precioCentavos: number },
+  descuento: DescuentoAGuardar | null,
+): Promise<void> {
+  if (descuento === null) {
+    await tx.descuento.deleteMany({ where: { productoId: producto.id, userId } });
+    return;
+  }
+  if (descuento.tipo === 'monto' && descuento.valor >= producto.precioCentavos) {
+    throw new BadRequestException(`${producto.nombre}: el descuento es igual o mayor que el precio.`);
+  }
+  await tx.descuento.upsert({
+    where: { productoId: producto.id },
+    create: { userId, productoId: producto.id, ...descuento },
+    update: descuento,
+  });
 }

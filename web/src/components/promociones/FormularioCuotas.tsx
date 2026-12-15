@@ -109,7 +109,10 @@ export function FormularioCuotas({
         onElegidos={setElegidos}
         soloPesos
       />
-      <div role="group" aria-labelledby={`${id}-cantidades`}>
+      <fieldset
+        aria-labelledby={`${id}-cantidades`}
+        className="m-0 min-w-0 border-0 p-0"
+      >
         <span id={`${id}-cantidades`} className={LABEL}>
           En cuántas cuotas
         </span>
@@ -126,7 +129,7 @@ export function FormularioCuotas({
             </button>
           ))}
         </div>
-      </div>
+      </fieldset>
       <div className="w-[160px]">
         <label htmlFor={`${id}-recargo`} className={LABEL}>
           Recargo (%)

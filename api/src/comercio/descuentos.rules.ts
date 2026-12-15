@@ -313,22 +313,32 @@ export function problemaDeDescuento(
   if (!tipos.includes(datos.tipo)) {
     return esPromocion ? 'El tipo de promoción es porcentaje, monto o llevá X, pagá Y.' : 'El tipo de descuento es porcentaje o monto.';
   }
-  if (datos.tipo === 'lleva_paga') {
-    const lleva = datos.lleva;
-    if (typeof lleva !== 'number' || !Number.isInteger(lleva) || lleva < 2 || lleva > LLEVA_MAX) {
-      return `En "llevá X, pagá Y", X va de 2 a ${LLEVA_MAX}.`;
-    }
-    if (!Number.isInteger(datos.valor) || datos.valor < 1 || datos.valor >= lleva) {
-      return 'En "llevá X, pagá Y", Y tiene que ser al menos 1 y menor que X.';
-    }
-  } else if (!Number.isInteger(datos.valor) || datos.valor <= 0) return 'El descuento tiene que ser mayor que cero.';
-  if (datos.tipo === 'porcentaje' && datos.valor > PORCENTAJE_MAX) {
-    return `El porcentaje de descuento va de 1 a ${PORCENTAJE_MAX}.`;
-  }
+  const problemaDeValor = datos.tipo === 'lleva_paga' ? problemaDeLlevaPaga(datos.lleva, datos.valor) : problemaDeMonto(datos);
+  if (problemaDeValor) return problemaDeValor;
   for (const dia of [datos.desde, datos.hasta]) {
     if (dia && !diaValido(dia)) return `La fecha ${dia} no existe.`;
   }
   if (datos.desde && datos.hasta && datos.hasta < datos.desde) return 'La fecha "hasta" no puede ser anterior a "desde".';
+  return null;
+}
+
+/** X (lleva) de 2 a LLEVA_MAX e Y (paga) de 1 a X − 1. */
+function problemaDeLlevaPaga(lleva: number | null | undefined, paga: number): string | null {
+  if (typeof lleva !== 'number' || !Number.isInteger(lleva) || lleva < 2 || lleva > LLEVA_MAX) {
+    return `En "llevá X, pagá Y", X va de 2 a ${LLEVA_MAX}.`;
+  }
+  if (!Number.isInteger(paga) || paga < 1 || paga >= lleva) {
+    return 'En "llevá X, pagá Y", Y tiene que ser al menos 1 y menor que X.';
+  }
+  return null;
+}
+
+/** Un porcentaje (1 a PORCENTAJE_MAX) o un monto positivo. */
+function problemaDeMonto(datos: { tipo: string; valor: number }): string | null {
+  if (!Number.isInteger(datos.valor) || datos.valor <= 0) return 'El descuento tiene que ser mayor que cero.';
+  if (datos.tipo === 'porcentaje' && datos.valor > PORCENTAJE_MAX) {
+    return `El porcentaje de descuento va de 1 a ${PORCENTAJE_MAX}.`;
+  }
   return null;
 }
 

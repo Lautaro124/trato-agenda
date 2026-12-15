@@ -93,10 +93,9 @@ export function DescuentoEfectivo({
   };
 
   return (
-    <div
-      role="group"
+    <fieldset
       aria-label="Descuento en efectivo"
-      className="flex flex-col gap-2"
+      className="m-0 min-w-0 border-0 p-0 flex flex-col gap-2"
     >
       <div className="flex flex-wrap items-end gap-2">
         <div className="w-[160px]">
@@ -136,17 +135,16 @@ export function DescuentoEfectivo({
         </p>
       )}
       {aviso && (
-        <p
-          role="status"
+        <output
           className={
             aviso.tono === "ok"
-              ? "text-[13px] text-success-text"
-              : "text-[13px] text-danger-text"
+              ? "block text-[13px] text-success-text"
+              : "block text-[13px] text-danger-text"
           }
         >
           {aviso.texto}
-        </p>
+        </output>
       )}
-    </div>
+    </fieldset>
   );
 }

@@ -380,13 +380,18 @@ export function recargoDeRenglon(
 }
 
 /** Para el asistente: "3, 6 o 12 cuotas sin interés", "3 cuotas: total $ 1.100; 6 cuotas: total $ 1.200". */
+/** "sin interés" o "con 20% de recargo". */
+function textoRecargo(recargoPorcentaje: number): string {
+  return recargoPorcentaje === 0 ? 'sin interés' : `con ${recargoPorcentaje}% de recargo`;
+}
+
 export function describirCuotas(cuotas: CuotasProducto, moneda: string = 'ARS'): string {
   if (cuotas.modo === 'precios') {
     return cuotas.planes.map((plan) => `${plan.cuotas} cuotas: total ${formatearMonto(plan.totalCentavos, moneda)}`).join('; ');
   }
   if (cuotas.modo === 'por_plan') {
     return cuotas.planes
-      .map((plan) => `${plan.cuotas} cuotas ${plan.recargoPorcentaje === 0 ? 'sin interés' : `con ${plan.recargoPorcentaje}% de recargo`}`)
+      .map((plan) => `${plan.cuotas} cuotas ${textoRecargo(plan.recargoPorcentaje)}`)
       .join('; ');
   }
   const lista =

@@ -85,10 +85,9 @@ export function SelectorAlcance({
         )}
       </div>
       {elegidos.length > 0 && (
-        <div
-          className="flex flex-wrap items-center gap-1.5"
+        <fieldset
           aria-label="Productos elegidos"
-          role="group"
+          className="m-0 min-w-0 border-0 p-0 flex flex-wrap items-center gap-1.5"
         >
           <span className="text-[12.5px] text-ink-secondary">Sólo para:</span>
           {elegidos.map((p) => (
@@ -116,7 +115,7 @@ export function SelectorAlcance({
           >
             Quitar todos
           </button>
-        </div>
+        </fieldset>
       )}
     </div>
   );
@@ -198,14 +197,7 @@ function DesplegableProductos({
           ],
     );
 
-  const resumen =
-    elegidos.length === 0
-      ? categoria
-        ? "Todos los de la categoría"
-        : "Todos los productos"
-      : elegidos.length === 1
-        ? elegidos[0].nombre
-        : `${elegidos.length} productos`;
+  const resumen = resumenDeElegidos(elegidos, categoria);
 
   return (
     <div ref={contenedor} className="relative">
@@ -228,10 +220,10 @@ function DesplegableProductos({
         </span>
       </button>
       {abierto && (
-        <div
-          role="dialog"
+        <dialog
+          open
           aria-label="Elegir productos"
-          className="absolute left-0 right-0 z-20 mt-1 flex flex-col rounded-md border border-line bg-card shadow-md"
+          className="m-0 mt-1 w-auto p-0 text-ink absolute left-0 right-0 z-20 flex flex-col rounded-md border border-line bg-card shadow-md"
         >
           <div className="border-b border-line p-2">
             <input
@@ -311,8 +303,19 @@ function DesplegableProductos({
               Listo
             </button>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );
+}
+
+/** Lo que dice el desplegable cerrado: todos, el producto elegido o cuántos. */
+function resumenDeElegidos(
+  elegidos: ProductoElegido[],
+  categoria: string | null,
+): string {
+  if (elegidos.length === 0)
+    return categoria ? "Todos los de la categoría" : "Todos los productos";
+  if (elegidos.length === 1) return elegidos[0].nombre;
+  return `${elegidos.length} productos`;
 }
