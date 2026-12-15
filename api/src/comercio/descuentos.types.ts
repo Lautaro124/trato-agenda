@@ -18,11 +18,14 @@ import {
   diaDeDesde,
   diaDeHasta,
   etiquetaDescuento,
+  LLEVA_MAX,
   TIPOS_DESCUENTO,
+  TIPOS_PROMOCION,
   type AlcanceDescuento,
   type DescuentoAplicado,
   type DescuentoParaAplicar,
   type TipoDescuento,
+  type TipoPromocion,
 } from './descuentos.rules.js';
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
@@ -58,8 +61,43 @@ export class DescuentoProductoDto {
   hasta?: string | null;
 }
 
-/** Body de `POST /descuentos` y `PUT /descuentos/:id`: una promo de todo el catálogo o de una categoría. */
-export class PromocionDto extends DescuentoProductoDto {
+/**
+ * Body de `POST /descuentos` y `PUT /descuentos/:id`: una promo de todo el
+ * catálogo o de una categoría. Además de porcentaje y monto, puede ser
+ * "llevá X, pagá Y" (`lleva` = X, `valor` = Y).
+ */
+export class PromocionDto {
+  @IsIn(TIPOS_PROMOCION)
+  tipo!: TipoPromocion;
+
+  /** Porcentaje, centavos o, en "lleva_paga", las unidades que se pagan; los topes los chequea problemaDeDescuento. */
+  @IsInt()
+  @Min(1)
+  @Max(PRECIO_MAX_PESOS * 100)
+  valor!: number;
+
+  /** Sólo en "lleva_paga": las unidades que se llevan. */
+  @IsOptional()
+  @ValidateIf((_, valor) => valor !== null)
+  @IsInt()
+  @Min(2)
+  @Max(LLEVA_MAX)
+  lleva?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  activo?: boolean;
+
+  @IsOptional()
+  @ValidateIf((_, valor) => valor !== null)
+  @Matches(DIA, { message: 'desde tiene que ser AAAA-MM-DD.' })
+  desde?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, valor) => valor !== null)
+  @Matches(DIA, { message: 'hasta tiene que ser AAAA-MM-DD.' })
+  hasta?: string | null;
+
   @IsString()
   @MinLength(2)
   @MaxLength(LARGO_NOMBRE_PROMOCION)
@@ -85,8 +123,10 @@ export type DescuentoPublico = {
   alcance: AlcanceDescuento;
   nombre: string;
   categoria: string | null;
-  tipo: TipoDescuento;
+  tipo: TipoPromocion;
   valor: number;
+  /** Sólo en "lleva_paga"; null en los demás. */
+  lleva: number | null;
   activo: boolean;
   desde: string | null;
   hasta: string | null;
@@ -100,8 +140,9 @@ export function aDescuentoPublico(descuento: Descuento, moneda: string = 'ARS'):
     alcance: alcanceDe(descuento),
     nombre: descuento.nombre,
     categoria: descuento.categoria,
-    tipo: descuento.tipo as TipoDescuento,
+    tipo: descuento.tipo as TipoPromocion,
     valor: descuento.valor,
+    lleva: descuento.lleva,
     activo: descuento.activo,
     desde: diaDeDesde(descuento.desde),
     hasta: diaDeHasta(descuento.hasta),

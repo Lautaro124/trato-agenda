@@ -16,15 +16,22 @@ function leerPorcentaje(texto: string): number | null {
 }
 
 /**
- * El descuento por pagar en efectivo (LAU-34), arriba de las promociones: es
- * del catálogo y no se suma a ellas. Guarda sólo este dato; el cobro sin link
- * se configura en Cuenta.
+ * El descuento por pagar en efectivo (LAU-34), en Promociones y cuotas: es
+ * del catálogo y no se suma a las promociones. Guarda sólo este dato; el
+ * cobro sin link se configura en Cuenta.
  */
-export function DescuentoEfectivo() {
-  const [guardado, setGuardado] = useState<number | null | undefined>(undefined);
+export function DescuentoEfectivo({
+  onGuardado,
+}: Readonly<{ onGuardado?: () => void }> = {}) {
+  const [guardado, setGuardado] = useState<number | null | undefined>(
+    undefined,
+  );
   const [texto, setTexto] = useState("");
   const [guardando, setGuardando] = useState(false);
-  const [aviso, setAviso] = useState<{ texto: string; tono: "ok" | "error" } | null>(null);
+  const [aviso, setAviso] = useState<{
+    texto: string;
+    tono: "ok" | "error";
+  } | null>(null);
 
   // Una respuesta de un efecto ya descartado (React corre el efecto dos veces en dev) no
   // pisa lo que el dueño empezó a escribir.
@@ -34,9 +41,20 @@ export function DescuentoEfectivo() {
       .then((condiciones) => {
         if (ctrl.cancelado) return;
         setGuardado(condiciones.descuentoEfectivoPorcentaje);
-        setTexto(condiciones.descuentoEfectivoPorcentaje === null ? "" : String(condiciones.descuentoEfectivoPorcentaje));
+        setTexto(
+          condiciones.descuentoEfectivoPorcentaje === null
+            ? ""
+            : String(condiciones.descuentoEfectivoPorcentaje),
+        );
       })
-      .catch(() => !ctrl.cancelado && setAviso({ texto: "No pudimos cargar el descuento en efectivo.", tono: "error" }));
+      .catch(
+        () =>
+          !ctrl.cancelado &&
+          setAviso({
+            texto: "No pudimos cargar el descuento en efectivo.",
+            tono: "error",
+          }),
+      );
     return () => {
       ctrl.cancelado = true;
     };
@@ -53,11 +71,21 @@ export function DescuentoEfectivo() {
     guardarCondicionesPago({ descuentoEfectivoPorcentaje: porcentaje })
       .then((nuevas) => {
         setGuardado(nuevas.descuentoEfectivoPorcentaje);
-        setAviso({ texto: "Listo: tu asistente ya ofrece este descuento.", tono: "ok" });
+        setAviso({
+          texto:
+            nuevas.descuentoEfectivoPorcentaje === null
+              ? "Listo: tu asistente ya no ofrece descuento en efectivo."
+              : "Listo: tu asistente ya ofrece este descuento.",
+          tono: "ok",
+        });
+        onGuardado?.();
       })
       .catch((e: unknown) =>
         setAviso({
-          texto: e instanceof ErrorDeApi ? e.message : "No pudimos guardar el descuento. Probá de nuevo.",
+          texto:
+            e instanceof ErrorDeApi
+              ? e.message
+              : "No pudimos guardar el descuento. Probá de nuevo.",
           tono: "error",
         }),
       )
@@ -65,11 +93,16 @@ export function DescuentoEfectivo() {
   };
 
   return (
-    <div role="group" aria-label="Descuento en efectivo" className="flex flex-col gap-2 border-b border-line pb-4">
-      <h3 className="text-[13.5px] font-semibold text-ink">Pago en efectivo</h3>
+    <fieldset
+      aria-label="Descuento en efectivo"
+      className="m-0 min-w-0 border-0 p-0 flex flex-col gap-2"
+    >
       <div className="flex flex-wrap items-end gap-2">
         <div className="w-[160px]">
-          <label htmlFor="descuento-efectivo" className="mb-1 block text-[12.5px] font-semibold text-ink-secondary">
+          <label
+            htmlFor="descuento-efectivo"
+            className="mb-1 block text-[12.5px] font-semibold text-ink-secondary"
+          >
             Descuento en efectivo (%)
           </label>
           <input
@@ -82,12 +115,18 @@ export function DescuentoEfectivo() {
             className="w-full rounded-md border border-line bg-card px-3 py-2 text-[14px] text-ink outline-none focus:border-[var(--color-semantic-border-focus)]"
           />
         </div>
-        <Button variant="secondary" size="sm" onClick={guardar} disabled={!hayCambios || guardando || problema !== null}>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={guardar}
+          disabled={!hayCambios || guardando || problema !== null}
+        >
           {guardando ? "Guardando…" : "Guardar descuento"}
         </Button>
       </div>
-      <p className="text-[12.5px] leading-[1.5] text-muted">
-        De 1% a {PORCENTAJE_MAX}%. Vale sólo pagando en efectivo y no se suma a tus promociones: se aplica el que más le
+      <p className="text-[12.5px] leading-[1.5] text-ink-secondary">
+        Vacío = sin descuento. De 1% a {PORCENTAJE_MAX}%. Vale sólo pagando en
+        efectivo y no se suma a tus promociones: se aplica el que más le
         conviene al cliente.
       </p>
       {hayCambios && problema && (
@@ -96,10 +135,16 @@ export function DescuentoEfectivo() {
         </p>
       )}
       {aviso && (
-        <p role="status" className={aviso.tono === "ok" ? "text-[13px] text-success-text" : "text-[13px] text-danger-text"}>
+        <output
+          className={
+            aviso.tono === "ok"
+              ? "block text-[13px] text-success-text"
+              : "block text-[13px] text-danger-text"
+          }
+        >
           {aviso.texto}
-        </p>
+        </output>
       )}
-    </div>
+    </fieldset>
   );
 }

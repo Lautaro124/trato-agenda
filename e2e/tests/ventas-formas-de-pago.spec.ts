@@ -3,20 +3,22 @@ import { expect, test } from './fixtures';
 import { crearAgenteVentasPorApi, nuevoProducto } from './ventas';
 
 test.describe('formas de pago del asistente de ventas (LAU-34)', () => {
-  test('el descuento en efectivo se configura en Productos y queda guardado', async ({ page, context, usuarioDev }) => {
+  test('el descuento en efectivo se configura en Promociones y cuotas y queda guardado', async ({ page, context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
     await crearAgenteVentasPorApi(context.request);
     await context.request.post(`${API_URL}/productos`, {
       data: { codigo: 'MATE-E2E', nombre: 'Mate', precioCentavos: 100_000 },
     });
 
-    // El paso del Home arranca pendiente y lleva a Productos.
+    // El paso del Home arranca pendiente y lleva a Promociones y cuotas.
     await page.goto('/inicio');
     const tienda = page.getByRole('region', { name: 'Tu tienda' });
     await expect(tienda.getByText('Definí el pago en efectivo (pendiente)')).toBeVisible();
     await tienda.getByRole('link', { name: 'Configurar' }).click();
-    await page.waitForURL('**/productos');
-    const grupo = page.getByRole('region', { name: 'Promociones' }).getByRole('group', { name: 'Descuento en efectivo' });
+    await page.waitForURL('**/promociones');
+    await page.getByRole('button', { name: 'Nueva promoción' }).click();
+    await page.getByRole('button', { name: /^Pago en efectivo/ }).click();
+    const grupo = page.getByRole('group', { name: 'Descuento en efectivo' });
 
     await grupo.getByLabel('Descuento en efectivo (%)').fill('10');
     await grupo.getByRole('button', { name: 'Guardar descuento' }).click();
@@ -27,6 +29,9 @@ test.describe('formas de pago del asistente de ventas (LAU-34)', () => {
     expect(await res.json()).toEqual({ descuentoEfectivoPorcentaje: 10, cobroManual: null });
 
     await page.reload();
+    const lista = page.getByRole('list', { name: 'Promociones y cuotas de la cuenta' });
+    await expect(lista.getByText('10% off pagando en efectivo.')).toBeVisible();
+    await lista.getByRole('button', { name: 'Editar Pago en efectivo' }).click();
     await expect(grupo.getByLabel('Descuento en efectivo (%)')).toHaveValue('10');
 
     await page.goto('/inicio');

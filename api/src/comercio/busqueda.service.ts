@@ -11,7 +11,8 @@ import {
   type Moneda,
   type Ranking,
 } from './catalogo.rules.js';
-import { leerCuotasProducto, type CuotasProducto } from './condiciones-pago.rules.js';
+import { cuotasEfectivas, type CuotasProducto } from './condiciones-pago.rules.js';
+import { cuotasPromocionesActivas } from './cuotas-promociones.types.js';
 import { describirPreguntas, leerPreguntas, preguntasDe } from './preguntas-pedido.rules.js';
 import { mejorDescuento, type DescuentoAplicado } from './descuentos.rules.js';
 import { descuentosActivos } from './descuentos.types.js';
@@ -239,7 +240,7 @@ export class BusquedaService {
     reservadasDadas?: Map<string, number>,
   ): Promise<ProductoEncontrado[]> {
     if (ids.length === 0) return [];
-    const [productos, descuentos, configPreguntas] = await Promise.all([
+    const [productos, descuentos, configPreguntas, promocionesCuotas] = await Promise.all([
       this.prisma.producto.findMany({
         where: { id: { in: ids }, userId, activo: true },
         // Sólo si existe: los bytes nunca vienen en una búsqueda.
@@ -247,6 +248,7 @@ export class BusquedaService {
       }),
       descuentosActivos(this.prisma, userId, ids),
       this.prisma.configuracionPreguntas.findUnique({ where: { userId }, select: { preguntas: true } }),
+      cuotasPromocionesActivas(this.prisma, userId),
     ]);
     const todasLasPreguntas = leerPreguntas(configPreguntas?.preguntas);
     const ahora = new Date();
@@ -276,7 +278,7 @@ export class BusquedaService {
           precioCentavos: producto.precioCentavos,
           precioFinalCentavos: descuento?.precioFinalCentavos ?? producto.precioCentavos,
           descuento,
-          cuotas: leerCuotasProducto(producto.cuotas, producto.precioCentavos, producto.moneda),
+          cuotas: cuotasEfectivas(producto, promocionesCuotas),
           preguntas: describirPreguntas(preguntasDe(todasLasPreguntas, producto.id), todasLasPreguntas) || null,
           hayStock: hayStock(producto, 1, reservadasProducto),
           stock: describirStock(producto, reservadasProducto),

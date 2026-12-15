@@ -25,22 +25,24 @@ import {
   type Entrega,
 } from './datos-cliente.rules.js';
 import {
+  cuotasEfectivas,
   cuotasEnComun,
   descuentoEfectivo,
   leerCondiciones,
-  leerCuotasProducto,
   problemaDeFormaDePago,
   recargoDeRenglon,
   valorDeCuota,
   type CondicionesPago,
   type CuotasProducto,
+  type CuotasPromocionParaAplicar,
   type FormaDePago,
 } from './condiciones-pago.rules.js';
+import { cuotasPromocionesActivas } from './cuotas-promociones.types.js';
 import { CuentaMercadoPagoService } from './cuenta-mercadopago.service.js';
 import { tomarChat } from '../chats/atencion.js';
 import { SubscriptionService } from '../subscription/subscription.service.js';
 import { HorarioAtencionService } from '../horario-atencion/horario-atencion.service.js';
-import { mejorDescuento, type DescuentoParaAplicar } from './descuentos.rules.js';
+import { mejorPrecioDeRenglon, type DescuentoParaAplicar } from './descuentos.rules.js';
 import { descuentosActivos } from './descuentos.types.js';
 import { reservadasPorProducto } from './reservas.js';
 import {
@@ -155,7 +157,8 @@ export type CotizacionFormasDePago = {
 
 /**
  * Los renglones de un pedido con el precio que se cobra: el de lista con el
- * mejor descuento vigente de `descuentos`. Nunca los manda el modelo.
+ * mejor descuento vigente de `descuentos` (por unidad o "llevá X, pagá Y",
+ * mejorPrecioDeRenglon). Nunca los manda el modelo.
  */
 function renglonesConPrecio(
   items: ItemPedido[],
@@ -166,23 +169,23 @@ function renglonesConPrecio(
 ) {
   return items.map((item) => {
     const producto = porId.get(item.productoId) as ProductoConPrecio;
-    const descuento = mejorDescuento(
+    const precio = mejorPrecioDeRenglon(
       descuentos,
       { id: producto.id, categoria: producto.categoria, moneda },
       producto.precioCentavos,
+      item.cantidad,
       ahora,
     );
-    const unitario = descuento?.precioFinalCentavos ?? producto.precioCentavos;
     return {
       productoId: producto.id,
       codigo: producto.codigo,
       nombreProducto: producto.nombre,
-      precioUnitarioCentavos: unitario,
+      precioUnitarioCentavos: precio.precioUnitarioCentavos,
       cantidad: item.cantidad,
-      subtotalCentavos: unitario * item.cantidad,
+      subtotalCentavos: precio.subtotalCentavos,
       precioListaCentavos: producto.precioCentavos,
-      descuentoCentavos: descuento?.descuentoCentavos ?? 0,
-      descuentoEtiqueta: descuento ? [descuento.etiqueta, descuento.nombre].filter(Boolean).join(' · ') : null,
+      descuentoCentavos: precio.descuentoCentavos,
+      descuentoEtiqueta: precio.descuentoEtiqueta,
     };
   });
 }
@@ -197,13 +200,15 @@ function sumaDe(renglones: Array<{ subtotalCentavos: number }>): number {
   return renglones.reduce((suma, renglon) => suma + renglon.subtotalCentavos, 0);
 }
 
-/** Las cuotas de cada producto de un pedido, ya validadas contra su precio y su moneda. */
+/**
+ * Las cuotas de cada producto de un pedido: las propias, validadas contra su
+ * precio y su moneda, o las de las promociones de cuotas que le tocan.
+ */
 function cuotasPorProducto(
-  productos: Array<{ id: string; cuotas: unknown; precioCentavos: number; moneda: string }>,
+  productos: Array<{ id: string; cuotas: unknown; precioCentavos: number; moneda: string; categoria: string | null }>,
+  promociones: CuotasPromocionParaAplicar[],
 ): Map<string, CuotasProducto | null> {
-  return new Map(
-    productos.map((producto) => [producto.id, leerCuotasProducto(producto.cuotas, producto.precioCentavos, producto.moneda)]),
-  );
+  return new Map(productos.map((producto) => [producto.id, cuotasEfectivas(producto, promociones)]));
 }
 
 /** Lo que suma pagar el pedido en ese plan: el recargo de cada renglón. */
@@ -325,13 +330,25 @@ export class VentasService {
    * producto, con su recargo, y no las que la cuenta de Mercado Pago ofrezca.
    */
   crearPreferencia(accessToken: string, venta: VentaConItems, venceAt: Date): Promise<Preferencia> {
-    const items = venta.items.map((item) => ({
-      id: item.productoId ?? item.codigo,
-      title: item.nombreProducto.slice(0, 250),
-      quantity: item.cantidad,
-      unit_price: item.precioUnitarioCentavos / 100,
-      currency_id: venta.moneda,
-    }));
+    // Con un "llevá X, pagá Y" el subtotal puede no ser unitario × cantidad: ese
+    // renglón va como uno solo por su subtotal, así el link cobra lo justo.
+    const items = venta.items.map((item) =>
+      item.precioUnitarioCentavos * item.cantidad === item.subtotalCentavos
+        ? {
+            id: item.productoId ?? item.codigo,
+            title: item.nombreProducto.slice(0, 250),
+            quantity: item.cantidad,
+            unit_price: item.precioUnitarioCentavos / 100,
+            currency_id: venta.moneda,
+          }
+        : {
+            id: item.productoId ?? item.codigo,
+            title: `${item.cantidad} × ${item.nombreProducto}`.slice(0, 250),
+            quantity: 1,
+            unit_price: item.subtotalCentavos / 100,
+            currency_id: venta.moneda,
+          },
+    );
     // El recargo del plan va como un renglón más, así los renglones suman el total.
     if (venta.recargoCentavos > 0) {
       items.push({
@@ -373,14 +390,15 @@ export class VentasService {
     if (monedas.size > 1) throw new PedidoRechazadoError(PEDIDO_CON_DOS_MONEDAS);
     const moneda: Moneda = monedas.has('USD') ? 'USD' : 'ARS';
 
-    const [descuentos, fila] = await Promise.all([
+    const [descuentos, fila, promocionesCuotas] = await Promise.all([
       descuentosActivos(this.prisma, userId, productos.map((producto) => producto.id)),
       this.prisma.condicionesPago.findUnique({ where: { userId } }),
+      cuotasPromocionesActivas(this.prisma, userId),
     ]);
     const condiciones = leerCondiciones(fila);
     const renglones = renglonesConPrecio(items, porId, descuentos, moneda, ahora);
     const contado = sumaDe(renglones);
-    const cuotas = cuotasPorProducto(productos);
+    const cuotas = cuotasPorProducto(productos, promocionesCuotas);
     const enComun = moneda === 'ARS' ? cuotasEnComun([...cuotas.values()]) : [];
     const efectivo =
       condiciones.descuentoEfectivoPorcentaje === null
@@ -458,7 +476,7 @@ export class VentasService {
       );
     }
     // Las cuotas salen de la misma lectura que los precios, no de la cotización.
-    const cuotasDe = cuotasPorProducto(productos);
+    const cuotasDe = cuotasPorProducto(productos, await cuotasPromocionesActivas(tx, input.userId));
     // Las preguntas se leen en la misma transacción: se responden las que el dueño tiene hoy.
     // El dueño que carga el trato a mano ya habló con el cliente: no se le exigen las respuestas.
     let respondidas: RespuestasEvaluadas = { globales: [], porProducto: new Map(), notas: [] };

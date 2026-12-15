@@ -13,6 +13,10 @@ import { ConciliacionService } from './conciliacion.service.js';
 import { CondicionesPagoController } from './condiciones-pago.controller.js';
 import { CondicionesPagoService } from './condiciones-pago.service.js';
 import { CuentaMercadoPagoService } from './cuenta-mercadopago.service.js';
+import { CuotasPromocionesController } from './cuotas-promociones.controller.js';
+import { CuotasPromocionesService } from './cuotas-promociones.service.js';
+import { PromocionesController } from './promociones.controller.js';
+import { PromocionesService } from './promociones.service.js';
 import { DecisionesClient } from './decisiones.client.js';
 import { DescuentosController } from './descuentos.controller.js';
 import { DescuentosService } from './descuentos.service.js';
@@ -52,6 +56,8 @@ import { VisionClient } from './vision.client.js';
   controllers: [
     ProductosController,
     DescuentosController,
+    CuotasPromocionesController,
+    PromocionesController,
     VentasController,
     MercadoPagoController,
     CondicionesPagoController,
@@ -62,6 +68,8 @@ import { VisionClient } from './vision.client.js';
   providers: [
     ProductosService,
     DescuentosService,
+    CuotasPromocionesService,
+    PromocionesService,
     BusquedaService,
     EmbeddingsClient,
     IndexadorService,

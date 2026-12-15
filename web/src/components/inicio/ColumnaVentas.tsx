@@ -70,8 +70,8 @@ export function ColumnaVentas() {
       detalle:
         formasDePago.length > 0
           ? `Tu asistente ofrece: ${formasDePago.join(", ")}.`
-          : "El descuento por pagar en efectivo. Las cuotas se configuran en cada producto.",
-      href: "/productos",
+          : "El descuento por pagar en efectivo, en Promociones y cuotas.",
+      href: "/promociones",
       accion: formasDePago.length > 0 ? "Cambiar" : "Configurar",
     },
   ];
