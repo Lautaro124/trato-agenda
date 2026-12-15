@@ -4,6 +4,7 @@ import { HorarioAtencionModule } from '../horario-atencion/horario-atencion.modu
 import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { PerformanceModule } from '../performance/performance.module.js';
 import { SubscriptionModule } from '../subscription/subscription.module.js';
+import { OpenRouterClient } from '../agents/openrouter.client.js';
 import { AnunciosController } from './anuncios.controller.js';
 import { AnunciosService } from './anuncios.service.js';
 import { AtencionPedidosService } from './atencion-pedidos.service.js';
@@ -21,6 +22,7 @@ import { PreguntasController } from './preguntas.controller.js';
 import { PreguntasService } from './preguntas.service.js';
 import { RecomendacionesController } from './recomendaciones.controller.js';
 import { RecomendacionesService } from './recomendaciones.service.js';
+import { AprendizajeRecomendacionesService } from './aprendizaje-recomendaciones.service.js';
 import { EmbeddingsClient } from './embeddings.client.js';
 import { IndexadorService } from './indexador.service.js';
 import { ProductosController } from './productos.controller.js';
@@ -76,6 +78,9 @@ import { VisionClient } from './vision.client.js';
     VisionClient,
     PreguntasService,
     RecomendacionesService,
+    AprendizajeRecomendacionesService,
+    // Sólo depende de la configuración: se provee acá en vez de importar AgentsModule entero (como importación).
+    OpenRouterClient,
   ],
   exports: [
     BusquedaService,

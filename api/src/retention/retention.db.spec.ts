@@ -249,4 +249,47 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     expect(por.get(nueva.id)).toMatchObject({ texto: '¿Hacen envíos?' });
     expect(por.get(deDesligado.id)).toMatchObject({ texto: null, tema: 'envio' });
   });
+  it('las necesidades pierden el texto a los 90 días; los grupos viejos sin responder se borran y los respondidos pierden los ejemplos', async () => {
+    const conversation = await prisma.conversation.create({
+      data: { userId: dueno.id, remoteJid: '5491100000003@s.whatsapp.net' },
+    });
+    const vieja = await prisma.etapaChat.create({ data: { userId: dueno.id, conversationId: conversation.id } });
+    const nueva = await prisma.etapaChat.create({ data: { userId: dueno.id, conversationId: null } });
+    const otraConversation = await prisma.conversation.create({
+      data: { userId: dueno.id, remoteJid: '5491100000004@s.whatsapp.net' },
+    });
+    const otraNueva = await prisma.etapaChat.create({ data: { userId: dueno.id, conversationId: otraConversation.id } });
+    const necesidad = (etapaChatId: string, createdAt: Date) =>
+      prisma.necesidadChat.create({
+        data: { userId: dueno.id, etapaChatId, texto: 'Tiene mascotas', ejemplo: 'Tengo gatos', compro: true, productos: [], createdAt },
+      });
+    const deVieja = await necesidad(vieja.id, pasado(DIAS_RETENCION_MENSAJES));
+    const deDesligado = await necesidad(nueva.id, reciente(DIAS_RETENCION_MENSAJES));
+    const deNueva = await necesidad(otraNueva.id, reciente(DIAS_RETENCION_MENSAJES));
+    const grupo = (estado: string, ultimoChatAt: Date) =>
+      prisma.grupoNecesidad.create({ data: { userId: dueno.id, necesidad: 'Tiene mascotas', estado, ejemplos: ['Tengo gatos'], ultimoChatAt } });
+    const abiertoViejo = await grupo('en_camino', pasado(DIAS_RETENCION_MENSAJES));
+    const sugeridoViejo = await grupo('sugerida', pasado(DIAS_RETENCION_MENSAJES));
+    const abiertoNuevo = await grupo('en_camino', reciente(DIAS_RETENCION_MENSAJES));
+    const descartadoViejo = await grupo('descartada', pasado(DIAS_RETENCION_MENSAJES));
+
+    await servicio['purgarNecesidades'](AHORA);
+
+    const necesidades = new Map(
+      (await prisma.necesidadChat.findMany({ where: { id: { in: [deVieja.id, deDesligado.id, deNueva.id] } } })).map((f) => [f.id, f]),
+    );
+    expect(necesidades.get(deVieja.id)).toMatchObject({ texto: null, ejemplo: null, compro: true });
+    expect(necesidades.get(deDesligado.id)).toMatchObject({ texto: null, ejemplo: null });
+    expect(necesidades.get(deNueva.id)).toMatchObject({ texto: 'Tiene mascotas', ejemplo: 'Tengo gatos' });
+    const grupos = new Map(
+      (
+        await prisma.grupoNecesidad.findMany({
+          where: { id: { in: [abiertoViejo.id, sugeridoViejo.id, abiertoNuevo.id, descartadoViejo.id] } },
+        })
+      ).map((f) => [f.id, f]),
+    );
+    expect([...grupos.keys()].sort()).toEqual([abiertoNuevo.id, descartadoViejo.id].sort());
+    expect(grupos.get(abiertoNuevo.id)?.ejemplos).toEqual(['Tengo gatos']);
+    expect(grupos.get(descartadoViejo.id)).toMatchObject({ ejemplos: [], necesidad: 'Tiene mascotas' });
+  });
 });

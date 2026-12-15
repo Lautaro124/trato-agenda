@@ -123,6 +123,73 @@ export function probarRecomendacion(mensaje: string) {
   );
 }
 
+/**
+ * Recomendaciones aprendidas de los chats. Espejo de `AprendizajePublico` en la
+ * API (comercio/aprendizaje-recomendaciones.service.ts).
+ */
+export type SugerenciaAprendida = {
+  id: string;
+  necesidad: string;
+  ejemplos: string[];
+  chats: number;
+  compras: number;
+  productos: Array<{ id: string; nombre: string; pedidos: number }>;
+  /** La regla que se agrega al aceptarla; null si sus productos ya no están en el catálogo. */
+  regla: Recomendacion | null;
+};
+
+export type NecesidadEnCamino = {
+  id: string;
+  necesidad: string;
+  chats: number;
+  compras: number;
+  faltan: { chats: number; compras: number };
+};
+
+/** Una regla que nació de una sugerencia aceptada. */
+export type ReglaAprendida = {
+  reglaId: string;
+  /** "aprendiendo": suma ejemplos y productos de los chats; "editada": la cambiaste y ya no se toca. */
+  estado: "aprendiendo" | "editada";
+  por: "dueno" | "autopiloto";
+  chats: number;
+  compras: number;
+};
+
+export type Aprendizaje = {
+  sugeridas: SugerenciaAprendida[];
+  enCamino: NecesidadEnCamino[];
+  aprendidas: ReglaAprendida[];
+  autopiloto: boolean;
+};
+
+export const APRENDIZAJE_VACIO: Aprendizaje = { sugeridas: [], enCamino: [], aprendidas: [], autopiloto: false };
+
+export function obtenerAprendizaje(): Promise<Aprendizaje> {
+  return apiFetch("/recomendaciones/aprendizaje").then((res) => json<Aprendizaje>(res));
+}
+
+export function aceptarSugerencia(id: string, activar: boolean) {
+  return apiFetch(`/recomendaciones/aprendizaje/${encodeURIComponent(id)}/aceptar`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ activar }),
+  }).then((res) => json<{ configuracion: ConfiguracionRecomendaciones; reglaId: string }>(res));
+}
+
+export function cambiarAutopiloto(activo: boolean): Promise<Aprendizaje> {
+  return apiFetch("/recomendaciones/aprendizaje/autopiloto", {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ activo }),
+  }).then((res) => json<Aprendizaje>(res));
+}
+
+export async function descartarSugerencia(id: string): Promise<void> {
+  const res = await apiFetch(`/recomendaciones/aprendizaje/${encodeURIComponent(id)}/descartar`, { method: "POST" });
+  if (!res.ok) await json<unknown>(res);
+}
+
 export function nuevoIdRecomendacion(): string {
   return `r${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
 }

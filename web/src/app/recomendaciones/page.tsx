@@ -7,6 +7,7 @@ import type { ProductoElegible } from "@/components/preguntas/EditorPregunta";
 import { INPUT, LABEL } from "@/components/productos/EditorProducto";
 import { EditorRecomendacion } from "@/components/recomendaciones/EditorRecomendacion";
 import { ProbadorRecomendaciones } from "@/components/recomendaciones/ProbadorRecomendaciones";
+import { SugerenciasAprendidas } from "@/components/recomendaciones/SugerenciasAprendidas";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useAvisos } from "@/components/ui/Avisos";
@@ -19,9 +20,12 @@ import {
   MAX_RECOMENDACIONES,
   conPropiedades,
   guardarRecomendaciones,
+  APRENDIZAJE_VACIO,
+  obtenerAprendizaje,
   obtenerRecomendaciones,
   problemaDe,
   recomendacionNueva,
+  type Aprendizaje,
   type ConfiguracionRecomendaciones,
   type Recomendacion,
 } from "@/lib/recomendaciones";
@@ -106,9 +110,14 @@ function Recomendaciones() {
   const guardarArriba = useMediaQuery("(min-width: 768px)");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aprendizaje, setAprendizaje] = useState<Aprendizaje>(APRENDIZAJE_VACIO);
 
   useEffect(() => {
     let vigente = true;
+    // Lo aprendido es un extra: si falla, la pantalla sigue andando sin las sugerencias.
+    obtenerAprendizaje()
+      .then((datos) => vigente && setAprendizaje(datos))
+      .catch(() => undefined);
     Promise.all([obtenerRecomendaciones(), obtenerPreguntas(), todosLosProductos()])
       .then(([config, lista, catalogo]) => {
         if (!vigente) return;
@@ -207,6 +216,44 @@ function Recomendaciones() {
 
   const probador = <ProbadorRecomendaciones hayCambios={hayCambios} />;
 
+  const aprendidas = new Map(aprendizaje.aprendidas.map((aprendida) => [aprendida.reglaId, aprendida]));
+  const sugerencias = (
+    <SugerenciasAprendidas
+      aprendizaje={aprendizaje}
+      hayCambios={hayCambios}
+      alAceptar={(sugerenciaId, guardadaAhora, reglaId) => {
+        setConfiguracion(guardadaAhora);
+        setGuardada(JSON.stringify(guardadaAhora));
+        setElegida(reglaId);
+        setAprendizaje((actual) => {
+          const sugerida = actual.sugeridas.find((s) => s.id === sugerenciaId);
+          return {
+            ...actual,
+            sugeridas: actual.sugeridas.filter((s) => s.id !== sugerenciaId),
+            aprendidas: [
+              ...actual.aprendidas,
+              { reglaId, estado: "aprendiendo", por: "dueno", chats: sugerida?.chats ?? 0, compras: sugerida?.compras ?? 0 },
+            ],
+          };
+        });
+      }}
+      alCambiar={(nuevo) => {
+        setAprendizaje(nuevo);
+        // Si el autopiloto activó alguna, la lista de reglas cambió en el servidor.
+        // Sólo se llega acá sin cambios sin guardar (el autopiloto no se prende con cambios pendientes).
+        if (nuevo.aprendidas.length !== aprendizaje.aprendidas.length) {
+          void obtenerRecomendaciones().then((config) => {
+            setConfiguracion(config);
+            setGuardada(JSON.stringify(config));
+          });
+        }
+      }}
+      alDescartar={(sugerenciaId) =>
+        setAprendizaje((actual) => ({ ...actual, sugeridas: actual.sugeridas.filter((s) => s.id !== sugerenciaId) }))
+      }
+    />
+  );
+
   return (
     <main className="flex w-full flex-1 flex-col gap-6 px-4 pt-6 pb-28 md:px-6 md:pt-8 md:pb-16 xl:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -233,6 +280,8 @@ function Recomendaciones() {
           )}
         </div>
       </div>
+
+      <div className={cn(editandoEnCelular && "max-md:hidden")}>{sugerencias}</div>
 
       {reglas.length === 0 ? (
         <section className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-line-strong bg-card p-6">
@@ -294,6 +343,11 @@ function Recomendaciones() {
                             <Badge tone={regla.activa ? "success" : "neutral"}>{regla.activa ? "Activa" : "Pausada"}</Badge>
                             <Badge tone={regla.disparador.tipo === "consulta" ? "info" : "primary"}>{cuando.etiqueta}</Badge>
                             <Badge>{alcance}</Badge>
+                            {aprendidas.get(regla.id)?.estado === "aprendiendo" && (
+                              <Badge tone="info">Aprende de tus chats</Badge>
+                            )}
+                            {aprendidas.get(regla.id)?.estado === "editada" && <Badge tone="info">Sugerida por Trato</Badge>}
+                            {aprendidas.get(regla.id)?.por === "autopiloto" && <Badge tone="warning">Activada por el autopiloto</Badge>}
                           </span>
                           <span className="line-clamp-2 text-[12.5px] text-ink-secondary">
                             {cuando.detalle} · {ETIQUETA_ACCION[regla.accion.tipo]}

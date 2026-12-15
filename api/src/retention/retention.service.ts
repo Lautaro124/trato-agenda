@@ -60,6 +60,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       const sugerencias = await this.purgarSugerencias();
       const performance = await this.desligarPerformance();
       const preguntas = await this.purgarPreguntas();
+      const necesidades = await this.purgarNecesidades();
       const envios = await this.purgarConsultasEnvio();
       const recibidos = await this.purgarMensajesRecibidos();
       const enviados = await this.purgarMensajesEnviados();
@@ -74,6 +75,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         sugerencias > 0 ||
         performance > 0 ||
         preguntas > 0 ||
+        necesidades > 0 ||
         envios > 0 ||
         recibidos > 0 ||
         enviados > 0 ||
@@ -84,7 +86,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
           `Retención: ${mensajes} mensajes borrados, ${anonimizadas} conversaciones anonimizadas, ` +
             `${ventas} ventas anonimizadas, ${avisos} avisos borrados, ${altas} altas sin terminar descartadas, ` +
             `${sugerencias} sugerencias ya enviadas borradas, ${performance} registros de performance desligados, ` +
-            `${preguntas} preguntas de clientes sin texto, ${envios} consultas de envío sin resolver borradas, ` +
+            `${preguntas} preguntas de clientes sin texto, ${necesidades} necesidades de clientes purgadas, ${envios} consultas de envío sin resolver borradas, ` +
             `${recibidos} ids de mensajes recibidos borrados, ` +
             `${enviados} mensajes enviados para citas borrados, ` +
             `${verificaciones} verificaciones de email vencidas borradas, ` +
@@ -251,6 +253,32 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       data: { texto: null },
     });
     return count;
+  }
+
+  /**
+   * Recomendaciones aprendidas: el texto de la necesidad de cada chat (ya
+   * saneado) dura lo mismo que las preguntas, `DIAS_RETENCION_MENSAJES` o
+   * hasta que el chat se desliga. Un grupo sin chats nuevos en ese plazo que
+   * el dueño no respondió se borra; uno aceptado, editado o descartado pierde los
+   * ejemplos y conserva la necesidad general, para no volver a proponerlo.
+   */
+  private async purgarNecesidades(ahora: Date = new Date()): Promise<number> {
+    const limite = fechaLimite(DIAS_RETENCION_MENSAJES, ahora);
+    const textos = await this.prisma.necesidadChat.updateMany({
+      where: {
+        OR: [{ texto: { not: null } }, { ejemplo: { not: null } }],
+        AND: [{ OR: [{ createdAt: { lt: limite } }, { etapaChat: { conversationId: null } }] }],
+      },
+      data: { texto: null, ejemplo: null },
+    });
+    const abiertos = await this.prisma.grupoNecesidad.deleteMany({
+      where: { estado: { in: ['en_camino', 'sugerida'] }, ultimoChatAt: { lt: limite } },
+    });
+    const cerrados = await this.prisma.grupoNecesidad.updateMany({
+      where: { estado: { in: ['aceptada', 'editada', 'descartada'] }, ultimoChatAt: { lt: limite }, NOT: { ejemplos: { equals: [] } } },
+      data: { ejemplos: [] },
+    });
+    return textos.count + abiertos.count + cerrados.count;
   }
 
   /**
