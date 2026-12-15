@@ -7,6 +7,7 @@ import type { ProductoElegible } from "@/components/preguntas/EditorPregunta";
 import { INPUT, LABEL } from "@/components/productos/EditorProducto";
 import { EditorRecomendacion } from "@/components/recomendaciones/EditorRecomendacion";
 import { ProbadorRecomendaciones } from "@/components/recomendaciones/ProbadorRecomendaciones";
+import { SugerenciasAprendidas } from "@/components/recomendaciones/SugerenciasAprendidas";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useAvisos } from "@/components/ui/Avisos";
@@ -19,9 +20,11 @@ import {
   MAX_RECOMENDACIONES,
   conPropiedades,
   guardarRecomendaciones,
+  obtenerAprendizaje,
   obtenerRecomendaciones,
   problemaDe,
   recomendacionNueva,
+  type Aprendizaje,
   type ConfiguracionRecomendaciones,
   type Recomendacion,
 } from "@/lib/recomendaciones";
@@ -106,9 +109,14 @@ function Recomendaciones() {
   const guardarArriba = useMediaQuery("(min-width: 768px)");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aprendizaje, setAprendizaje] = useState<Aprendizaje>({ sugeridas: [], enCamino: [], aprendidas: [] });
 
   useEffect(() => {
     let vigente = true;
+    // Lo aprendido es un extra: si falla, la pantalla sigue andando sin las sugerencias.
+    obtenerAprendizaje()
+      .then((datos) => vigente && setAprendizaje(datos))
+      .catch(() => undefined);
     Promise.all([obtenerRecomendaciones(), obtenerPreguntas(), todosLosProductos()])
       .then(([config, lista, catalogo]) => {
         if (!vigente) return;
@@ -207,6 +215,27 @@ function Recomendaciones() {
 
   const probador = <ProbadorRecomendaciones hayCambios={hayCambios} />;
 
+  const aprendidas = new Set(aprendizaje.aprendidas);
+  const sugerencias = (
+    <SugerenciasAprendidas
+      aprendizaje={aprendizaje}
+      hayCambios={hayCambios}
+      alAceptar={(sugerenciaId, guardadaAhora, reglaId) => {
+        setConfiguracion(guardadaAhora);
+        setGuardada(JSON.stringify(guardadaAhora));
+        setElegida(reglaId);
+        setAprendizaje((actual) => ({
+          ...actual,
+          sugeridas: actual.sugeridas.filter((s) => s.id !== sugerenciaId),
+          aprendidas: [...actual.aprendidas, reglaId],
+        }));
+      }}
+      alDescartar={(sugerenciaId) =>
+        setAprendizaje((actual) => ({ ...actual, sugeridas: actual.sugeridas.filter((s) => s.id !== sugerenciaId) }))
+      }
+    />
+  );
+
   return (
     <main className="flex w-full flex-1 flex-col gap-6 px-4 pt-6 pb-28 md:px-6 md:pt-8 md:pb-16 xl:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -233,6 +262,10 @@ function Recomendaciones() {
           )}
         </div>
       </div>
+
+      {(aprendizaje.sugeridas.length > 0 || aprendizaje.enCamino.length > 0) && (
+        <div className={cn(editandoEnCelular && "max-md:hidden")}>{sugerencias}</div>
+      )}
 
       {reglas.length === 0 ? (
         <section className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-line-strong bg-card p-6">
@@ -294,6 +327,7 @@ function Recomendaciones() {
                             <Badge tone={regla.activa ? "success" : "neutral"}>{regla.activa ? "Activa" : "Pausada"}</Badge>
                             <Badge tone={regla.disparador.tipo === "consulta" ? "info" : "primary"}>{cuando.etiqueta}</Badge>
                             <Badge>{alcance}</Badge>
+                            {aprendidas.has(regla.id) && <Badge tone="info">Sugerida por Trato</Badge>}
                           </span>
                           <span className="line-clamp-2 text-[12.5px] text-ink-secondary">
                             {cuando.detalle} · {ETIQUETA_ACCION[regla.accion.tipo]}

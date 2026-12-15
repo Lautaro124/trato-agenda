@@ -123,6 +123,48 @@ export function probarRecomendacion(mensaje: string) {
   );
 }
 
+/**
+ * Recomendaciones aprendidas de los chats. Espejo de `AprendizajePublico` en la
+ * API (comercio/aprendizaje-recomendaciones.service.ts).
+ */
+export type SugerenciaAprendida = {
+  id: string;
+  necesidad: string;
+  ejemplos: string[];
+  chats: number;
+  compras: number;
+  productos: Array<{ id: string; nombre: string; pedidos: number }>;
+  /** La regla que se agrega al aceptarla; null si sus productos ya no están en el catálogo. */
+  regla: Recomendacion | null;
+};
+
+export type NecesidadEnCamino = {
+  id: string;
+  necesidad: string;
+  chats: number;
+  compras: number;
+  faltan: { chats: number; compras: number };
+};
+
+export type Aprendizaje = { sugeridas: SugerenciaAprendida[]; enCamino: NecesidadEnCamino[]; aprendidas: string[] };
+
+export function obtenerAprendizaje(): Promise<Aprendizaje> {
+  return apiFetch("/recomendaciones/aprendizaje").then((res) => json<Aprendizaje>(res));
+}
+
+export function aceptarSugerencia(id: string, activar: boolean) {
+  return apiFetch(`/recomendaciones/aprendizaje/${encodeURIComponent(id)}/aceptar`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ activar }),
+  }).then((res) => json<{ configuracion: ConfiguracionRecomendaciones; reglaId: string }>(res));
+}
+
+export async function descartarSugerencia(id: string): Promise<void> {
+  const res = await apiFetch(`/recomendaciones/aprendizaje/${encodeURIComponent(id)}/descartar`, { method: "POST" });
+  if (!res.ok) await json<unknown>(res);
+}
+
 export function nuevoIdRecomendacion(): string {
   return `r${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
 }

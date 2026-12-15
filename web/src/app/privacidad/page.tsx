@@ -301,6 +301,19 @@ export default function PrivacidadPage() {
             en una frase corta, su tema, el producto si era sobre uno y si quedó contestada.
           </p>
           <p>
+            Para sugerirte recomendaciones, cuando un chat de ventas termina en un pedido, o queda
+            quieto dos días después de que el cliente vio productos, mandamos una sola vez al mismo
+            modelo, con el mismo filtro y la misma configuración de no retención, los últimos mensajes
+            de texto de ese chat y los nombres de los productos que pidió. El modelo escribe en una
+            frase general qué necesitaba el cliente (por ejemplo, «busca un sillón que resista
+            mascotas») y cómo lo dijo, reescrito sin datos personales. Cuando varios chats de tu
+            cuenta cuentan lo mismo, te mostramos esa necesidad con cuántos chats la contaron,
+            cuántos compraron y qué productos pidieron, para que decidas si la convertís en una
+            recomendación. Nada se activa sin que lo aceptes. Lo que sale de tus chats sólo se usa
+            para configurar tu propio asistente: no se mezcla con el de otras cuentas ni se usa para
+            entrenar o mejorar ningún modelo.
+          </p>
+          <p>
             <Fuerte>Datos de la venta (análisis de cada chat).</Fuerte> Además de las recomendaciones
             de productos y de saber si el cliente ya terminó de elegir (que describimos más abajo),
             este es el análisis que infiere cómo viene la venta con cada cliente tuyo. Para qué: que
@@ -612,6 +625,13 @@ export default function PrivacidadPage() {
               quedan sólo como números de tu cuenta, sin forma de saber de qué cliente eran. El texto
               de las preguntas de los clientes se borra a los 90 días (antes, si el chat se desliga);
               el tema y si quedó contestada quedan como números.
+            </Punto>
+            <Punto>
+              <Fuerte>Necesidades de los clientes (recomendaciones sugeridas):</Fuerte> la frase de
+              cada chat y cómo lo dijo el cliente se borran a los 90 días (antes, si el chat se
+              desliga). Una sugerencia que no respondiste y que no sumó chats en 90 días se borra.
+              Si la aceptaste o la descartaste, a los 90 días sin chats nuevos se borran los ejemplos y
+              queda sólo la frase general, para no volver a proponértela.
             </Punto>
             <Punto>
               <Fuerte>Consultas de envío sin responder:</Fuerte> la ubicación consultada y el motivo
