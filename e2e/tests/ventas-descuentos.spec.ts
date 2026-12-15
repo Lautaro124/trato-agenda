@@ -92,7 +92,7 @@ test.describe('descuentos del asistente de ventas', () => {
 
     await page.goto('/promociones');
     await page.getByRole('button', { name: 'Nueva promoción' }).click();
-    await page.getByRole('button', { name: /^Descuento/ }).click();
+    await page.getByRole('button', { name: /^Descuento Un %/ }).click();
     const formulario = page.getByRole('form', { name: 'Nueva promoción' });
     await formulario.getByLabel('Nombre').fill('Semana del mate');
     await formulario.getByLabel('Categoría').selectOption('Yerbas');
