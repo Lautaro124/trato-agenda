@@ -91,10 +91,10 @@ export const LARGOS = {
 } as const;
 
 export const ETIQUETA_ACCION: Record<Accion["tipo"], string> = {
-  responder: "Responder",
+  responder: "Responder un texto",
   preguntar: "Hacer una pregunta",
-  recomendar: "Recomendar del catálogo",
-  continuar: "Continuar con otro paso",
+  recomendar: "Recomendar productos",
+  continuar: "Seguir con otro paso",
 };
 
 async function json<T>(res: Response): Promise<T> {

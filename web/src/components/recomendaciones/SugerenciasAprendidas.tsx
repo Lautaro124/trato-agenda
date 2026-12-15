@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { FilaInterruptor } from "@/components/ui/FilaInterruptor";
 import { useAvisos } from "@/components/ui/Avisos";
@@ -35,10 +34,13 @@ export function SugerenciasAprendidas({
   alAceptar,
   alDescartar,
   alCambiar,
+  alCrear,
 }: {
   aprendizaje: Aprendizaje;
   /** Con cambios sin guardar no se acepta: la regla se guarda en el servidor y pisaría la edición. */
   hayCambios: boolean;
+  /** Arma a mano una recomendación nueva a partir de una necesidad que todavía junta evidencia. */
+  alCrear: (necesidad: string) => void;
   alAceptar: (sugerenciaId: string, configuracion: ConfiguracionRecomendaciones, reglaId: string) => void;
   alDescartar: (sugerenciaId: string) => void;
   /** Lo que devolvió la API al prender o apagar el autopiloto (puede haber activado sugerencias). */
@@ -75,28 +77,28 @@ export function SugerenciasAprendidas({
   };
 
   return (
-    <section aria-labelledby="aprendidas" className="flex flex-col gap-3">
-      <div className="flex max-w-[720px] flex-col gap-1">
-        <h2 id="aprendidas" className="font-display text-[17px] font-bold text-ink">
-          Sugeridas a partir de tus chats
-        </h2>
-        <p className="text-[13.5px] text-ink-secondary">
-          Trato lee qué necesitan tus clientes y qué terminan comprando. Cuando varios chats cuentan lo mismo, te propone
-          una recomendación. Las que aceptás siguen sumando ejemplos y productos de los chats nuevos hasta que las
-          edites. Sólo se usan los chats de tu cuenta.
-        </p>
+    <section aria-labelledby="aprendidas" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-card px-5 py-4">
+        <div className="flex max-w-[640px] min-w-[260px] flex-1 flex-col gap-1">
+          <h2 id="aprendidas" className="font-display text-[16px] font-bold text-ink">
+            Trato lee tus chats y te propone recomendaciones
+          </h2>
+          <p className="text-[13.5px] leading-[1.5] text-ink-secondary">
+            Cuando varios clientes cuentan lo mismo y terminan comprando algo, aparece acá. Las que aceptás siguen sumando
+            ejemplos y productos de los chats nuevos hasta que las edites. Sólo se usan los chats de tu cuenta.
+          </p>
+        </div>
+        <FilaInterruptor
+          titulo={autopiloto ? "Autopiloto prendido" : "Autopiloto apagado"}
+          ayuda="Activa sola una sugerencia cuando la contaron al menos 10 clientes y 6 compraron (hasta 2 por día), y te avisa."
+          checked={autopiloto}
+          onChange={(activo) => void cambiar(activo)}
+          className="max-w-[420px] min-w-[260px] flex-1"
+        />
       </div>
 
-      <FilaInterruptor
-        titulo="Autopiloto"
-        ayuda="Activa sola una sugerencia cuando la contaron al menos 10 clientes y 6 compraron (hasta 2 por día), y te avisa. Las demás esperan a que las revises."
-        checked={autopiloto}
-        onChange={(activo) => void cambiar(activo)}
-        className="max-w-[720px] bg-card"
-      />
-
-      {sugeridas.length > 0 && (
-        <ul className="grid gap-3 lg:grid-cols-2">
+      {sugeridas.length > 0 ? (
+        <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {sugeridas.map((sugerencia) => (
             <Sugerencia
               key={sugerencia.id}
@@ -107,22 +109,27 @@ export function SugerenciasAprendidas({
             />
           ))}
         </ul>
+      ) : (
+        <p className="rounded-lg border border-dashed border-line-strong px-5 py-6 text-[14px] text-ink-secondary">
+          Por ahora no hay sugerencias nuevas. Aparecen cuando al menos 5 chats cuentan lo mismo y 3 terminan comprando.
+        </p>
       )}
 
       {enCamino.length > 0 && (
-        <details className="rounded-lg border border-line bg-card p-4">
-          <summary className="cursor-pointer font-display text-[15px] font-bold text-ink">
-            Lo que preguntan y todavía no tiene recomendación ({enCamino.length})
-          </summary>
-          <p className="mt-2 text-[13px] text-ink-secondary">
-            Se convierte en sugerencia cuando lo cuentan al menos 5 chats y 3 compran. Si ya sabés qué recomendar, podés
-            crear la recomendación vos.
-          </p>
-          <ul className="mt-3 flex flex-col gap-2">
+        <section aria-labelledby="en-camino" className="flex flex-col gap-2 rounded-lg border border-line bg-card px-5 py-4">
+          <div className="flex flex-col gap-0.5">
+            <h2 id="en-camino" className="font-display text-[16px] font-bold text-ink">
+              Todavía juntando evidencia ({enCamino.length})
+            </h2>
+            <p className="text-[13.5px] text-ink-secondary">
+              Pasan a sugerencia con 5 chats y 3 compras. Si ya sabés qué recomendar, creala vos.
+            </p>
+          </div>
+          <ul className="flex flex-col">
             {enCamino.map((necesidad) => (
-              <li key={necesidad.id} className="flex flex-wrap items-baseline justify-between gap-2 border-t border-line pt-2">
-                <span className="text-[14px] text-ink">{necesidad.necesidad}</span>
-                <span className="text-[12.5px] text-muted">
+              <li key={necesidad.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line py-2 first:border-t-0">
+                <span className="min-w-[220px] flex-1 text-[14.5px] text-ink">{necesidad.necesidad}</span>
+                <span className="text-[12.5px] text-ink-secondary">
                   {chats(necesidad.chats)} · {compras(necesidad.compras)}
                   {necesidad.faltan.chats > 0 || necesidad.faltan.compras > 0
                     ? ` · faltan ${[
@@ -135,10 +142,13 @@ export function SugerenciasAprendidas({
                         .join(" y ")}`
                     : ""}
                 </span>
+                <Button size="sm" variant="ghost" onClick={() => alCrear(necesidad.necesidad)} className="min-h-10">
+                  Crear
+                </Button>
               </li>
             ))}
           </ul>
-        </details>
+        </section>
       )}
     </section>
   );
@@ -195,27 +205,30 @@ function Sugerencia({
 
   const sinProductos = sugerencia.regla === null;
   const bloqueada = ocupado || hayCambios || sinProductos;
+  const conversion = sugerencia.chats > 0 ? Math.round((sugerencia.compras / sugerencia.chats) * 100) : 0;
 
   return (
     <li>
       <article
         aria-label={`Sugerencia: ${sugerencia.necesidad}`}
-        className="flex h-full flex-col gap-3 rounded-lg border border-line bg-card p-4 shadow-sm"
+        className="flex h-full flex-col gap-3.5 rounded-lg border border-line bg-card p-5 shadow-sm"
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="info">Sugerida</Badge>
-          <span className="text-[12.5px] text-muted">
+        <div className="flex flex-col gap-2">
+          <h3 className="font-display text-[17px] leading-snug font-bold text-ink">{sugerencia.necesidad}</h3>
+          <div className="flex items-center gap-2.5 text-[12.5px] text-ink-secondary">
+            <span aria-hidden="true" className="h-1.5 flex-1 overflow-hidden rounded-full bg-sunken">
+              <span className="block h-full rounded-full bg-success" style={{ width: `${conversion}%` }} />
+            </span>
             {chats(sugerencia.chats)} · {compras(sugerencia.compras)}
-          </span>
+          </div>
         </div>
-        <h3 className="font-display text-[16px] font-semibold text-ink">{sugerencia.necesidad}</h3>
 
         {sugerencia.ejemplos.length > 0 && (
-          <div>
-            <p className="text-[12.5px] font-semibold text-ink-secondary">Cómo lo dijeron</p>
-            <ul className="mt-1 flex flex-col gap-0.5">
+          <div className="flex flex-col gap-1">
+            <p className="text-[12.5px] font-bold text-ink-secondary">Cómo lo dijeron</p>
+            <ul className="flex flex-col gap-0.5">
               {sugerencia.ejemplos.slice(0, 3).map((ejemplo) => (
-                <li key={ejemplo} className="text-[13.5px] text-ink-secondary italic">
+                <li key={ejemplo} className="text-[14px] text-ink-secondary italic">
                   «{ejemplo}»
                 </li>
               ))}
@@ -223,17 +236,17 @@ function Sugerencia({
           </div>
         )}
 
-        <div>
-          <p className="text-[12.5px] font-semibold text-ink-secondary">Recomendaría</p>
+        <div className="flex flex-col gap-1">
+          <p className="text-[12.5px] font-bold text-ink-secondary">Recomendaría</p>
           {sinProductos ? (
-            <p className="mt-1 text-[13.5px] text-danger-text">Lo que compraban estos clientes ya no está en tu catálogo.</p>
+            <p className="text-[14px] text-danger-text">Lo que compraron ya no está en tu catálogo.</p>
           ) : (
-            <ul className="mt-1 flex flex-col gap-0.5">
+            <ul className="flex flex-col gap-0.5">
               {sugerencia.productos.map((producto) => (
                 <li key={producto.id} className="text-[14px] text-ink">
                   <strong>{producto.nombre}</strong>{" "}
-                  <span className="text-[12.5px] text-muted">
-                    ({producto.pedidos === 1 ? "lo pidió 1 chat" : `lo pidieron ${producto.pedidos} chats`})
+                  <span className="text-[12.5px] text-ink-secondary">
+                    · {producto.pedidos === 1 ? "lo pidió 1 chat" : `lo pidieron ${producto.pedidos} chats`}
                   </span>
                 </li>
               ))}
@@ -246,13 +259,17 @@ function Sugerencia({
         )}
 
         <div className="mt-auto flex flex-wrap gap-2">
-          <Button size="sm" disabled={bloqueada} onClick={() => void aceptar(true)}>
-            Activar
-          </Button>
-          <Button size="sm" variant="secondary" disabled={bloqueada} onClick={() => void aceptar(false)}>
-            Agregar pausada para revisar
-          </Button>
-          <Button size="sm" variant="ghost" disabled={ocupado} onClick={() => void descartar()}>
+          {!sinProductos && (
+            <>
+              <Button size="sm" className="min-h-10" disabled={bloqueada} onClick={() => void aceptar(true)}>
+                Activar
+              </Button>
+              <Button size="sm" className="min-h-10" variant="secondary" disabled={bloqueada} onClick={() => void aceptar(false)}>
+                Agregar pausada
+              </Button>
+            </>
+          )}
+          <Button size="sm" className="min-h-10" variant="ghost" disabled={ocupado} onClick={() => void descartar()}>
             Descartar
           </Button>
         </div>
