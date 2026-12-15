@@ -4,6 +4,7 @@ import { HorarioAtencionModule } from '../horario-atencion/horario-atencion.modu
 import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { PerformanceModule } from '../performance/performance.module.js';
 import { SubscriptionModule } from '../subscription/subscription.module.js';
+import { OpenRouterClient } from '../agents/openrouter.client.js';
 import { AnunciosController } from './anuncios.controller.js';
 import { AnunciosService } from './anuncios.service.js';
 import { AtencionPedidosService } from './atencion-pedidos.service.js';
@@ -12,6 +13,10 @@ import { ConciliacionService } from './conciliacion.service.js';
 import { CondicionesPagoController } from './condiciones-pago.controller.js';
 import { CondicionesPagoService } from './condiciones-pago.service.js';
 import { CuentaMercadoPagoService } from './cuenta-mercadopago.service.js';
+import { CuotasPromocionesController } from './cuotas-promociones.controller.js';
+import { CuotasPromocionesService } from './cuotas-promociones.service.js';
+import { PromocionesController } from './promociones.controller.js';
+import { PromocionesService } from './promociones.service.js';
 import { DecisionesClient } from './decisiones.client.js';
 import { DescuentosController } from './descuentos.controller.js';
 import { DescuentosService } from './descuentos.service.js';
@@ -21,6 +26,7 @@ import { PreguntasController } from './preguntas.controller.js';
 import { PreguntasService } from './preguntas.service.js';
 import { RecomendacionesController } from './recomendaciones.controller.js';
 import { RecomendacionesService } from './recomendaciones.service.js';
+import { AprendizajeRecomendacionesService } from './aprendizaje-recomendaciones.service.js';
 import { EmbeddingsClient } from './embeddings.client.js';
 import { IndexadorService } from './indexador.service.js';
 import { ProductosController } from './productos.controller.js';
@@ -50,6 +56,8 @@ import { VisionClient } from './vision.client.js';
   controllers: [
     ProductosController,
     DescuentosController,
+    CuotasPromocionesController,
+    PromocionesController,
     VentasController,
     MercadoPagoController,
     CondicionesPagoController,
@@ -60,6 +68,8 @@ import { VisionClient } from './vision.client.js';
   providers: [
     ProductosService,
     DescuentosService,
+    CuotasPromocionesService,
+    PromocionesService,
     BusquedaService,
     EmbeddingsClient,
     IndexadorService,
@@ -76,6 +86,9 @@ import { VisionClient } from './vision.client.js';
     VisionClient,
     PreguntasService,
     RecomendacionesService,
+    AprendizajeRecomendacionesService,
+    // Sólo depende de la configuración: se provee acá en vez de importar AgentsModule entero (como importación).
+    OpenRouterClient,
   ],
   exports: [
     BusquedaService,

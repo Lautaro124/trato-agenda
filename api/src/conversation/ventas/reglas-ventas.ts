@@ -1146,10 +1146,14 @@ export function formatearDescuentos(vigentes: DescuentosVigentes): string {
       ? `\nHay ${vigentes.restantes} ${productosMas} con descuento: ` +
         'decile que hay más y que te cuente qué busca para pasarle el precio.'
       : '';
+  const llevaPaga = vigentes.promociones.some((promocion) => promocion.etiqueta.startsWith('Llevá '))
+    ? ' Un "Llevá X, pagá Y" vale llevando X unidades del mismo producto: el sistema lo aplica solo al cotizar ' +
+      'y al crear el pedido (ver_formas_de_pago te da el total), no hagas la cuenta vos.'
+    : '';
   return (
     `${ENCABEZADO_DESCUENTOS} (pasale todos al cliente, en este orden, con los precios tal cual. Nunca se suman: a ` +
     `cada producto el sistema ya le aplica el que más le conviene. Para el precio de un producto de una promo, ` +
-    `buscalo con buscar_productos):\n${lineas.join('\n')}${resto}`
+    `buscalo con buscar_productos.${llevaPaga}):\n${lineas.join('\n')}${resto}`
   );
 }
 

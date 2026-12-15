@@ -155,7 +155,7 @@ const PASOS: Record<Exclude<ClaveTutorial, "inicio">, Paso[]> = {
     {
       objetivo: "herramientas-catalogo",
       titulo: "Probá y promocioná",
-      texto: "Fijate qué encuentra tu asistente cuando un cliente pregunta algo, y armá promociones por producto o categoría.",
+      texto: "Fijate qué encuentra tu asistente cuando un cliente pregunta algo. Las cuotas y promos de todo el catálogo están en Promociones y cuotas.",
     },
   ],
   ventas: [
@@ -226,7 +226,7 @@ export const PASOS_CUOTAS: Paso[] = [
     objetivo: "cuotas-activar",
     titulo: "Ofrecé cuotas",
     texto:
-      "Prendé el interruptor para que tu asistente ofrezca pagar este producto en cuotas. Apagado, el cliente paga en un solo pago.",
+      "Prendé el interruptor para que este producto tenga sus propias cuotas. Apagado, usa las de Promociones y cuotas o se paga en un solo pago.",
   },
   {
     objetivo: "cuotas-modo",

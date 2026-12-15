@@ -36,7 +36,7 @@ const LOTE_IMPORTACION = 100;
 /** Errores que vuelven en la vista previa; el resto sólo se cuenta. */
 const MAX_ERRORES_DEVUELTOS = 200;
 
-type DescuentoAGuardar = {
+export type DescuentoAGuardar = {
   tipo: TipoDescuento;
   valor: number;
   activo: boolean;

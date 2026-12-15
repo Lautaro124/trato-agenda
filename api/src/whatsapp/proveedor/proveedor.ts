@@ -80,6 +80,8 @@ export type EntranteCanal = {
   /** La imagen completa del estado citado (la miniatura es borrosa), si la hay. */
   imagenDelAnuncio?: MediaEntrante;
   contenido: ContenidoEntrante;
+  /** Id en el proveedor del mensaje que el cliente citó al responder, si citó uno. */
+  citado?: string;
   /** Lo que el proveedor necesite para marcarlo leído; el resto no lo mira. */
   ref?: unknown;
 };

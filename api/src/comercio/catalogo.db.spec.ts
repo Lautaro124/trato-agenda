@@ -324,6 +324,29 @@ describe.skipIf(!hayBaseDePrueba)('catálogo (Postgres real)', () => {
       expect(conReservas.stock).toBe('quedan 2 unidades');
     });
 
+    it('lo que sólo se parece por cómo se escribe no coincide si otro tiene la palabra tal cual', async () => {
+      // "colador" y "rallador" comparten la mitad de los trigramas: 0.5, el umbral de los errores de tipeo.
+      const cocina = await crearUsuarioDePrueba(prisma);
+      await productos.importar(
+        cocina.id,
+        [
+          { codigo: 'COL-01', nombre: 'Colador de malla fina', precio: '6.900' },
+          { codigo: 'COL-02', nombre: 'Colador con mango de madera', precio: '8.900' },
+          { codigo: 'RAL-01', nombre: 'Rallador de cuatro caras', precio: '11.200' },
+        ],
+        true,
+      );
+      const resultados = await busqueda.buscar(cocina.id, 'busco un colador');
+      const coinciden = resultados.filter((producto) => !producto.soloParecido).map((producto) => producto.nombre);
+      expect([...coinciden].sort()).toEqual(['Colador con mango de madera', 'Colador de malla fina']);
+      expect(resultados.find((producto) => producto.nombre === 'Rallador de cuatro caras')?.soloParecido ?? true).toBe(true);
+
+      // Sin nada escrito tal cual, el error de tipeo sigue encontrando el producto.
+      const [conTipeo] = await busqueda.buscar(cocina.id, 'ralador');
+      expect(conTipeo).toMatchObject({ nombre: 'Rallador de cuatro caras' });
+      expect(conTipeo.soloParecido).toBeUndefined();
+    });
+
     it('una consulta vacía no busca nada', async () => {
       expect(await busqueda.buscar(dueno.id, '  ¿? ')).toEqual([]);
     });

@@ -12,6 +12,7 @@ export type Pantalla =
   | "calendario"
   | "reuniones"
   | "productos"
+  | "promociones"
   | "preguntas"
   | "recomendaciones"
   | "ventas"
@@ -195,6 +196,8 @@ function todasLasSecciones(user: Usuario): Seccion[] {
           icono: ICONOS.productos,
           destinos: [
             destino("productos", "/productos", "Catálogo"),
+            // Cuotas, descuentos y promos: de todo el catálogo, de una categoría o de cada producto.
+            destino("promociones", "/promociones", "Promociones y cuotas"),
             // Lo que el asistente le pregunta al cliente al armar el pedido (LAU-100).
             destino("preguntas", "/preguntas", "Preguntas"),
             // Lo que el asistente recomienda o responde según lo que necesita el cliente (LAU-105).

@@ -1,9 +1,8 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { MAX_PROMOCIONES } from './descuentos.rules.js';
+import { finDeVigencia, inicioDeVigencia, MAX_PROMOCIONES, problemaDeDescuento } from './descuentos.rules.js';
 import { aDescuentoPublico, type DescuentoPublico, type PromocionDto } from './descuentos.types.js';
-import { descuentoDesdeDto } from './productos.service.js';
 
 /**
  * Las promos de la cuenta: de todo el catálogo o de una categoría. Los
@@ -56,8 +55,15 @@ export class DescuentosService {
 }
 
 function desdePromocionDto(dto: PromocionDto) {
+  const problema = problemaDeDescuento(dto, true);
+  if (problema) throw new BadRequestException(problema);
   return {
-    ...descuentoDesdeDto(dto),
+    tipo: dto.tipo,
+    valor: dto.valor,
+    lleva: dto.tipo === 'lleva_paga' ? (dto.lleva ?? null) : null,
+    activo: dto.activo ?? true,
+    desde: dto.desde ? inicioDeVigencia(dto.desde) : null,
+    hasta: dto.hasta ? finDeVigencia(dto.hasta) : null,
     nombre: dto.nombre.trim(),
     categoria: dto.categoria?.trim() || null,
   };

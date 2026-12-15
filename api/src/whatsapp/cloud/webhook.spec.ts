@@ -30,6 +30,24 @@ describe('eventosDelWebhook', () => {
     ]);
   });
 
+  it('saca el id del mensaje que el cliente citó al responder', () => {
+    const eventos = eventosDelWebhook(
+      cambio('messages', {
+        metadata: METADATA,
+        messages: [
+          {
+            from: '5491122334455',
+            id: 'wamid.B',
+            type: 'text',
+            text: { body: 'Ese' },
+            context: { from: '15550783881', id: 'wamid.DEL_BOT' },
+          },
+        ],
+      }),
+    );
+    expect(eventos).toEqual([expect.objectContaining({ tipo: 'mensaje', id: 'wamid.B', citado: 'wamid.DEL_BOT' })]);
+  });
+
   it('saca audios e imágenes con su id de media, y el anuncio de clic a WhatsApp', () => {
     const eventos = eventosDelWebhook(
       cambio('messages', {

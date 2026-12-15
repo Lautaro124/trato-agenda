@@ -2,10 +2,14 @@ import { apiFetch } from "./api";
 import { ErrorDeApi, formatearMonto, leerCentavos } from "./productos";
 
 export type TipoDescuento = "porcentaje" | "monto";
+/** Las promos (catálogo o categoría) además pueden ser "llevá X, pagá Y". */
+export type TipoPromocion = TipoDescuento | "lleva_paga";
 export type AlcanceDescuento = "producto" | "categoria" | "catalogo";
 
 /** Tope del porcentaje, el mismo que PORCENTAJE_MAX de la API. */
 export const PORCENTAJE_MAX = 90;
+/** Tope de X en "llevá X, pagá Y", el mismo que LLEVA_MAX de la API. */
+export const LLEVA_MAX = 20;
 
 /** Espejo de `DescuentoPublico` en la API. Las fechas son días "AAAA-MM-DD", inclusive. */
 export type Descuento = {
@@ -13,9 +17,11 @@ export type Descuento = {
   alcance: AlcanceDescuento;
   nombre: string;
   categoria: string | null;
-  tipo: TipoDescuento;
-  /** Porcentaje, o centavos si es un monto fijo. */
+  tipo: TipoPromocion;
+  /** Porcentaje, centavos si es un monto fijo, o en "lleva_paga" las unidades que se pagan. */
   valor: number;
+  /** Sólo en "lleva_paga": las unidades que se llevan. */
+  lleva: number | null;
   activo: boolean;
   desde: string | null;
   hasta: string | null;
@@ -40,7 +46,12 @@ export type DescuentoAGuardar = {
   hasta: string | null;
 };
 
-export type PromocionAGuardar = DescuentoAGuardar & { nombre: string; categoria: string | null };
+export type PromocionAGuardar = Omit<DescuentoAGuardar, "tipo"> & {
+  tipo: TipoPromocion;
+  lleva?: number | null;
+  nombre: string;
+  categoria: string | null;
+};
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -144,11 +155,23 @@ export function vistaPrevia(
  * Por qué no se puede guardar el descuento tal como está tipeado, o null. Las
  * mismas reglas que `problemaDeDescuento` en la API.
  */
-export function problemaDeDescuento(datos: { tipo: TipoDescuento; valor: number | null; desde: string; hasta: string }): string | null {
-  if (datos.valor === null || !Number.isInteger(datos.valor) || datos.valor <= 0) {
+export function problemaDeDescuento(datos: {
+  tipo: TipoPromocion;
+  valor: number | null;
+  lleva?: number | null;
+  desde: string;
+  hasta: string;
+}): string | null {
+  if (datos.tipo === "lleva_paga") {
+    const lleva = datos.lleva ?? null;
+    if (lleva === null || !Number.isInteger(lleva) || lleva < 2 || lleva > LLEVA_MAX) return `Las unidades que se llevan van de 2 a ${LLEVA_MAX}.`;
+    if (datos.valor === null || !Number.isInteger(datos.valor) || datos.valor < 1 || datos.valor >= lleva) {
+      return "Las unidades que se pagan tienen que ser al menos 1 y menos que las que se llevan.";
+    }
+  } else if (datos.valor === null || !Number.isInteger(datos.valor) || datos.valor <= 0) {
     return datos.tipo === "porcentaje" ? "El porcentaje tiene que ser un número entero." : "El monto del descuento es inválido.";
   }
-  if (datos.tipo === "porcentaje" && datos.valor > PORCENTAJE_MAX) return `El porcentaje va de 1 a ${PORCENTAJE_MAX}.`;
+  if (datos.tipo === "porcentaje" && datos.valor !== null && datos.valor > PORCENTAJE_MAX) return `El porcentaje va de 1 a ${PORCENTAJE_MAX}.`;
   if (datos.desde && datos.hasta && datos.hasta < datos.desde) return "La fecha “hasta” no puede ser anterior a “desde”.";
   return null;
 }

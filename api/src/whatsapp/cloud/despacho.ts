@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { CanalesWhatsapp, EstadoCanal } from '../proveedor/canales.service.js';
 import { SinDestinatario, type SesionCloud } from './cloud.proveedor.js';
 import { ErrorDeGraph } from './graph.client.js';
@@ -8,10 +7,7 @@ export type ResultadoDespacho =
   | { estado: 'aceptado'; idExterno: string }
   | { estado: 'no_enviado' | 'incierto'; motivo: MotivoAviso; llamado: boolean };
 
-/** El id de un mensaje puede llevar el número del cliente: se guarda sólo su huella. */
-export function huella(idExterno: string): string {
-  return createHash('sha256').update(idExterno).digest('hex');
-}
+export { huella } from '../mensajes-citados.js';
 
 /**
  * Manda algo por la API oficial una sola vez. No lanza: separa lo que seguro
