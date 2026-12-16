@@ -5,7 +5,6 @@
  */
 import { apiFetch } from "@/lib/api";
 import { ErrorDeApi, type Moneda } from "@/lib/productos";
-import { diaCorto } from "@/lib/ventas";
 
 export const ETAPAS = ["consulta", "vio_productos", "eligiendo", "lista", "pedido", "pagado"] as const;
 export type Etapa = (typeof ETAPAS)[number];
@@ -93,6 +92,9 @@ export type ConversionPerformance = ConteosConversion & {
 /** Los chats que escribieron por primera vez ese día, con sus pedidos y pagos. */
 export type DiaPerformance = ConteosConversion & { dia: string };
 
+/** Lo mismo, por la hora del día (0 a 23) en que escribieron. */
+export type HoraPerformance = ConteosConversion & { hora: number };
+
 export type Cobertura = "completos" | "parciales" | "sin_datos";
 
 export type Rango = { primerDia: string; ultimoDia: string };
@@ -142,11 +144,16 @@ export type Performance = {
     envio: string;
     cobrado: string;
     porDia: string;
+    porHora: string;
     comparacion: string;
   };
   conversion: ConversionPerformance;
   /** Un elemento por día del período; suman `conversion`. */
   porDia: DiaPerformance[];
+  /** Las 24 horas, de 0 a 23; suman `conversion`. */
+  porHora: HoraPerformance[];
+  /** Chats nuevos por día de la semana (lunes primero) y hora: 7 filas de 24. */
+  porDiaYHora: number[][];
   /** El período anterior de igual largo: sin conteos si es previo al registro. */
   anterior: {
     rango: Rango;
@@ -180,60 +187,6 @@ export async function obtenerPerformance(filtros: FiltrosPerformance): Promise<P
   return (await res.json()) as Performance;
 }
 
-const PORCENTAJE = new Intl.NumberFormat("es-AR", { style: "percent", maximumFractionDigits: 0 });
-
-/** "40 %" o "Sin datos": nunca un 0 % inventado. */
-export function porcentaje(tasa: Tasa): string {
-  return tasa.valor === null ? "Sin datos" : PORCENTAJE.format(tasa.valor);
-}
-
-/**
- * Cómo cambió una métrica contra el período anterior: `texto` es la etiqueta
- * corta y `descripcion`, lo que se lee en voz alta.
- */
-export type Variacion = { tono: "sube" | "baja" | "igual" | "nuevo"; texto: string; descripcion: string };
-
-/** La diferencia entre dos tasas, en puntos; null si alguna no tiene datos (no hay nada que comparar). */
-export function diferenciaEnPuntos(actual: Tasa, anterior: Tasa | undefined): Variacion | null {
-  if (actual.valor === null || !anterior || anterior.valor === null) return null;
-  const puntos = Math.round((actual.valor - anterior.valor) * 100);
-  if (puntos === 0) return { tono: "igual", texto: "igual", descripcion: "igual que el período anterior" };
-  const sube = puntos > 0;
-  const n = Math.abs(puntos);
-  return {
-    tono: sube ? "sube" : "baja",
-    texto: `${sube ? "▲" : "▼"} ${n} pts`,
-    descripcion: `${n} ${n === 1 ? "punto" : "puntos"} ${sube ? "más" : "menos"} que el período anterior`,
-  };
-}
-
-/**
- * El cambio de una cantidad, en porcentaje. Contra 0 no hay porcentaje que
- * sirva (sería infinito): se dice "nuevo".
- */
-export function variacionPorcentual(actual: number, anterior: number): Variacion {
-  if (actual === anterior) return { tono: "igual", texto: "igual", descripcion: "igual que el período anterior" };
-  if (anterior === 0) return { tono: "nuevo", texto: "Nuevo · antes 0", descripcion: "en el período anterior fue 0" };
-  const cambio = Math.round(((actual - anterior) / anterior) * 100);
-  if (cambio === 0) return { tono: "igual", texto: "≈ igual", descripcion: "casi igual que el período anterior" };
-  const sube = cambio > 0;
-  return {
-    tono: sube ? "sube" : "baja",
-    texto: `${sube ? "▲" : "▼"} ${Math.abs(cambio)} %`,
-    descripcion: `${Math.abs(cambio)} % ${sube ? "más" : "menos"} que el período anterior`,
-  };
-}
-
-/** "30/9–29/10" para las etiquetas cortas de cada barra. */
-export function rangoCorto(rango: Rango): string {
-  return rango.primerDia === rango.ultimoDia ? diaCorto(rango.primerDia) : `${diaCorto(rango.primerDia)}–${diaCorto(rango.ultimoDia)}`;
-}
-
-/** "30/9 al 29/10", o "29/10" si es un solo día. */
-export function rangoLegible(rango: Rango): string {
-  return rango.primerDia === rango.ultimoDia ? diaCorto(rango.primerDia) : `${diaCorto(rango.primerDia)} al ${diaCorto(rango.ultimoDia)}`;
-}
-
 /** "22/10/2026" a partir de "2026-10-22". */
 export function diaLegible(dia: string): string {
   const [anio, mes, d] = dia.split("-");
@@ -250,14 +203,4 @@ const HORA = new Intl.DateTimeFormat("es-AR", {
 /** "17:42", en la hora del negocio. */
 export function horaLegible(instante: number): string {
   return HORA.format(new Date(instante));
-}
-
-/** La etapa abierta donde más chats se quedaron (estancados o abandonados), o null. */
-export function dondeSeQuedan(etapas: EtapaPerformance[]): EtapaPerformance | null {
-  let mejor: EtapaPerformance | null = null;
-  for (const etapa of etapas) {
-    const quietos = etapa.estancados + etapa.abandonados;
-    if (quietos > 0 && (!mejor || quietos > mejor.estancados + mejor.abandonados)) mejor = etapa;
-  }
-  return mejor;
 }

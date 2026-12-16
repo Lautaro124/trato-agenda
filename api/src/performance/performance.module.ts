@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
 import { AgentsModule } from '../agents/agents.module.js';
 import { LecturaPerformanceService } from './lectura.service.js';
+import { PanelRendimientoService } from './panel.service.js';
 import { PerformanceController } from './performance.controller.js';
 import { PreguntasPerformanceService } from './preguntas.service.js';
 import { RegistroPerformanceService } from './registro.service.js';
@@ -18,7 +19,7 @@ import { RegistroPerformanceService } from './registro.service.js';
   // AgentsModule: el OpenRouterClient con el que se clasifican las preguntas (no importa nada del dominio).
   imports: [PassportModule.register({ session: false }), AgentsModule],
   controllers: [PerformanceController],
-  providers: [RegistroPerformanceService, LecturaPerformanceService, PreguntasPerformanceService],
+  providers: [RegistroPerformanceService, LecturaPerformanceService, PreguntasPerformanceService, PanelRendimientoService],
   exports: [RegistroPerformanceService],
 })
 export class PerformanceModule {}

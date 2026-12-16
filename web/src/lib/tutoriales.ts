@@ -178,12 +178,17 @@ const PASOS: Record<Exclude<ClaveTutorial, "inicio">, Paso[]> = {
   rendimiento: [
     {
       titulo: "Cómo les va a tus productos",
-      texto: "Cuántos chats llegan a pedir y a pagar, y en qué etapa se quedan los que no compran.",
+      texto: "Cuántos chats llegan a pedir y a pagar, en qué etapa se quedan los que no compran y qué preguntan.",
     },
     {
       objetivo: "filtros-rendimiento",
       titulo: "Elegí qué mirar",
-      texto: "Cambiá el período, la zona y la moneda. Se compara solo con el período anterior.",
+      texto: "Cambiá el período, la zona y la moneda, y elegí contra qué comparar: el período anterior o el año pasado. «En vivo» muestra hoy y se actualiza solo.",
+    },
+    {
+      objetivo: "editar-panel",
+      titulo: "Armá tu panel",
+      texto: "Agregá gráficos con el dato que quieras, cambiá el tipo de gráfico y ordenalos. Podés guardar varias vistas.",
     },
   ],
   asistente: [

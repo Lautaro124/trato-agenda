@@ -198,6 +198,22 @@ describe.skipIf(!hayBaseDePrueba)('lectura de performance (Postgres)', () => {
     expect(porDia.reduce((suma, fila) => suma + fila.chats, 0)).toBe(conversion.chats);
   });
 
+  it('cuenta por hora y por día de la semana, en la hora del negocio', async () => {
+    const { porHora, porDiaYHora, conversion } = await lectura.leer(dueno.id, OCTUBRE, AHORA);
+
+    expect(porHora).toHaveLength(24);
+    // Cuatro chats escribieron a las 10 y uno a las 9.
+    expect(porHora[10]).toMatchObject({ hora: 10, chats: 4, conPago: 2, pedidos: 3, pagados: 2, cobradoCentavos: 7_000_000 });
+    expect(porHora[9]).toMatchObject({ hora: 9, chats: 1, pedidos: 0 });
+    expect(porHora.reduce((suma, fila) => suma + fila.chats, 0)).toBe(conversion.chats);
+    // Lunes primero: viernes 2, lunes 5, martes 6 y sábado 10 a las 10; sábado 31 a las 9.
+    expect(porDiaYHora[0][10]).toBe(1);
+    expect(porDiaYHora[1][10]).toBe(1);
+    expect(porDiaYHora[4][10]).toBe(1);
+    expect(porDiaYHora[5][10]).toBe(1);
+    expect(porDiaYHora[5][9]).toBe(1);
+  });
+
   it('el día de un chat es el del negocio: las 23:30 del 30/9 ya son 1/10 en UTC', async () => {
     const deNoche = await prisma.conversation.create({ data: { userId: otro.id, remoteJid: '5491199999999@s.whatsapp.net' } });
     await prisma.etapaChat.create({

@@ -56,6 +56,9 @@ export type Conversion = ConteosConversion & {
 /** Los chats que escribieron por primera vez ese día ("YYYY-MM-DD" del negocio), con sus pedidos y pagos. */
 export type DiaPerformance = ConteosConversion & { dia: string };
 
+/** Los chats que escribieron por primera vez en esa hora (0 a 23, hora del negocio), sumando todos los días del período. */
+export type HoraPerformance = ConteosConversion & { hora: number };
+
 /** El período anterior de igual largo, con los mismos filtros. */
 export type PeriodoAnterior = {
   rango: { primerDia: string; ultimoDia: string };
@@ -141,6 +144,10 @@ export type PerformancePublica = {
   conversion: Conversion;
   /** Un elemento por día del período; suman `conversion`. */
   porDia: DiaPerformance[];
+  /** Las 24 horas del día, de 0 a 23; suman `conversion`. Con un solo día es el "en vivo" de hoy. */
+  porHora: HoraPerformance[];
+  /** Chats nuevos por día de la semana (lunes primero) y hora: 7 filas de 24. */
+  porDiaYHora: number[][];
   anterior: PeriodoAnterior;
   etapas: EtapaPublica[];
   productos: ProductoPerformance[];
