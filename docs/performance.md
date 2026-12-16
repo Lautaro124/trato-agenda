@@ -18,7 +18,7 @@ Hasta ahora lo único parecido es el histórico de `/ventas` (`api/src/comercio/
   - Como la base no depende de los mensajes, que se borran a los 90 días, cualquier período se puede volver a calcular igual.
   - Un cliente que vuelve meses después sigue en el período en que escribió por primera vez.
   - Quedan fuera el banco de pruebas (`web-test:`) y las ventas `dePrueba`.
-- **Período**: días de negocio en `TIMEZONE`, con las mismas reglas que el histórico (`rangoDeDias`, `diasEntre`; máximo 366 días). Para comparar, se toma el período anterior de igual largo.
+- **Período**: días de negocio en `TIMEZONE`, con las mismas reglas que el histórico (`rangoDeDias`, `diasEntre`; máximo 366 días). La API trae el período anterior de igual largo; la pantalla puede comparar además con el año pasado o con otras fechas, pidiendo ese otro período con los mismos filtros.
 
 ## Conversión
 
@@ -167,6 +167,8 @@ Qué devuelve:
 - **`definiciones`**: los textos que se muestran tal cual al lado de cada métrica.
 - **`conversion`**: conteos, tasas y lo cobrado. Una tasa con `valor: null` significa "sin datos" y no es 0 %.
 - **`porDia`**: los mismos conteos, uno por día del período, según el día (en `TIMEZONE`) en que cada chat escribió por primera vez. `conversion` es su suma, así que el total y el gráfico nunca difieren.
+- **`porHora`**: los mismos conteos por hora del día (0 a 23, en `TIMEZONE`) en que cada chat escribió por primera vez, sumando todos los días del período. Con un solo día es el "en vivo" de hoy.
+- **`porDiaYHora`**: chats nuevos por día de la semana (lunes primero) y hora, 7 filas de 24, para el mapa de calor "Cuándo escriben".
 - **`anterior`** (LAU-36): el período anterior de igual largo, con los mismos filtros (moneda y zona) y las mismas definiciones. Trae su `rango`, su cobertura (`datos`), su `conversion` y su `porDia`; los dos últimos son `null` si el período es previo al registro.
 - **`etapas`**: cada etapa con su total, cuántos chats están activos, estancados o abandonados, y cuántos se derivaron.
 - **`productos`** (hasta 50, los de más interés primero):
@@ -178,20 +180,22 @@ Cómo se cuentan los productos:
 - Salen de los renglones del pedido, por producto.
 - A partir de los 12 meses, el interés se cuenta por su propia fecha. En cambio, los pagos sólo se atribuyen a un producto mientras el chat no se haya desligado.
 
-**Pantalla (hecho).**
+**Pantalla (hecho): panel a medida.**
 
-`/rendimiento` (`web/src/app/rendimiento/page.tsx`, componentes en `web/src/components/rendimiento/`, tipos copiados a mano en `web/src/lib/performance.ts`) es sólo para cuentas de ventas. En escritorio es la pestaña "Rendimiento"; en el celular se llega desde el menú de usuario.
+`/rendimiento` (`web/src/app/rendimiento/page.tsx`, piezas en `web/src/components/rendimiento/panel/`, catálogo y reglas en `web/src/lib/panel-rendimiento.ts`, tipos copiados a mano en `web/src/lib/performance.ts`) es sólo para cuentas de ventas.
 
-Arriba se elige el período (hoy, 7 o 30 días, este mes o fechas) y la moneda. Un período que llega hasta hoy está **en vivo**: se vuelve a pedir cada 30 segundos y al volver a la pestaña, sólo con la pestaña a la vista, y muestra la hora de la última actualización. Un refresco que falla deja los datos anteriores. Después muestra:
-- un aviso cuando el período tiene datos a medias o ninguno;
-- la comparación con el período anterior (LAU-36), siempre en gráficos con el período actual en coral y el anterior en gris:
-  - las fechas de los dos períodos y un aviso si el anterior no tiene datos o los tiene a medias (sus barras van rayadas);
-  - las tres tasas, en la misma escala de 0 a 100 %, con la diferencia en puntos;
-  - chats nuevos, pedidos, pagos y cobrado, con la variación en porcentaje. Contra 0 se muestra "Nuevo · antes 0", nunca un porcentaje; sin datos del anterior, "Sin comparación";
-  - el día a día en barras verticales (semana a semana en períodos de más de 62 días), con selector de métrica, tooltip y vista de tabla. Los días previos al registro se marcan como sin datos;
-- el embudo de los dos períodos, en cantidades;
-- dónde están los chats, con la etapa en la que más se quedan;
-- la tabla de productos, que se puede ordenar por más vistos, más pedidos o más pagados.
+Es un panel de tarjetas que arma cada cuenta. Cada tarjeta es:
+- **un dato** del catálogo: conversión (chats, pedidos, pagos, cobrado y las tres tasas), embudo por etapa, dónde se quedan, derivados, productos (cobrado, más vistos y la tabla), zonas, preguntas por tema y sin resolver, cuándo escriben (día × hora) y envíos cotizados;
+- **un gráfico** de los que sirven para ese dato (número, líneas, área, columnas, barras, dona, embudo, tabla o mapa de calor), con uno sugerido;
+- **un período**: el del panel, **en vivo** (hoy, hora por hora y acumulado), 7 o 30 días o este mes;
+- **una comparación**: la del panel, ninguna, el período anterior, el mismo período del año pasado u otras fechas. Con un día que es hoy se compara "a esta hora": ayer o el mismo día de la semana pasada, hasta la misma hora. El mapa de calor no compara;
+- **un tamaño**: chico, mediano o ancho.
+
+Arriba del panel se eligen el período (en vivo · hoy, 7 o 30 días, este mes o fechas), la comparación, la zona y la moneda. Lo que llega hasta hoy se vuelve a pedir cada 30 segundos, sólo con la pestaña a la vista; las tarjetas con el mismo período comparten la respuesta (`web/src/lib/usePerformance.ts`).
+
+Las vistas (hasta 10, con hasta 24 tarjetas) se guardan por cuenta en `PanelRendimiento` (`GET`/`PUT /performance/panel`), validadas en `api/src/performance/panel.rules.ts`; el catálogo está copiado a mano en la web. Es sólo configuración, sin datos de clientes, y se borra con la cuenta. Un miembro con "ver" en Rendimiento lee el panel pero no lo cambia. Sin nada guardado, o si lo guardado dejó de ser válido, se usa el panel de fábrica. En modo edición se ordenan las tarjetas (arrastrando o con flechas), se cambian, se quitan y se renombra o borra la vista; se guarda o se descarta todo junto.
+
+Como antes: el período actual va en coral y la comparación en gris (punteada en las líneas); "Sin datos" no es 0 % y contra 0 se dice "Nuevo · antes 0"; cada gráfico tiene su tabla para lectores de pantalla.
 
 **Zona (hecho).**
 
@@ -209,7 +213,7 @@ Cómo se lee:
 - `GET /performance?zona=<clave>|sin_zona` acota la conversión, las etapas y los productos a esa zona: así se cruza producto con zona.
 - Con el filtro de zona, los intereses ya desligados de su chat quedan afuera, porque no se sabe de qué zona son.
 - `zonas` trae siempre todas las zonas, con cuántas son inferidas, para poder compararlas.
-- La pantalla tiene el selector de zona y la sección "Por zona", con el botón "Ver sólo esta".
+- La pantalla tiene el selector de zona y las tarjetas "Chats por zona" y "Pagos por zona".
 
 Los chats anteriores a este cambio sólo tienen zona si vuelven a escribir.
 

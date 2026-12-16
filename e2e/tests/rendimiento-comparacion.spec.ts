@@ -4,14 +4,8 @@ import { crearAgenteVentasPorApi } from './ventas';
 
 type Rango = { primerDia: string; ultimoDia: string };
 
-/** "30/9 al 29/10", como lo escribe la pantalla. */
-const legible = ({ primerDia, ultimoDia }: Rango) => {
-  const corto = (dia: string) => `${Number(dia.slice(8, 10))}/${Number(dia.slice(5, 7))}`;
-  return `${corto(primerDia)} al ${corto(ultimoDia)}`;
-};
-
-test.describe('rendimiento comparado con el período anterior', () => {
-  test('muestra las fechas de los dos períodos, sin comparación inventada y el día a día', async ({ page, context, usuarioDev }) => {
+test.describe('rendimiento a medida', () => {
+  test('el período anterior sin datos no inventa comparación y trae las horas', async ({ context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
     await crearAgenteVentasPorApi(context.request);
 
@@ -21,25 +15,49 @@ test.describe('rendimiento comparado con el período anterior', () => {
     const performance = (await res.json()) as {
       rango: Rango;
       porDia: Array<{ dia: string; chats: number }>;
+      porHora: Array<{ hora: number; chats: number }>;
+      porDiaYHora: number[][];
       anterior: { rango: Rango; datos: string; conversion: unknown; porDia: unknown };
     };
     expect(performance.porDia).toHaveLength(30);
+    expect(performance.porHora).toHaveLength(24);
+    expect(performance.porDiaYHora).toHaveLength(7);
     expect(performance.anterior).toMatchObject({ datos: 'sin_datos', conversion: null, porDia: null });
 
-    await page.goto('/rendimiento');
-    await expect(page.getByText('Comparando dos períodos de 30 días')).toBeVisible();
-    await expect(page.getByText(legible(performance.rango))).toBeVisible();
-    await expect(page.getByText(legible(performance.anterior.rango))).toBeVisible();
-    // Sin datos del anterior no hay variación: ni 0 % ni "Nuevo".
-    await expect(page.getByText('Sin comparación').first()).toBeVisible();
-    await expect(page.getByText('Nuevo · antes 0')).toHaveCount(0);
+    // Sin nada guardado, la pantalla usa el panel de fábrica.
+    const panel = await context.request.get(`${API_URL}/performance/panel`);
+    expect(await panel.json()).toEqual({ panel: null });
+  });
 
-    const diaADia = page.getByRole('region', { name: 'Día a día' });
-    await expect(diaADia).toBeVisible();
-    await diaADia.getByRole('radiogroup', { name: 'Qué muestra el gráfico' }).getByText('Cobrado').click();
-    await expect(diaADia.getByRole('radio', { name: 'Cobrado' })).toBeChecked();
-    await diaADia.getByRole('button', { name: 'Ver como tabla' }).click();
-    // Un renglón por día, más el encabezado.
-    await expect(diaADia.getByRole('row')).toHaveCount(31);
+  test('agrega un gráfico, lo guarda en la cuenta y lo quita desde el modo edición', async ({ page, context, usuarioDev }) => {
+    expect(usuarioDev.email).toBeTruthy();
+    await crearAgenteVentasPorApi(context.request);
+
+    await page.goto('/rendimiento');
+    await expect(page.getByRole('heading', { name: 'Rendimiento', level: 1 })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Embudo por etapa' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Agregar gráfico' }).click();
+    const editor = page.getByRole('dialog', { name: 'Agregar gráfico' });
+    await editor.getByRole('button', { name: 'Preguntas sin resolver' }).click();
+    await editor.getByRole('group', { name: 'Tipo de gráfico' }).getByRole('button', { name: /Tabla/ }).click();
+    await editor.getByText('En vivo · hoy').click();
+    await editor.getByRole('button', { name: 'Agregar al panel' }).click();
+    await expect(editor).toBeHidden();
+    await expect(page.getByRole('region', { name: 'Preguntas sin resolver' })).toBeVisible();
+
+    // Quedó guardado en la cuenta: sigue después de recargar.
+    await page.reload();
+    const tarjeta = page.getByRole('region', { name: 'Preguntas sin resolver' });
+    await expect(tarjeta).toBeVisible();
+    await expect(tarjeta.getByText('En vivo')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Editar panel' }).click();
+    await page.getByRole('button', { name: 'Quitar: Preguntas sin resolver' }).click();
+    await page.getByRole('button', { name: 'Guardar diseño' }).click();
+    await expect(page.getByRole('region', { name: 'Preguntas sin resolver' })).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('region', { name: 'Embudo por etapa' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Preguntas sin resolver' })).toHaveCount(0);
   });
 });

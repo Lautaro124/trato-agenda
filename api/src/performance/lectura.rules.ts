@@ -10,7 +10,7 @@
 import { diasEntre, type Rango } from '../comercio/historico.rules.js';
 import { claveDia, fechaEnDia } from '../conversation/graph/agenda-rules.js';
 import { ETAPAS, type Etapa } from './etapas.rules.js';
-import type { ConteosConversion, DiaPerformance } from './performance.types.js';
+import type { ConteosConversion, DiaPerformance, HoraPerformance } from './performance.types.js';
 
 /** Sin mensajes hace esto o más: estancado. */
 export const HORAS_ESTANCADO = 48;
@@ -62,6 +62,32 @@ export function completarDias(rango: Rango, filas: Array<Partial<ConteosConversi
   return diasEntre(rango.primerDia, rango.ultimoDia).map((dia) => porDia.get(dia) ?? { ...SIN_CONTEOS, dia });
 }
 
+/**
+ * Las 24 horas, de 0 a 23. Suma las filas de una misma hora (vienen partidas
+ * por día de la semana, y los pedidos aparte); lo que falta va en cero.
+ */
+export function completarHoras(filas: Array<Partial<ConteosConversion> & { hora: number }>): HoraPerformance[] {
+  const horas: HoraPerformance[] = Array.from({ length: 24 }, (_, hora) => ({ ...SIN_CONTEOS, hora }));
+  for (const fila of filas) {
+    const hora = horas[fila.hora];
+    if (!hora) continue;
+    for (const clave of Object.keys(SIN_CONTEOS) as Array<keyof ConteosConversion>) hora[clave] += fila[clave] ?? 0;
+  }
+  return horas;
+}
+
+/**
+ * Los chats nuevos por día de la semana y hora: 7 filas (lunes primero, como
+ * `ISODOW` de 1 a 7) de 24 horas. Una fila fuera de rango se ignora.
+ */
+export function chatsPorDiaYHora(filas: Array<{ diaSemana: number; hora: number; chats: number }>): number[][] {
+  const tabla = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
+  for (const { diaSemana, hora, chats } of filas) {
+    if (diaSemana >= 1 && diaSemana <= 7 && hora >= 0 && hora <= 23) tabla[diaSemana - 1][hora] += chats;
+  }
+  return tabla;
+}
+
 /** Los conteos del período: la suma de sus días, así el total y el gráfico nunca difieren. */
 export function sumarDias(dias: DiaPerformance[]): ConteosConversion {
   const total = { ...SIN_CONTEOS };
@@ -107,7 +133,8 @@ export const DEFINICIONES = {
   abandonado: `Un chat sin pagar está abandonado si no escribe hace más de ${DIAS_ABANDONADO} días.`,
   cobrado: 'Lo cobrado de los pedidos pagados de esos chats, en la moneda elegida.',
   porDia: 'Cada día cuenta los chats que escribieron por primera vez ese día, con sus pedidos y pagos aunque lleguen después.',
-  comparacion: 'Se compara con el período anterior del mismo largo, con los mismos filtros y las mismas definiciones.',
+  porHora: 'Cada hora cuenta los chats que escribieron por primera vez en esa hora (hora de Argentina), con sus pedidos y pagos aunque lleguen después.',
+  comparacion: 'Se compara con el período que elijas (por defecto, el anterior del mismo largo), con los mismos filtros y las mismas definiciones.',
   sinDatos: 'Sin datos: no hubo chats para calcularlo, o el período es anterior al registro. No es lo mismo que 0 %.',
   preguntas:
     'Las preguntas las agrupa automáticamente la inteligencia artificial cuando el chat queda quieto 48 horas o paga: es una estimación, no lo que se registró palabra por palabra.',
