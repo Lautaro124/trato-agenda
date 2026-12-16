@@ -224,8 +224,10 @@ export function resolverTarjeta(
 ): Resuelto {
   const hoy = claveDia(ahora);
   const vivo = t.periodo === "vivo";
-  const rango =
-    t.periodo === "panel" ? panel.rango : t.periodo === "vivo" ? { desde: hoy, hasta: hoy } : rangoDePeriodo(t.periodo, ahora);
+  let rango: RangoDias;
+  if (t.periodo === "panel") rango = panel.rango;
+  else if (t.periodo === "vivo") rango = { desde: hoy, hasta: hoy };
+  else rango = rangoDePeriodo(t.periodo, ahora);
   const unDia = rango.desde === rango.hasta;
   const comparar = t.comparar === "panel" ? panel.comparar : t.comparar;
   // Un día que es hoy se compara hasta la hora de ahora, sea "en vivo" o el período "Hoy" del panel.
@@ -235,7 +237,8 @@ export function resolverTarjeta(
   if (comparar === "anterior") {
     const largo = largoDe(rango);
     comparacion = { desde: sumarDias(rango.desde, -largo), hasta: sumarDias(rango.desde, -1) };
-    comparacionTexto = unDia ? (hastaHora !== null ? "ayer a esta hora" : "el día anterior") : "el período anterior";
+    comparacionTexto = "el período anterior";
+    if (unDia) comparacionTexto = hastaHora === null ? "el día anterior" : "ayer a esta hora";
   } else if (comparar === "anio") {
     if (unDia) {
       const dia = sumarDias(rango.desde, -7);

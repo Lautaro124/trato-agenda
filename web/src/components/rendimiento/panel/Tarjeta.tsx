@@ -54,6 +54,8 @@ function Aviso({ children }: Readonly<{ children: ReactNode }>) {
   return <p className="flex flex-1 items-center justify-center py-6 text-center text-[13.5px] text-muted">{children}</p>;
 }
 
+const TIPO_SERIE: Partial<Record<TipoTarjeta["grafico"], "lineas" | "area" | "columnas">> = { area: "area", columnas: "columnas" };
+
 /** El gráfico de una tarjeta con sus datos (y los de la comparación, si hay). */
 function Grafico({
   tarjeta,
@@ -94,7 +96,7 @@ function Grafico({
     return (
       <GraficoSerie
         {...comunes}
-        tipo={tarjeta.grafico === "area" ? "area" : tarjeta.grafico === "columnas" ? "columnas" : "lineas"}
+        tipo={TIPO_SERIE[tarjeta.grafico] ?? "lineas"}
         puntos={actual.puntos}
         antes={previo ? previo.puntos : null}
       />
@@ -120,7 +122,7 @@ function Grafico({
   }
 
   const items = actual.items;
-  if (items.length === 0 || items.every((i) => i.valor === 0)) return <Aviso>Todavía no hay datos para este período.</Aviso>;
+  if (items.every((i) => i.valor === 0)) return <Aviso>Todavía no hay datos para este período.</Aviso>;
   const previo = antes && (antes.forma === "categorias" || antes.forma === "embudo") ? aMapa(antes.items) : null;
   const props = { ...comunes, items, antes: previo };
   switch (tarjeta.grafico) {
@@ -154,6 +156,10 @@ export function ContenidoTarjeta({ tarjeta, contexto }: Readonly<{ tarjeta: Tipo
   const actual = datos ? valoresDe(tarjeta.dato, datos, resuelto.hastaHora) : null;
   const antes = usaComparacion && comparacion.datos && !sinDatosAntes ? valoresDe(tarjeta.dato, comparacion.datos, resuelto.hastaHora) : null;
   const periodo = unDia && incluyeHoy ? "Hoy" : textoRango(resuelto.rango);
+  let aviso: string | null = null;
+  if (principal.error) aviso = principal.error;
+  else if (!datos || !actual) aviso = "Cargando…";
+  else if (datos.datos === "sin_datos") aviso = "No hay datos de este período: empezamos a medir con el primer chat.";
 
   return (
     <>
@@ -162,7 +168,7 @@ export function ContenidoTarjeta({ tarjeta, contexto }: Readonly<{ tarjeta: Tipo
         <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-ink-secondary">
           {incluyeHoy && unDia && (
             <span className="inline-flex items-center gap-1 rounded-full bg-success-subtle px-2 py-px font-bold text-success-text">
-              <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-success motion-reduce:animate-none" />
+              <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-success motion-reduce:animate-none" />{" "}
               En vivo
             </span>
           )}
@@ -174,13 +180,8 @@ export function ContenidoTarjeta({ tarjeta, contexto }: Readonly<{ tarjeta: Tipo
           </p>
         )}
       </div>
-      {principal.error ? (
-        <Aviso>{principal.error}</Aviso>
-      ) : !datos || !actual ? (
-        <Aviso>Cargando…</Aviso>
-      ) : datos.datos === "sin_datos" ? (
-        <Aviso>No hay datos de este período: empezamos a medir con el primer chat.</Aviso>
-      ) : (
+      {aviso && <Aviso>{aviso}</Aviso>}
+      {!aviso && datos && actual && (
         <>
           {actual.forma === "serie" && tarjeta.grafico !== "numero" && (
             <Leyenda actual={periodo} antes={antes && resuelto.comparacion ? textoRango(resuelto.comparacion) : null} />

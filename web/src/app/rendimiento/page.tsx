@@ -133,8 +133,9 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
   }, []);
 
   const rango = periodo === "personalizado" ? fechas : rangoDePeriodo(periodo);
-  const problemaDeRango =
-    !rango.desde || !rango.hasta ? "Elegí las dos fechas." : rango.desde > rango.hasta ? "La fecha de inicio es posterior a la de fin." : null;
+  let problemaDeRango: string | null = null;
+  if (!rango.desde || !rango.hasta) problemaDeRango = "Elegí las dos fechas.";
+  else if (rango.desde > rango.hasta) problemaDeRango = "La fecha de inicio es posterior a la de fin.";
   const contexto: ContextoPanel = { rango, comparar, zona, moneda };
   // La respuesta del período del panel: avisa la cobertura y la hora de la última actualización.
   const general = usePerformance(problemaDeRango ? null : { ...rango, moneda, zona });
@@ -254,7 +255,7 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
           <div data-tutorial="editar-panel" className="flex flex-wrap items-center gap-2">
             {panel && !borrador && (
               <label className="flex items-center gap-2 text-[13px] text-ink-secondary">
-                Vista
+                Vista{" "}
                 <select
                   value={vista?.id}
                   onChange={(e) => persistir({ ...panel, activa: e.target.value })}
@@ -308,7 +309,7 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-2 font-semibold">
-                Nombre de la vista
+                Nombre de la vista{" "}
                 <input
                   value={borrador.nombre}
                   maxLength={MAX_NOMBRE_VISTA}
@@ -410,13 +411,12 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
           </div>
         </div>
 
-        {problemaDeRango ? (
-          <p className="text-sm text-ink-secondary">{problemaDeRango}</p>
-        ) : general.error ? (
+        {problemaDeRango && <p className="text-sm text-ink-secondary">{problemaDeRango}</p>}
+        {!problemaDeRango && general.error && (
           <ErrorDeCarga detalle={general.error === ERROR_DE_CARGA ? undefined : general.error} onReintentar={reintentarPerformance} />
-        ) : !panel ? (
-          <p className="py-10 text-center text-sm text-muted">Cargando tu panel…</p>
-        ) : (
+        )}
+        {!problemaDeRango && !general.error && !panel && <p className="py-10 text-center text-sm text-muted">Cargando tu panel…</p>}
+        {!problemaDeRango && !general.error && panel && (
           <>
             {general.datos && <AvisoDeDatos performance={general.datos} />}
             {zona && (
@@ -446,8 +446,8 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
                       <path d="M12 5v14M5 12h14" />
                     </svg>
-                  </span>
-                  Agregar gráfico
+                  </span>{" "}
+                  Agregar gráfico{" "}
                   <span className="text-[13px] font-medium">Envíos, etapas, productos, zonas…</span>
                 </button>
               )}

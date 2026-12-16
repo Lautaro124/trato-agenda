@@ -79,7 +79,8 @@ function TablaOculta({ titulo, filas }: Readonly<{ titulo: string; filas: Array<
       </thead>
       <tbody>
         {filas.map(([nombre, valor, antes], i) => (
-          <tr key={i}>
+          // Dos productos pueden llamarse igual: el nombre solo no alcanza como clave.
+          <tr key={`${nombre}-${i}`}>
             <th scope="row">{nombre}</th>
             <td>{valor}</td>
             {conAntes && <td>{antes ?? "—"}</td>}
@@ -142,6 +143,12 @@ function escala(valores: number[]): number {
   return ([1, 2, 2.5, 5, 10].find((m) => m * potencia >= max) ?? 10) * potencia;
 }
 
+/** Dónde va la etiqueta del punto i, de 0 a 1: al centro de su columna o sobre el punto de la línea. */
+function posicionX(tipo: "lineas" | "area" | "columnas", i: number, n: number): number {
+  if (tipo === "columnas") return (i + 0.5) / n;
+  return n === 1 ? 0.5 : i / (n - 1);
+}
+
 export function GraficoSerie({
   tipo,
   titulo,
@@ -182,7 +189,7 @@ export function GraficoSerie({
               const conAntes = antes !== null;
               const w = ancho * (conAntes ? 0.36 : 0.66);
               return (
-                <g key={i}>
+                <g key={`${p.etiqueta}-${i}`}>
                   {conAntes && a !== null && a > 0 && <rect x={i * ancho + ancho * 0.12} y={y(a)} width={w} height={ALTO - y(a)} rx="2" fill={ANTES} />}
                   {p.valor !== null && p.valor > 0 && (
                     <rect x={i * ancho + (conAntes ? ancho * 0.52 : ancho * 0.17)} y={y(p.valor)} width={w} height={ALTO - y(p.valor)} rx="2" fill={ACTUAL} />
@@ -208,7 +215,7 @@ export function GraficoSerie({
           <span
             key={i}
             className="absolute whitespace-nowrap"
-            style={{ left: `${(tipo === "columnas" ? (i + 0.5) / n : n === 1 ? 0.5 : i / (n - 1)) * 100}%`, transform: "translateX(-50%)" }}
+            style={{ left: `${posicionX(tipo, i, n) * 100}%`, transform: "translateX(-50%)" }}
           >
             {puntos[i]?.etiqueta}
           </span>
@@ -482,7 +489,7 @@ export function GraficoCalor({ titulo, tabla }: Readonly<{ titulo: string; tabla
         </thead>
         <tbody>
           {tabla.map((fila, d) => (
-            <tr key={d}>
+            <tr key={DIAS[d]}>
               <th scope="row" className="pr-1 text-left font-semibold text-ink-secondary">
                 {DIAS[d]}
               </th>

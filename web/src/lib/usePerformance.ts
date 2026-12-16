@@ -34,7 +34,8 @@ function pedir(clave: string, deFondo: boolean) {
     .catch((err: unknown) => {
       const previo = cache.get(clave) ?? { ...VACIO, pidiendo: false };
       // Un refresco de fondo que falla deja a la vista lo último que llegó.
-      const error = deFondo && previo.datos ? null : err instanceof ErrorDeApi ? err.message : ERROR_DE_CARGA;
+      const mensaje = err instanceof ErrorDeApi ? err.message : ERROR_DE_CARGA;
+      const error = deFondo && previo.datos ? null : mensaje;
       cache.set(clave, { ...previo, error, pidiendo: false });
     })
     .finally(() => avisar(clave));
