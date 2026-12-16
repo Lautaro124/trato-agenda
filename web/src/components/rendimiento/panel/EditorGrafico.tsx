@@ -267,7 +267,7 @@ export function EditorGrafico({
                         onChange={(e) => setFechas((f) => ({ ...f, desde: e.target.value }))}
                         className="rounded-md border border-line-strong bg-card px-2 py-1.5 text-[13px] text-ink"
                       />
-                      a
+                      <span aria-hidden="true">a</span>
                       <input
                         type="date"
                         aria-label="Comparar hasta"
