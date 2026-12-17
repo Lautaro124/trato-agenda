@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { rangoDeDias } from '../comercio/historico.rules.js';
-import { cobertura, completarDias, estadoDeChat, etapaDondeCortan, rangoAnterior, sumarDias, tasa } from './lectura.rules.js';
+import {
+  chatsPorDiaYHora,
+  cobertura,
+  completarDias,
+  completarHoras,
+  estadoDeChat,
+  etapaDondeCortan,
+  rangoAnterior,
+  sumarDias,
+  tasa,
+} from './lectura.rules.js';
 
 const AHORA = new Date('2026-10-22T12:00:00-03:00');
 const hace = (horas: number) => new Date(AHORA.getTime() - horas * 60 * 60 * 1000);
@@ -83,5 +93,34 @@ describe('etapaDondeCortan', () => {
   it('ante un empate, la más temprana; sin chats, ninguna', () => {
     expect(etapaDondeCortan({ pedido: 3, vio_productos: 3 })).toBe('vio_productos');
     expect(etapaDondeCortan({ pagado: 4 })).toBeNull();
+  });
+});
+
+describe('completarHoras', () => {
+  it('devuelve las 24 horas y suma las filas partidas de una misma hora', () => {
+    const horas = completarHoras([
+      { hora: 9, chats: 2, conPedido: 1, conPago: 0 },
+      { hora: 9, chats: 3, conPedido: 0, conPago: 1 },
+      { hora: 9, pedidos: 2, pagados: 1, cobradoCentavos: 5000 },
+      { hora: 30, chats: 7 },
+    ]);
+    expect(horas).toHaveLength(24);
+    expect(horas[9]).toEqual({ hora: 9, chats: 5, conPedido: 1, conPago: 1, pedidos: 2, pagados: 1, cobradoCentavos: 5000 });
+    expect(horas[10]).toMatchObject({ hora: 10, chats: 0, pedidos: 0 });
+  });
+});
+
+describe('chatsPorDiaYHora', () => {
+  it('arma 7 filas de 24, con el lunes primero, e ignora lo que está fuera de rango', () => {
+    const tabla = chatsPorDiaYHora([
+      { diaSemana: 1, hora: 0, chats: 2 },
+      { diaSemana: 7, hora: 23, chats: 4 },
+      { diaSemana: 8, hora: 10, chats: 9 },
+    ]);
+    expect(tabla).toHaveLength(7);
+    expect(tabla.every((fila) => fila.length === 24)).toBe(true);
+    expect(tabla[0][0]).toBe(2);
+    expect(tabla[6][23]).toBe(4);
+    expect(tabla.flat().reduce((a, b) => a + b, 0)).toBe(6);
   });
 });

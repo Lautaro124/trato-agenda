@@ -1,4 +1,4 @@
-import { loginDevPermitido } from '../auth/usuario-dev.js';
+import { ENTORNO_RAILWAY_DEV, loginDevPermitido } from '../auth/usuario-dev.js';
 import { ESCRIBIENDO_VENCE_POR_DEFECTO_MS } from '../whatsapp/ritmo-humano.js';
 
 /** Variables de entorno que la API necesita sí o sí para arrancar. */
@@ -95,6 +95,14 @@ export type Env = {
    * paró, antes de contestarle igual (ver AgrupadorDeRafagas).
    */
   WHATSAPP_ESCRIBIENDO_VENCE_SEGUNDOS: number;
+  /** Sesión efímera del comercio de pruebas, exclusiva de Railway develop. */
+  whatsappPrueba: {
+    email: string;
+    permitido: string;
+    phoneNumberId: string;
+    wabaId: string;
+    token: string;
+  } | null;
   /**
    * App de Meta para la API oficial de WhatsApp (Cloud API con Embedded
    * Signup). Las cuatro van juntas; vacías = no se puede conectar WhatsApp. El id
@@ -315,7 +323,38 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     throw new Error(`META_GRAPH_VERSION tiene que ser como v27.0; vino "${metaGraphVersion}".`);
   }
 
+  const apiPublicUrl = sinBarrasFinales(String(raw.API_PUBLIC_URL || origenDe(String(raw.GOOGLE_CALLBACK_URL))));
+  let whatsappPrueba: Env['whatsappPrueba'] = null;
+  if (Object.keys(raw).some((key) => key.startsWith('WHATSAPP_TEST_') && raw[key])) {
+    if (entornoRailway !== ENTORNO_RAILWAY_DEV || apiPublicUrl !== 'https://api.develop.tratoagenda.com' ||
+        new URL(String(raw.DATABASE_URL)).hostname !== 'postgres.railway.internal' || metaGraphUrl !== META_GRAPH_URL_POR_DEFECTO) {
+      throw new Error('WHATSAPP_TEST_* requiere Railway develop, su API, Postgres interno y la API oficial de Meta.');
+    }
+    const valor = (campo: string) => String(raw['WHATSAPP_TEST_' + campo] ?? '').trim();
+    const email = valor('EMAIL').toLowerCase();
+    const permitido = valor('ALLOWED_NUMBER').replace(/^\+/, '');
+    const phoneNumberId = valor('PHONE_NUMBER_ID');
+    const wabaId = valor('WABA_ID');
+    const token = valor('ACCESS_TOKEN');
+    const secreto = valor('APP_SECRET');
+    const verificar = valor('VERIFY_TOKEN');
+    if (valor('MODE') !== 'true' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^[1-9]\d{7,14}$/.test(permitido) ||
+        !/^\d{1,25}$/.test(phoneNumberId) || !/^\d{1,25}$/.test(wabaId) || !token || !secreto || verificar.length < 16) {
+      throw new Error('WHATSAPP_TEST_* incompleto o inválido. Revisá la configuración de pruebas de WhatsApp.');
+    }
+    if (secreto === meta.META_APP_SECRET || verificar === meta.META_WEBHOOK_VERIFY_TOKEN) {
+      throw new Error('La app de pruebas requiere su propio secreto y token de verificación.');
+    }
+    whatsappPrueba = { email, permitido, phoneNumberId, wabaId, token };
+    // El webhook mantiene la verificación habitual. Se deshabilita Embedded Signup.
+    meta.META_APP_SECRET = secreto;
+    meta.META_WEBHOOK_VERIFY_TOKEN = verificar;
+    meta.META_APP_ID = '';
+    meta.META_WHATSAPP_CONFIG_ID = '';
+  }
+
   return {
+    whatsappPrueba,
     NODE_ENV: nodeEnv,
     PORT: Number(raw.PORT ?? 4000),
     DATABASE_URL: String(raw.DATABASE_URL),
@@ -341,7 +380,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     MERCADOPAGO_CLIENT_SECRET: String(raw.MERCADOPAGO_CLIENT_SECRET ?? ''),
     MERCADOPAGO_BASE_URL: sinBarrasFinales(String(raw.MERCADOPAGO_BASE_URL || MERCADOPAGO_BASE_URL_POR_DEFECTO)),
     MERCADOPAGO_AUTH_URL: sinBarrasFinales(String(raw.MERCADOPAGO_AUTH_URL || 'https://auth.mercadopago.com')),
-    API_PUBLIC_URL: sinBarrasFinales(String(raw.API_PUBLIC_URL || origenDe(String(raw.GOOGLE_CALLBACK_URL)))),
+    API_PUBLIC_URL: apiPublicUrl,
     SUSCRIPCION_PRECIO_ARS: Number(raw.SUSCRIPCION_PRECIO_ARS ?? 75000),
     HISTORIAL_IA_VENTANA_MS: ventanaHistorialMs,
     LINEAR_API_KEY: String(raw.LINEAR_API_KEY ?? ''),

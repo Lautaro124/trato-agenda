@@ -12,7 +12,7 @@ import { PLANTILLA_PAGO, VENTANA_MS } from './plantilla-pago.js';
 const CLAVE = 'b'.repeat(64);
 const ALTA: AltaCloud = { codigo: 'codigo', wabaId: '111', phoneNumberId: '222', coexistencia: true };
 
-function crear(opciones: { filas?: unknown[]; dueno?: { id: string } | null; ocupado?: { userId: string } | null; conversaciones?: unknown[]; automatica?: boolean } = {}) {
+function crear(opciones: { prueba?: Env['whatsappPrueba']; filas?: unknown[]; dueno?: { id: string } | null; ocupado?: { userId: string } | null; conversaciones?: unknown[]; automatica?: boolean } = {}) {
   const prisma = {
     cuentaWhatsappCloud: {
       findMany: vi.fn().mockResolvedValue(opciones.filas ?? []),
@@ -34,6 +34,7 @@ function crear(opciones: { filas?: unknown[]; dueno?: { id: string } | null; ocu
     $transaction: vi.fn().mockResolvedValue([]),
   } as unknown as PrismaService;
   const valores: Partial<Env> = {
+    whatsappPrueba: opciones.prueba ?? null,
     TOKEN_ENCRYPTION_KEY: CLAVE,
     META_PLANTILLA_PAGO_AUTOMATICA: opciones.automatica ?? false,
   };
@@ -82,6 +83,45 @@ function webhookDeTexto(de = '5491122334455', phoneNumberId = '222') {
     },
   ];
 }
+
+describe('WhatsApp exclusivo de develop', () => {
+  const prueba = { email: 'dev@trato.local', permitido: '5491100001111', phoneNumberId: '222', wabaId: '111', token: 'de-prueba' };
+  const dueno = { id: 'user-1' };
+
+  it('atiende sólo al celular permitido y no toca las vinculaciones guardadas', async () => {
+    const { cloud, prisma, graph, receptor } = crear({ prueba, dueno });
+    await cloud.onModuleInit();
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { email: prueba.email }, select: { id: true } });
+    expect(prisma.cuentaWhatsappCloud.findMany).not.toHaveBeenCalled();
+    expect(graph.numerosDeWaba).toHaveBeenCalledWith('111', 'de-prueba');
+    expect(cloud.sesionVinculada('user-2')).toBeNull();
+    await cloud.recibirWebhook([...webhookDeTexto(), ...webhookDeTexto(prueba.permitido, '333')]);
+    expect(prisma.conversation.findMany).not.toHaveBeenCalled();
+    expect(receptor.recibir).not.toHaveBeenCalled();
+    await cloud.recibirWebhook(webhookDeTexto('541100001111'));
+    expect(receptor.recibir).toHaveBeenCalledOnce();
+    const sesion = cloud.sesionVinculada(dueno.id)!;
+    await expect(sesion.enviar('5491122334455@s.whatsapp.net', { imagen: Buffer.from('x') })).rejects.toThrow(/fuera/);
+    await expect(sesion.enviarConId('123@lid', { plantilla: { name: 'ejemplo' } })).rejects.toThrow(/fuera/);
+    expect(graph.subirImagen).not.toHaveBeenCalled();
+    expect(graph.enviar).not.toHaveBeenCalled();
+    await sesion.enviar('541100001111@s.whatsapp.net', { texto: 'Hola' });
+    expect(graph.enviar).toHaveBeenCalledWith('222', 'de-prueba', expect.objectContaining({ to: '541100001111' }));
+    await expect(cloud.conectar(dueno.id, ALTA)).rejects.toThrow(ConflictException);
+    await cloud.unlink(dueno.id);
+    expect(graph.desuscribir).not.toHaveBeenCalled();
+    expect(prisma.cuentaWhatsappCloud.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.cuentaWhatsappCloud.upsert).not.toHaveBeenCalled();
+  });
+
+  it('si falla Meta no recurre a la conexión persistente', async () => {
+    const { cloud, graph, prisma } = crear({ prueba, dueno });
+    graph.numerosDeWaba.mockRejectedValue(new ErrorDeGraph(401, 190, 'prueba'));
+    await cloud.onModuleInit();
+    expect(cloud.sesionVinculada(dueno.id)).toBeNull();
+    expect(prisma.cuentaWhatsappCloud.findMany).not.toHaveBeenCalled();
+  });
+});
 
 describe('CloudProveedor.conectar', () => {
   it('canjea el código, comprueba el número en la WABA, suscribe y guarda el token cifrado', async () => {

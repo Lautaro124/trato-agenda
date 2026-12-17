@@ -93,6 +93,37 @@ número y contraseña, y recuperan el acceso por email: la API oficial no puede 
 - **Desconectar** (`/whatsapp/unlink`): da de baja el webhook de la WABA y borra el token. El número
   sigue en Meta.
 
+### Pruebas desde un celular en Railway develop
+
+Usá una app y una cuenta de WhatsApp Business (WABA) exclusivas de pruebas.
+En Meta, elegí como emisor el número de prueba y verificá el celular personal
+como destinatario. Confirmá que la WABA de pruebas esté suscrita a esa app
+y activá `messages` en el webhook de la app de desarrollo
+(`https://api.develop.tratoagenda.com/whatsapp/cloud/webhook`).
+
+En Railway, servicio `api` de `develop`, cargá juntas estas variables privadas:
+
+- `WHATSAPP_TEST_MODE=true` y `WHATSAPP_TEST_EMAIL` con el email de un comercio
+  de prueba ya creado, con asistente activo. Usá agenda local y cobro manual.
+- `WHATSAPP_TEST_ALLOWED_NUMBER` con el celular verificado en formato internacional.
+- `WHATSAPP_TEST_WABA_ID` y `WHATSAPP_TEST_PHONE_NUMBER_ID` con los IDs de prueba.
+- `WHATSAPP_TEST_APP_SECRET`, `WHATSAPP_TEST_VERIFY_TOKEN` (aleatorio, al menos
+  16 caracteres) y `WHATSAPP_TEST_ACCESS_TOKEN` de esa app. Si el token vence,
+  renovalo en Meta y actualizalo en Railway. Nunca lo guardes en el repo.
+
+Al arrancar se valida el dominio de desarrollo, el host interno de Postgres
+y la pertenencia del número a la WABA. La API usa solo la sesión en memoria,
+sin registrar números ni editar suscripciones en Meta. Si no puede cargarla,
+WhatsApp queda inactivo. Los mensajes de otros celulares se ignoran y los
+envíos a otros destinos fallan antes de subir medios. El resto de la lógica
+del comercio sigue activa y puede crear pedidos y turnos en desarrollo.
+
+Para comprobarlo, escribí al emisor de prueba y revisá el chat en el panel
+de develop. Desvincular desde el panel corta la sesión hasta el próximo
+reinicio. Para volver al flujo normal quitá todas las variables
+`WHATSAPP_TEST_*` juntas y redesplegá solo la API de develop. Se vuelven a
+usar las credenciales `META_*` y las vinculaciones previas de esa base.
+
 ### Aviso de pago aprobado
 
 `AvisosDePago` (`cloud/avisos-de-pago.service.ts`) decide cómo sale:

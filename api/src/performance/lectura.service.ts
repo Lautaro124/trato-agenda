@@ -6,8 +6,10 @@ import { claveDia, TIMEZONE } from '../conversation/graph/agenda-rules.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ETAPAS, type Etapa } from './etapas.rules.js';
 import {
+  chatsPorDiaYHora,
   cobertura,
   completarDias,
+  completarHoras,
   DEFINICIONES,
   estadoDeChat,
   etapaDondeCortan,
@@ -22,6 +24,7 @@ import type {
   Conversion,
   DiaPerformance,
   EnvioPerformance,
+  HoraPerformance,
   EtapaPublica,
   FiltroZona,
   FiltrosPerformanceQuery,
@@ -66,8 +69,9 @@ export class LecturaPerformanceService {
     const anterior = rangoAnterior(rango);
     const datosAnteriores = cobertura(anterior, primerRegistro);
 
-    const [porDia, porDiaAnterior, { etapas, envio }, productos, zonas, preguntas, configEnvios] = await Promise.all([
+    const [porDia, horas, porDiaAnterior, { etapas, envio }, productos, zonas, preguntas, configEnvios] = await Promise.all([
       this.porDia(userId, rango, moneda, zona),
+      this.porHora(userId, rango, moneda, zona),
       datosAnteriores === 'sin_datos' ? null : this.porDia(userId, anterior, moneda, zona),
       this.etapas(userId, rango, ahora, zona),
       this.productos(userId, rango, moneda, zona),
@@ -86,6 +90,8 @@ export class LecturaPerformanceService {
       definiciones: DEFINICIONES,
       conversion,
       porDia,
+      porHora: horas.porHora,
+      porDiaYHora: horas.porDiaYHora,
       anterior: {
         rango: { primerDia: anterior.primerDia, ultimoDia: anterior.ultimoDia },
         datos: datosAnteriores,
@@ -257,6 +263,47 @@ export class LecturaPerformanceService {
       ...chats,
       ...ventas.map(({ dia, pedidos, pagados, cobrado }) => ({ dia, pedidos, pagados, cobradoCentavos: Number(cobrado) })),
     ]);
+  }
+
+  /**
+   * Lo mismo que `porDia`, por la hora del día en que cada chat escribió por
+   * primera vez, y los chats nuevos por día de la semana y hora.
+   */
+  private async porHora(
+    userId: string,
+    rango: Rango,
+    moneda: Moneda,
+    zona: FiltroZona | null,
+  ): Promise<{ porHora: HoraPerformance[]; porDiaYHora: number[][] }> {
+    const deZona = condicionDeZona(zona);
+    const local = Prisma.sql`(e."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${TIMEZONE})`;
+    const [chats, ventas] = await Promise.all([
+      this.prisma.$queryRaw<Array<{ diaSemana: number; hora: number; chats: number; conPedido: number; conPago: number }>>`
+        SELECT EXTRACT(ISODOW FROM ${local})::int AS "diaSemana", EXTRACT(HOUR FROM ${local})::int AS "hora",
+               COUNT(*)::int AS "chats",
+               COUNT(*) FILTER (WHERE e."etapa" IN (${CON_PEDIDO[0]}, ${CON_PEDIDO[1]}))::int AS "conPedido",
+               COUNT(*) FILTER (WHERE e."etapa" = 'pagado')::int AS "conPago"
+        FROM "EtapaChat" e
+        WHERE e."userId" = ${userId} AND e."createdAt" >= ${rango.desde} AND e."createdAt" < ${rango.hasta} ${deZona}
+        GROUP BY 1, 2
+      `,
+      this.prisma.$queryRaw<Array<{ hora: number; pedidos: number; pagados: number; cobrado: bigint }>>`
+        SELECT EXTRACT(HOUR FROM ${local})::int AS "hora", COUNT(*)::int AS "pedidos",
+               COUNT(*) FILTER (WHERE v."estado" = 'pagada')::int AS "pagados",
+               COALESCE(SUM(v."totalCentavos") FILTER (WHERE v."estado" = 'pagada'), 0)::bigint AS "cobrado"
+        FROM "Venta" v JOIN "EtapaChat" e ON e."conversationId" = v."conversationId"
+        WHERE v."userId" = ${userId} AND e."userId" = ${userId} AND NOT v."dePrueba" AND v."moneda" = ${moneda}
+          AND e."createdAt" >= ${rango.desde} AND e."createdAt" < ${rango.hasta} ${deZona}
+        GROUP BY 1
+      `,
+    ]);
+    return {
+      porHora: completarHoras([
+        ...chats.map(({ hora, chats: n, conPedido, conPago }) => ({ hora, chats: n, conPedido, conPago })),
+        ...ventas.map(({ hora, pedidos, pagados, cobrado }) => ({ hora, pedidos, pagados, cobradoCentavos: Number(cobrado) })),
+      ]),
+      porDiaYHora: chatsPorDiaYHora(chats),
+    };
   }
 
   /** Cada etapa con el estado de sus chats y, de paso, los que consultaron el envío. */

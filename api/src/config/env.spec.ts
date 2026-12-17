@@ -18,8 +18,45 @@ describe('validateEnv', () => {
     META_WEBHOOK_VERIFY_TOKEN: 'v'.repeat(24),
   };
 
-  it('sin las variables de Meta arranca sólo con Baileys', () => {
+  const PRUEBA = {
+    ...BASE, ...META,
+    NODE_ENV: 'production',
+    API_PUBLIC_URL: 'https://api.develop.tratoagenda.com',
+    RAILWAY_ENVIRONMENT_NAME: 'develop',
+    DATABASE_URL: 'postgresql://postgres:postgres@postgres.railway.internal:5432/railway',
+    WHATSAPP_TEST_MODE: 'true',
+    WHATSAPP_TEST_EMAIL: 'dev@trato.local',
+    WHATSAPP_TEST_ALLOWED_NUMBER: '+5491100001111',
+    WHATSAPP_TEST_WABA_ID: '111',
+    WHATSAPP_TEST_PHONE_NUMBER_ID: '222',
+    WHATSAPP_TEST_ACCESS_TOKEN: 'token-ficticio',
+    WHATSAPP_TEST_APP_SECRET: 'secreto-para-prueba',
+    WHATSAPP_TEST_VERIFY_TOKEN: 't'.repeat(32),
+  };
+
+  it('en develop verifica el webhook exclusivamente con la app de pruebas y desactiva el alta', () => {
+    const env = validateEnv(PRUEBA);
+    expect(env.whatsappPrueba?.permitido).toBe('5491100001111');
+    expect(env.META_APP_SECRET).toBe(PRUEBA.WHATSAPP_TEST_APP_SECRET);
+    expect(env.META_WEBHOOK_VERIFY_TOKEN).toBe(PRUEBA.WHATSAPP_TEST_VERIFY_TOKEN);
+    expect(env.META_APP_ID).toBe('');
+    expect(env.META_WHATSAPP_CONFIG_ID).toBe('');
+  });
+
+  it.each([
+    { RAILWAY_ENVIRONMENT_NAME: 'production' }, { RAILWAY_ENVIRONMENT_NAME: '' },
+    { API_PUBLIC_URL: 'https://api.tratoagenda.com' }, { DATABASE_URL: BASE.DATABASE_URL },
+    { WHATSAPP_TEST_MODE: '' }, { WHATSAPP_TEST_ALLOWED_NUMBER: '*' },
+    { WHATSAPP_TEST_ACCESS_TOKEN: '' }, { WHATSAPP_TEST_EMAIL: '' },
+    { WHATSAPP_TEST_APP_SECRET: META.META_APP_SECRET }, { WHATSAPP_TEST_VERIFY_TOKEN: META.META_WEBHOOK_VERIFY_TOKEN },
+    { META_GRAPH_URL: 'https://otro.example' },
+  ])('rechaza una configuración insegura de WhatsApp de prueba (%#)', (cambios) => {
+    expect(() => validateEnv({ ...PRUEBA, ...cambios })).toThrow(/prueba|WHATSAPP_TEST/);
+  });
+
+  it('sin las variables de Meta arranca sin WhatsApp', () => {
     const env = validateEnv(BASE);
+    expect(env.whatsappPrueba).toBeNull();
     expect(env.META_APP_ID).toBe('');
     expect(env.META_GRAPH_URL).toBe('https://graph.facebook.com');
     expect(env.META_GRAPH_VERSION).toBe('v27.0');

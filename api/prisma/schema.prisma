@@ -75,6 +75,7 @@ model User {
 
   canalWhatsapp         CanalWhatsapp?
   avisosPago            AvisoPago[]
+  panelRendimiento      PanelRendimiento?
   plantillasWhatsapp    PlantillaWhatsapp[]
   variablesPlantilla    VariablePlantilla[]
   enviosPlantilla       EnvioPlantilla[]
@@ -957,6 +958,16 @@ model CondicionesPago {
   titularTransferencia String?
   mensajeCobroManual   String?
 
+  updatedAt DateTime @updatedAt
+}
+
+/// Cómo armó la cuenta su pantalla de rendimiento: las vistas y sus tarjetas
+/// (dato, gráfico, período y comparación). Sólo configuración, sin datos de
+/// clientes; se valida en performance/panel.rules.ts antes de guardar.
+model PanelRendimiento {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  panel     Json
   updatedAt DateTime @updatedAt
 }
 

@@ -11,7 +11,7 @@ import { decryptToken, encryptToken } from '../../auth/token-crypto.js';
 import type { Env } from '../../config/env.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { recordarMensajeEnviado, textoParaCitar } from '../mensajes-citados.js';
-import { idDeWhatsapp, resolverChat } from '../proveedor/contacto.js';
+import { claveDelId, idDeWhatsapp, resolverChat } from '../proveedor/contacto.js';
 import type {
   ContenidoEntrante,
   ContenidoSaliente,
@@ -60,7 +60,15 @@ type CuentaCloud = {
   token: string;
   coexistencia: boolean;
   numeroDesde: Date;
+  /** Sólo la sesión de pruebas tiene un destinatario único. */
+  permitido?: string;
 };
+
+function permitidoEnPrueba(cuenta: CuentaCloud, crudo: string): boolean {
+  if (!cuenta.permitido) return true;
+  const id = idDeWhatsapp(crudo);
+  return !!id && claveDelId(id) === claveDelId(cuenta.permitido);
+}
 
 /** El chat no tiene un número al que escribirle: no se llegó a llamar a Meta. */
 export class SinDestinatario extends Error {}
@@ -96,6 +104,26 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
   }
 
   async onModuleInit(): Promise<void> {
+    const prueba = this.config.get('whatsappPrueba', { infer: true });
+    if (prueba) {
+      // No cargar ni modificar las vinculaciones persistentes, aun si falla Meta.
+      try {
+        const { email, permitido, wabaId, phoneNumberId, token } = prueba;
+        const usuario = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
+        if (!usuario) throw new Error('Comercio de prueba inexistente');
+        const numeros = await this.graph.numerosDeWaba(wabaId, token);
+        const telefono = idDeWhatsapp(numeros.find((n) => n.id === phoneNumberId)?.telefono);
+        if (!telefono || claveDelId(telefono) === claveDelId(permitido)) {
+          throw new Error('Número de prueba inválido');
+        }
+        this.recordar({ userId: usuario.id, wabaId, phoneNumberId, telefono, token, permitido,
+          coexistencia: false, numeroDesde: new Date() });
+        this.logger.log('WhatsApp de prueba listo para un único destinatario.');
+      } catch (error) {
+        this.logger.error(`WhatsApp de prueba desactivado. Revisá comercio, token y número de la WABA (${resumen(error)}).`);
+      }
+      return;
+    }
     const filas = await this.prisma.cuentaWhatsappCloud.findMany().catch((error: unknown) => {
       this.logger.error(`No se pudieron cargar los números de la API oficial: ${(error as Error).name}`);
       return [];
@@ -176,6 +204,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
    * cuenta de Trato.
    */
   async conectar(userId: string, alta: AltaCloud): Promise<WhatsappStatus> {
+    if (this.config.get('whatsappPrueba', { infer: true })) throw new ConflictException('WhatsApp está en modo de prueba.');
     if (!this.configurado) throw new ServiceUnavailableException('La conexión oficial de WhatsApp todavía no está disponible.');
     if (!esIdDeMeta(alta.wabaId) || !esIdDeMeta(alta.phoneNumberId)) {
       throw new BadRequestException('Los datos de WhatsApp no son válidos.');
@@ -280,6 +309,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
     const cuenta = this.porUsuario.get(userId);
     this.receptor?.sesionCerrada(userId);
     this.olvidar(userId);
+    if (this.config.get('whatsappPrueba', { infer: true })) return;
     await this.prisma.cuentaWhatsappCloud.deleteMany({ where: { userId } });
     if (!cuenta) return;
     // La suscripción es de toda la WABA: si otro comercio tiene un número en ella, sigue recibiendo.
@@ -328,6 +358,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
         for (const oyente of this.oyentesDeEstados) oyente(cuenta.userId, evento);
         continue;
       }
+      if (!permitidoEnPrueba(cuenta, evento.tipo === 'mensaje' ? evento.de : evento.para)) continue;
       const entrante = await this.aEntrante(cuenta, evento).catch((error: unknown) => {
         this.logger.warn(`No se pudo leer un mensaje de la API oficial de ${cuenta.userId}: ${(error as Error).name}`);
         return null;
@@ -353,6 +384,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
       this.receptor?.sesionCerrada(cuenta.userId);
       this.receptor?.fallo(cuenta.userId, this.id, 'volver_a_vincular');
       this.olvidar(cuenta.userId);
+      if (cuenta.permitido) continue;
       await this.prisma.cuentaWhatsappCloud.deleteMany({ where: { userId: cuenta.userId, wabaId } });
       this.logger.warn(`El comercio ${cuenta.userId} desconectó a Trato de su WhatsApp Business.`);
     }
@@ -591,6 +623,7 @@ export class SesionCloud implements SesionCanal {
     contenido: ContenidoSaliente | { plantilla: Record<string, unknown> },
   ): Promise<string | null> {
     const para = await this.destinatario(chat);
+    if (!permitidoEnPrueba(this.cuenta, para)) throw new SinDestinatario('Destinatario fuera de la prueba.');
     const { phoneNumberId, token } = this.cuenta;
     return this.conToken(async () => {
       const id = await this.graph.enviar(phoneNumberId, token, {

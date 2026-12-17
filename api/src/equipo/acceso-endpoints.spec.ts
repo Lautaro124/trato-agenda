@@ -6,6 +6,7 @@ import { AuthController } from '../auth/auth.controller.js';
 import { ChatsController } from '../chats/chats.controller.js';
 import { MercadoPagoController } from '../comercio/mercadopago.controller.js';
 import { ProductosController } from '../comercio/productos.controller.js';
+import { PerformanceController } from '../performance/performance.controller.js';
 import { SubscriptionController } from '../subscription/subscription.controller.js';
 import { WhatsappController } from '../whatsapp/whatsapp.controller.js';
 import { EquipoController } from './equipo.controller.js';
@@ -46,5 +47,8 @@ describe('qué endpoints abren a los miembros del equipo', () => {
   it('las secciones del panel dependen del rol', () => {
     expect(acceso(ChatsController, 'listar')).toBe('chats');
     expect(acceso(ProductosController, 'listar')).toBe('catalogo');
+    // Guardar el panel es un PUT: un miembro con "ver" en Rendimiento lo lee, pero no lo cambia.
+    expect(acceso(PerformanceController, 'leerPanel')).toBe('rendimiento');
+    expect(acceso(PerformanceController, 'guardarPanel')).toBe('rendimiento');
   });
 });
