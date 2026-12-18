@@ -27,6 +27,7 @@
     "@langchain/langgraph": "^1.7.9",
     "@langchain/langgraph-checkpoint-postgres": "^1.2.0",
     "@langchain/openai": "^1.8.8",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.6.3",

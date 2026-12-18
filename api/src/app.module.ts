@@ -14,6 +14,7 @@ import { HorarioAtencionModule } from './horario-atencion/horario-atencion.modul
 import { ImportacionModule } from './importacion/importacion.module.js';
 import { validateEnv } from './config/env.js';
 import { ConversationModule } from './conversation/conversation.module.js';
+import { McpModule } from './mcp/mcp.module.js';
 import { MejorasModule } from './mejoras/mejoras.module.js';
 import { EquipoModule } from './equipo/equipo.module.js';
 import { NotificacionesModule } from './notificaciones/notificaciones.module.js';
@@ -47,6 +48,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module.js';
     RetentionModule,
     NovedadesModule,
     AdminModule,
+    McpModule,
   ],
   controllers: [AppController],
   providers: [
