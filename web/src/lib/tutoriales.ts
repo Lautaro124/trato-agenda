@@ -87,7 +87,7 @@ function pasosInicio(user: Usuario): Paso[] {
     {
       objetivo: "menu-usuario",
       titulo: "Tu cuenta",
-      texto: "La vinculación de WhatsApp, los datos de tu cuenta y este tutorial, para volver a verlo en cualquier pantalla.",
+      texto: "La vinculación de WhatsApp, tu equipo y este tutorial, para volver a verlo en cualquier pantalla. Lo de tu cuenta está en Configuración.",
     },
   ];
 }

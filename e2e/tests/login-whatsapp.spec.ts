@@ -109,7 +109,7 @@ test.describe('entrar con número de WhatsApp y contraseña', () => {
     expect(usuarioDev.email).toBeTruthy();
     await page.goto('/cuenta');
 
-    await expect(page.getByRole('heading', { name: 'Tu cuenta' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Configuración' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Contraseña' })).toHaveCount(0);
   });
 });

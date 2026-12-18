@@ -415,6 +415,17 @@ teléfono" (`requestPairingCode` de Baileys). Superficie nueva:
 - **Lo que ve un miembro de la cuenta**: `/auth/me` le oculta email, teléfono, email de recuperación y avatar del dueño.
 - **Pendiente**: la web no esconde todos los botones de edición en secciones de sólo lectura (muestra un aviso y la API rechaza con 403). No hay registro de qué miembro hizo cada cambio.
 
+## Apps de IA por MCP: ChatGPT y Claude (2026-12-18)
+
+- **Qué expone**: `POST /mcp` (Streamable HTTP sin estado, SDK `@modelcontextprotocol/server`) con herramientas sólo del catálogo (`api/src/mcp/herramientas.ts`). El servidor MCP se arma por request con el `userId` del token: ninguna herramienta recibe un id de cuenta. Precios en unidades → centavos en código; todo pasa por `GuardarProductoDto` y `ProductosService`, las mismas validaciones que la web. `eliminar_producto` lleva `destructiveHint`.
+- **OAuth 2.1** (`oauth.service.ts`): sólo clientes públicos con PKCE S256 obligatorio, registro dinámico (RFC 7591) con `redirect_uris` https (o http a loopback), sin fragmento ni credenciales. CIMD apagado (`client_id_metadata_document_supported: false`) para no hacer fetch de URLs que manda el cliente (SSRF). Metadatos RFC 8414 y RFC 9728; `resource` (RFC 8707) debe ser `${API_PUBLIC_URL}/mcp`; la respuesta lleva `iss`.
+- **Tokens**: opacos al azar, se guarda sólo su SHA-256. Acceso 60 min; refresco 30 días con rotación, y reusar uno rotado revoca toda la conexión. Código 5 min, de un solo uso (se marca en la misma transacción que crea la conexión). El id de la solicitud que viaja en `/conectar?solicitud=` son 24 bytes al azar.
+- **Aprobación**: `/conectar` en la web con la cookie de sesión; `POST /oauth/solicitudes/:id/aprobar` exige dueño (no miembro) de una cuenta de ventas, y es condicional (`updateMany`) para no emitir dos códigos. El nombre de la app lo pone el cliente: la pantalla muestra también el dominio de vuelta. Una `redirect_uri` no registrada nunca recibe el error (va a `/conectar?error=app`).
+- **CSRF**: `/mcp`, `/oauth/token` y `/oauth/register` están fuera de `chequeoDeOrigen` (`RUTAS_SIN_COOKIE`): no leen la cookie, sólo Bearer o PKCE. Aprobar y rechazar siguen con el chequeo de origen.
+- **Límites**: registro 20/h, token 60/min y authorize 30/min por IP; `/mcp` 300/min por IP antes de verificar y 120/min por conexión. Cada request vuelve a chequear que la cuenta sea de ventas. Los logs del MCP sólo llevan el tipo de error, nunca argumentos ni contenido del catálogo.
+- **Revocar y limpiar**: `DELETE /conexiones-ia/:id` (sólo dueño) revoca la conexión e invalida sus tokens en la misma transacción. Un job horario borra solicitudes y tokens vencidos, conexiones revocadas hace más de 30 días y clientes registrados hace más de 24 h sin uso. Borrar la cuenta lo lleva todo por cascada.
+- **Pendiente**: sin pantalla de vuelta tras el login (si no hay sesión, `/conectar` pide entrar y volver a tocar Conectar). Si ChatGPT exige client ID pre-registrado, habrá que sumar un cliente fijo. Las demás secciones (promociones, preguntas, recomendaciones, envíos, anuncios) quedan para la fase 2.
+
 ## Code scanning (2026-09-29)
 
 Las alertas abiertas en *Security → Code scanning* se reprodujeron corriendo

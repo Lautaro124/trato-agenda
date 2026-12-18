@@ -117,6 +117,8 @@ model User {
   etiquetasTrato        String[]                      @default(["te_espera", "atajo_convertidos"])
   miembrosEquipo        MiembroEquipo[]
   permisosRolesEquipo   PermisosRolEquipo[]
+  solicitudesOAuth      SolicitudOAuth[]
+  conexionesIA          ConexionIA[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1615,4 +1617,84 @@ model PermisosRolEquipo {
   updatedAt DateTime @updatedAt
 
   @@id([userId, rol])
+}
+
+/// App de IA (ChatGPT, Claude…) registrada por OAuth Dynamic Client
+/// Registration para conectarse al MCP. El nombre lo manda la app: es un dato
+/// sin verificar, por eso la pantalla de aprobación muestra también a qué
+/// dominio vuelve.
+model ClienteOAuth {
+  id           String   @id @default(cuid())
+  /// El `client_id` público que usa la app. Clientes públicos: sin secreto.
+  clientId     String   @unique
+  nombre       String
+  redirectUris String[]
+  createdAt    DateTime @default(now())
+
+  solicitudes SolicitudOAuth[]
+  conexiones  ConexionIA[]
+}
+
+/// Un pedido de autorización en curso: nace en GET /oauth/authorize, el dueño
+/// lo aprueba en la web y se canjea una sola vez por tokens. Vive minutos.
+model SolicitudOAuth {
+  id            String       @id @default(cuid())
+  clienteId     String
+  cliente       ClienteOAuth @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  redirectUri   String
+  /// PKCE S256.
+  codeChallenge String
+  /// El `state` de la app: se devuelve tal cual.
+  estado        String?
+  scopes        String[]
+  /// RFC 8707: el recurso (la URL del MCP) para el que valdrá el token.
+  recurso       String
+  /// Quién la aprobó. Null mientras espera.
+  userId        String?
+  user          User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Hash SHA-256 del código de autorización entregado al aprobar.
+  codigoHash    String?      @unique
+  aprobadaAt    DateTime?
+  usadaAt       DateTime?
+  expiraAt      DateTime
+  createdAt     DateTime     @default(now())
+
+  @@index([expiraAt])
+}
+
+/// Una app de IA conectada a la cuenta: lo que el dueño ve en Configuración y
+/// puede cortar. Revocarla invalida todos sus tokens.
+model ConexionIA {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clienteId   String
+  cliente     ClienteOAuth @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  scopes      String[]
+  recurso     String
+  ultimoUsoAt DateTime?
+  revocadaAt  DateTime?
+  createdAt   DateTime     @default(now())
+
+  tokens TokenConexionIA[]
+
+  @@index([userId])
+}
+
+/// Tokens de acceso y de refresco de una conexión. Sólo se guarda el hash.
+/// El de refresco rota en cada uso: reusar uno ya rotado corta la conexión.
+model TokenConexionIA {
+  id         String     @id @default(cuid())
+  conexionId String
+  conexion   ConexionIA @relation(fields: [conexionId], references: [id], onDelete: Cascade)
+  /// "acceso" | "refresco"
+  tipo       String
+  tokenHash  String     @unique
+  expiraAt   DateTime
+  /// Un refresco ya canjeado (o un acceso revocado).
+  usadoAt    DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([conexionId])
+  @@index([expiraAt])
 }

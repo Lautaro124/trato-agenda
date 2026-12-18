@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 12 de diciembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 18 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -186,6 +186,14 @@ export default function PrivacidadPage() {
             identificador de Mercado Pago y los tokens que nos da. Los usamos sólo para crear links de
             pago a tu nombre y consultar si se pagaron: nunca para devolver, mover ni consultar tu
             dinero. Los datos de pago de tus clientes los maneja Mercado Pago; nosotros no los vemos.
+          </p>
+          <p>
+            <Fuerte>Si conectás ChatGPT, Claude u otra app de IA</Fuerte> a tu catálogo: el nombre
+            que da la app, la dirección a la que vuelve, la fecha en que la conectaste y la última vez
+            que la usó. Guardamos sólo una huella de las claves que le damos, nunca la clave en sí. La
+            app ve y cambia tu catálogo de productos y nada más: no ve tus chats, tus clientes, tus
+            pedidos ni tus cobros. Lo que le pidas a esa app y lo que te conteste lo maneja ella con
+            sus propias reglas de privacidad; nosotros sólo recibimos los cambios al catálogo.
           </p>
           <p>
             <Fuerte>Si configurás el cobro sin link</Fuerte>: el alias o CBU/CVU y el nombre del titular
@@ -663,6 +671,12 @@ export default function PrivacidadPage() {
               generás otro o cuando sacás a la persona.
             </Punto>
             <Punto>
+              <Fuerte>Apps de IA conectadas:</Fuerte> la conexión queda hasta que la desconectás desde
+              Configuración, y se borra 30 días después. Las claves de acceso vencen a la hora y las de
+              renovación a los 30 días sin uso; un pedido de conexión que no aprobaste se borra a los
+              10 minutos.
+            </Punto>
+            <Punto>
               <Fuerte>Tu cuenta:</Fuerte> mientras la tengas abierta.
             </Punto>
           </Lista>
@@ -671,7 +685,7 @@ export default function PrivacidadPage() {
         <Seccion titulo="Cómo borrar tu cuenta y tus datos" id="eliminar-datos">
           <p>
             Podés borrar todo vos mismo, sin escribirnos: en la aplicación, en{" "}
-            <Fuerte>Cuenta → Eliminar mi cuenta</Fuerte>. Cuando lo hacés, en el mismo momento:
+            <Fuerte>Configuración → Eliminar mi cuenta</Fuerte>. Cuando lo hacés, en el mismo momento:
           </p>
           <Lista>
             <Punto>
@@ -688,7 +702,7 @@ export default function PrivacidadPage() {
             </Punto>
             <Punto>
               Si vendías con el asistente: borramos tu catálogo, tus ventas (con su historial), tus
-              avisos y los tokens de tu cuenta de Mercado Pago. Los links de pago que ya se habían
+              avisos, los tokens de tu cuenta de Mercado Pago y las apps de IA que habías conectado. Los links de pago que ya se habían
               mandado vencen solos en menos de una hora.
             </Punto>
             <Punto>

@@ -51,3 +51,24 @@ describe('chequeoDeOrigen', () => {
     expect(next).toHaveBeenCalledOnce();
   });
 });
+
+describe('chequeoDeOrigen en las rutas de las apps de IA', () => {
+  const conRuta = (method: string, path: string, origin: string) =>
+    ({ method, path, headers: { origin } }) as unknown as Request;
+
+  it('deja pasar /mcp y /oauth/token de otro origen: se autentican sin cookie', () => {
+    for (const ruta of ['/mcp', '/oauth/token', '/oauth/register']) {
+      const next = vi.fn() as unknown as NextFunction;
+      chequeoDeOrigen(FRONT)(conRuta('POST', ruta, 'https://claude.ai'), respuesta(), next);
+      expect(next).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('la aprobación usa la cookie: un POST cross-site sigue cortado', () => {
+    const next = vi.fn() as unknown as NextFunction;
+    const res = respuesta();
+    chequeoDeOrigen(FRONT)(conRuta('POST', '/oauth/solicitudes/abc/aprobar', 'https://sitio-malicioso.com'), res, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusMock).toHaveBeenCalledWith(403);
+  });
+});

@@ -22,10 +22,22 @@ export function origenPermitido(origin: string | undefined, frontendUrl: string)
   return origin === undefined || origin === frontendUrl;
 }
 
+/**
+ * Rutas que nunca leen la cookie de sesión: las de las apps de IA (MCP y
+ * OAuth), que se autentican con un token Bearer, con PKCE o no se autentican
+ * (registro). Sin cookie no hay CSRF, y un cliente que corre en un navegador
+ * manda su propio `Origin`.
+ */
+export const RUTAS_SIN_COOKIE = new Set(['/mcp', '/oauth/token', '/oauth/register']);
+
 /** Middleware con esa regla, para montar antes de las rutas. */
 export function chequeoDeOrigen(frontendUrl: string) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    if (METODOS_SEGUROS.has(req.method) || origenPermitido(req.headers.origin, frontendUrl)) {
+    if (
+      METODOS_SEGUROS.has(req.method) ||
+      RUTAS_SIN_COOKIE.has(req.path) ||
+      origenPermitido(req.headers.origin, frontendUrl)
+    ) {
       next();
       return;
     }
