@@ -245,7 +245,7 @@ export class OAuthService implements OnModuleInit, OnModuleDestroy {
       include: { cliente: true },
     });
     const invalido = new ErrorOAuth('invalid_grant', 'El código no es válido o ya venció.');
-    if (!solicitud || !solicitud.userId || solicitud.usadaAt || solicitud.expiraAt <= new Date()) throw invalido;
+    if (!solicitud?.userId || solicitud.usadaAt || solicitud.expiraAt <= new Date()) throw invalido;
     if (solicitud.cliente.clientId !== cuerpo.client_id) throw invalido;
     if (cuerpo.redirect_uri !== undefined && cuerpo.redirect_uri !== solicitud.redirectUri) throw invalido;
     if (!verificarPkce(cuerpo.code_verifier, solicitud.codeChallenge)) throw invalido;
@@ -275,7 +275,7 @@ export class OAuthService implements OnModuleInit, OnModuleDestroy {
       include: { conexion: { include: { cliente: true } } },
     });
     const invalido = new ErrorOAuth('invalid_grant', 'El token de refresco no es válido.');
-    if (!token || token.tipo !== 'refresco' || token.conexion.cliente.clientId !== cuerpo.client_id) throw invalido;
+    if (token?.tipo !== 'refresco' || token.conexion.cliente.clientId !== cuerpo.client_id) throw invalido;
     if (token.conexion.revocadaAt || token.expiraAt <= new Date()) throw invalido;
     if (token.usadoAt) {
       // Reusar un refresco ya rotado es la señal de que se filtró: se corta la conexión entera.
@@ -334,7 +334,7 @@ export class OAuthService implements OnModuleInit, OnModuleDestroy {
       include: { conexion: { include: { cliente: true } } },
     });
     const ahora = new Date();
-    if (!fila || fila.tipo !== 'acceso' || fila.usadoAt || fila.expiraAt <= ahora) return null;
+    if (fila?.tipo !== 'acceso' || fila.usadoAt || fila.expiraAt <= ahora) return null;
     const { conexion } = fila;
     if (conexion.revocadaAt || conexion.recurso !== this.urlMcp) return null;
 

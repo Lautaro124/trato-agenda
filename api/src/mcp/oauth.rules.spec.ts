@@ -113,3 +113,12 @@ describe('utilidades', () => {
     expect(stateValido('x'.repeat(501))).toBe(false);
   });
 });
+
+describe('recursoValido con muchas barras', () => {
+  it('ignora las barras finales sin tardar', () => {
+    const inicio = Date.now();
+    expect(recursoValido(`https://api.trato.test/mcp${'/'.repeat(50_000)}x`, 'https://api.trato.test/mcp')).toBe(false);
+    expect(recursoValido('https://api.trato.test/mcp///', 'https://api.trato.test/mcp')).toBe(true);
+    expect(Date.now() - inicio).toBeLessThan(500);
+  });
+});

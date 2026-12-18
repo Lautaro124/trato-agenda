@@ -97,7 +97,10 @@ export function verificarPkce(verifier: unknown, challenge: string): boolean {
 }
 
 function sinBarraFinal(url: string): string {
-  return url.replace(/\/+$/, '');
+  // Sin regex: el recurso lo manda la app y `/\/+$/` retrocede en cadenas largas de barras.
+  let fin = url.length;
+  while (fin > 0 && url[fin - 1] === '/') fin--;
+  return url.slice(0, fin);
 }
 
 /**
