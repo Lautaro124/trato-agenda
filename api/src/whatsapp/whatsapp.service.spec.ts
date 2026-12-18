@@ -17,6 +17,7 @@ import {
   AVISO_AUDIO_FALLIDO,
   AVISO_AUDIO_LARGO,
   AVISO_FUERA_DE_HORARIO,
+  ESPERA_ENTREGA_FOTOS_MS,
   IMAGEN_NO_VISTA,
   MAX_BYTES_IMAGEN,
   PREFIJO_AUDIO,
@@ -62,6 +63,8 @@ const HOST_DE_MEDIA = 'mmg.whatsapp.net';
  */
 class CanalDePrueba {
   readonly sockets = new Map<string, SocketDePrueba>();
+  /** Qué envío pidió esperar la entrega, y hasta cuánto. */
+  readonly esperas: Array<{ tipo: 'texto' | 'imagen'; ms: number }> = [];
 
   constructor(private readonly service: WhatsappService) {}
 
@@ -70,7 +73,10 @@ class CanalDePrueba {
       proveedor: 'cloud',
       userId,
       vigente: () => this.sockets.get(userId) === sock,
-      enviar: async (chat: string, contenido: ContenidoSaliente) => {
+      enviar: async (chat: string, contenido: ContenidoSaliente, opciones?: { esperarEntregaMs?: number }) => {
+        if (opciones?.esperarEntregaMs !== undefined) {
+          this.esperas.push({ tipo: 'texto' in contenido ? 'texto' : 'imagen', ms: opciones.esperarEntregaMs });
+        }
         await sock.sendMessage(
           chat,
           'texto' in contenido ? { text: contenido.texto } : { image: contenido.imagen, mimetype: 'image/jpeg', caption: contenido.leyenda },
@@ -874,6 +880,28 @@ describe('WhatsappService — mensajes de clientes', () => {
       [JID, { image: datos, mimetype: 'image/jpeg', caption: 'Mate de calabaza' }],
       [JID, { image: datos, mimetype: 'image/jpeg', caption: 'Mate de calabaza' }],
       [JID, { text: '¿Es lo que buscabas?' }],
+    ]);
+  });
+
+  it('cada foto espera a que le llegue al cliente antes de lo que sigue, con un tope entre todas', async () => {
+    const { service, conversationService, imagenes } = crearServicio();
+    vi.mocked(conversationService.responder).mockResolvedValue({
+      texto: '¿Cuál te interesa?',
+      imagenes: [
+        { productoId: 'p-1', nombre: 'Olla' },
+        { productoId: 'p-2', nombre: 'Sartén' },
+      ],
+    });
+    vi.mocked(imagenes.paraEnviar).mockResolvedValue({ datos: Buffer.from([0xff]), nombre: 'Producto' });
+    const sock = socketDeChat();
+
+    await recibirMensaje(service, sock);
+    await vi.runAllTimersAsync();
+
+    // El texto no espera: lo que importa es que no se adelante a las fotos.
+    expect(prov(service).esperas).toEqual([
+      { tipo: 'imagen', ms: ESPERA_ENTREGA_FOTOS_MS },
+      { tipo: 'imagen', ms: ESPERA_ENTREGA_FOTOS_MS },
     ]);
   });
 

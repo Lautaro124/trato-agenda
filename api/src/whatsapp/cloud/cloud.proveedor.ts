@@ -37,6 +37,8 @@ import { esIdDeMeta, type ContenidoCloud, type EstadoDeEnvio, type EventoCloud }
 
 /** Ids de lo que mandó Trato que se recuerdan por cuenta, para reconocer su eco. */
 const MAX_ENVIADOS_RECORDADOS = 500;
+/** Estados de envío que llegaron antes de que alguien empezara a esperarlos (el webhook puede ganarle a la respuesta del POST). */
+const MAX_ESTADOS_ADELANTADOS = 500;
 /** El "escribiendo…" de la Cloud API dura hasta 25 s: no se pide más seguido que esto. */
 const RENOVAR_ESCRIBIENDO_MS = 20_000;
 
@@ -92,6 +94,10 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
   /** Plantillas que se están creando, por WABA y nombre: dos pedidos juntos comparten el mismo. */
   private readonly preparando = new Map<string, Promise<EstadoPlantilla>>();
   private readonly oyentesDeEstados: ((userId: string, estado: EstadoDeEnvio) => void)[] = [];
+  /** Envíos cuya entrega alguien está esperando (`esperarEntrega`), por id de Meta. */
+  private readonly esperandoEntrega = new Map<string, () => void>();
+  /** Ids de Meta con estado ya recibido, por si alguien lo espera después. Sólo ids. */
+  private readonly estadosAdelantados = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -166,6 +172,32 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
   /** Quién se entera de si lo que Meta aceptó llegó o falló. No tiene que lanzar. */
   escucharEstados(oyente: (userId: string, estado: EstadoDeEnvio) => void): void {
     this.oyentesDeEstados.push(oyente);
+  }
+
+  /**
+   * Espera a que Meta avise que el mensaje `id` llegó o falló, hasta `ms`. Nunca
+   * falla: si no avisa a tiempo, sigue igual (el cliente puede estar sin señal).
+   */
+  esperarEntrega(id: string, ms: number): Promise<void> {
+    if (this.estadosAdelantados.delete(id) || ms <= 0) return Promise.resolve();
+    return new Promise((resolver) => {
+      const terminar = () => {
+        clearTimeout(plazo);
+        this.esperandoEntrega.delete(id);
+        resolver();
+      };
+      const plazo = setTimeout(terminar, ms);
+      this.esperandoEntrega.set(id, terminar);
+    });
+  }
+
+  private avisarEstado(id: string): void {
+    const terminar = this.esperandoEntrega.get(id);
+    if (terminar) return terminar();
+    this.estadosAdelantados.add(id);
+    if (this.estadosAdelantados.size > MAX_ESTADOS_ADELANTADOS) {
+      this.estadosAdelantados.delete(this.estadosAdelantados.values().next().value!);
+    }
   }
 
   sesionVinculada(userId: string): SesionCloud | null {
@@ -355,6 +387,7 @@ export class CloudProveedor implements ProveedorWhatsapp, OnModuleInit {
       const cuenta = this.porNumero.get(evento.phoneNumberId);
       if (!cuenta) continue;
       if (evento.tipo === 'estado') {
+        this.avisarEstado(evento.id);
         for (const oyente of this.oyentesDeEstados) oyente(cuenta.userId, evento);
         continue;
       }
@@ -610,8 +643,9 @@ export class SesionCloud implements SesionCanal {
     throw new SinDestinatario('El chat no tiene un número al que mandar por la API oficial.');
   }
 
-  async enviar(chat: string, contenido: ContenidoSaliente): Promise<void> {
-    await this.enviarConId(chat, contenido);
+  async enviar(chat: string, contenido: ContenidoSaliente, opciones: { esperarEntregaMs?: number } = {}): Promise<void> {
+    const id = await this.enviarConId(chat, contenido);
+    if (id && opciones.esperarEntregaMs) await this.duenio.esperarEntrega(id, opciones.esperarEntregaMs);
   }
 
   /**
