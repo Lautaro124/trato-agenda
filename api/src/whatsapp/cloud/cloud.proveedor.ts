@@ -660,10 +660,22 @@ export class SesionCloud implements SesionCanal {
     if (!permitidoEnPrueba(this.cuenta, para)) throw new SinDestinatario('Destinatario fuera de la prueba.');
     const { phoneNumberId, token } = this.cuenta;
     return this.conToken(async () => {
-      const id = await this.graph.enviar(phoneNumberId, token, {
+      const cuerpo = await this.cuerpoDe(contenido);
+      const enviarA = (to: string) => this.graph.enviar(phoneNumberId, token, {
         recipient_type: 'individual',
-        to: para,
-        ...(await this.cuerpoDe(contenido)),
+        to,
+        ...cuerpo,
+      });
+      const id = await enviarA(para).catch((error: unknown) => {
+        // El panel de pruebas de Meta guarda móviles de AMBA como 54 11 15 …,
+        // aunque el webhook devuelve 54 9 11 … . Sólo ante rechazo explícito
+        // de la lista de prueba repetimos con el mismo celular ya autorizado.
+        const permitido = this.cuenta.permitido;
+        if (
+          !permitido || !/^54911\d{8}$/.test(permitido) ||
+          !(error instanceof ErrorDeGraph) || error.estado !== 400 || error.codigo !== 131030
+        ) throw error;
+        return enviarA('541115' + permitido.slice(5));
       });
       if (id) this.recordarEnviado(id);
       if (id && !('plantilla' in contenido)) this.recordarParaCitas(chat, id, contenido);

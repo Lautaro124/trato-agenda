@@ -114,6 +114,36 @@ describe('WhatsApp exclusivo de develop', () => {
     expect(prisma.cuentaWhatsappCloud.upsert).not.toHaveBeenCalled();
   });
 
+  it('ante 131030 en pruebas reintenta sólo el mismo móvil del 11 con el formato del panel, sin volver a subir la foto', async () => {
+    const { cloud, graph } = crear({ prueba, dueno });
+    await cloud.onModuleInit();
+    graph.enviar.mockRejectedValueOnce(new ErrorDeGraph(400, 131030, 'envío'));
+    const sesion = cloud.sesionVinculada(dueno.id)!;
+    const id = await sesion.enviarConId('5491100001111@s.whatsapp.net', { imagen: Buffer.from('foto') });
+    expect(id).toBe('wamid.salida');
+    expect(graph.subirImagen).toHaveBeenCalledOnce();
+    expect(graph.enviar.mock.calls.map((c) => c[2].to)).toEqual(['5491100001111', '54111500001111']);
+  });
+
+  it.each([new ErrorDeGraph(400, 131047, 'envío'), new ErrorDeGraph(503, 131030, 'envío'), new Error('timeout')])(
+    'no repite errores de ventana, servidor o red (%#)',
+    async (error) => {
+      const { cloud, graph } = crear({ prueba, dueno });
+      await cloud.onModuleInit();
+      graph.enviar.mockRejectedValueOnce(error);
+      await expect(cloud.sesionVinculada(dueno.id)!.enviar('5491100001111@s.whatsapp.net', { texto: 'Hola' })).rejects.toBe(error);
+      expect(graph.enviar).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('una cuenta por Embedded Signup no reintenta aunque Meta devuelva 131030', async () => {
+    const { cloud, graph } = await conectado();
+    const error = new ErrorDeGraph(400, 131030, 'envío');
+    graph.enviar.mockRejectedValueOnce(error);
+    await expect(cloud.sesionVinculada(dueno.id)!.enviar('5491100001111@s.whatsapp.net', { texto: 'Hola' })).rejects.toBe(error);
+    expect(graph.enviar).toHaveBeenCalledOnce();
+  });
+
   it('si falla Meta no recurre a la conexión persistente', async () => {
     const { cloud, graph, prisma } = crear({ prueba, dueno });
     graph.numerosDeWaba.mockRejectedValue(new ErrorDeGraph(401, 190, 'prueba'));
