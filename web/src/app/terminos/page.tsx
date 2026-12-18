@@ -141,7 +141,7 @@ export default function TerminosPage() {
             publican en esta página.
           </p>
           <p>
-            Podés borrar tu cuenta y todos tus datos vos mismo, desde <strong className="font-semibold text-ink">Cuenta → Eliminar mi cuenta</strong>{" "}
+            Podés borrar tu cuenta y todos tus datos vos mismo, desde <strong className="font-semibold text-ink">Configuración → Eliminar mi cuenta</strong>{" "}
             en la aplicación: eso desvincula tu WhatsApp, revoca el acceso a tu Google Calendar si lo
             habías conectado, borra los tokens de tu cuenta de Mercado Pago y borra tus datos, sin pasar por
             nosotros. Hay excepciones, que detallamos en la{" "}

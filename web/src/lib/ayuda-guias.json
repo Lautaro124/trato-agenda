@@ -100,7 +100,7 @@
       {
         "tipo": "pasos",
         "items": [
-          "Abrí el menú de tu cuenta y elegí «Cuenta».",
+          "En el menú lateral, entrá a «Configuración».",
           "En «Horario de atención», marcá los días y el horario de cada uno.",
           "Guardá. El asistente usa el horario nuevo desde ese momento."
         ]
@@ -226,7 +226,7 @@
       },
       {
         "tipo": "dato",
-        "texto": "Tu agenda puede vivir en Trato o en Google Calendar. Lo ves y lo cambiás en «Cuenta», desde el menú de tu cuenta."
+        "texto": "Tu agenda puede vivir en Trato o en Google Calendar. Lo ves y lo cambiás en «Configuración», en el menú lateral."
       }
     ]
   },

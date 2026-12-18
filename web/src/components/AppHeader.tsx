@@ -113,7 +113,7 @@ function MenuCuenta({ user, active, contraida, onSugerir, abrirTutorial, onNaveg
         <span className={cn("flex min-w-0 flex-1 flex-col leading-tight", contraida && "sr-only")}>
           <span className="truncate text-[13.5px] font-semibold text-ink">{identificador(user)}</span>
           <span className="text-xs text-ink-secondary">
-            {user.miembro ? `Equipo · ${nombreDeRol(user.miembro.rol)}` : "Cuenta y vinculación"}
+            {user.miembro ? `Equipo · ${nombreDeRol(user.miembro.rol)}` : "Vinculación y equipo"}
           </span>
         </span>
         {!contraida && <FlechaMenu abierto={abierto} />}
@@ -127,8 +127,8 @@ function MenuCuenta({ user, active, contraida, onSugerir, abrirTutorial, onNaveg
           {/* Lo de la cuenta es del dueño: un miembro del equipo no lo ve (la API tampoco lo deja). */}
           {!user.miembro && (
             <>
+              {/* La cuenta pasó a la barra lateral como Configuración. */}
               {enlace("/vincular", "vinculacion", "Vinculación")}
-              {enlace("/cuenta", "cuenta", "Cuenta")}
               {enlace("/equipo", "equipo", "Equipo")}
             </>
           )}

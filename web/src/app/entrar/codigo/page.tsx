@@ -195,7 +195,7 @@ export default function RecuperarContrasenaPage() {
             soporte@tratoagenda.com
           </a>{" "}
           desde el email de tu negocio y te ayudamos a volver a tu cuenta. Si conectaste Google
-          desde Tu cuenta, también podés{" "}
+          desde Configuración, también podés{" "}
           <a href={`${API_URL}/auth/google`} className="text-link">
             entrar con Google
           </a>
