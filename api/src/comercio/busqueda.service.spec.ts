@@ -16,4 +16,28 @@ describe('coincidenPorTexto', () => {
   it('sin nada tal cual, los trigramas son lo que quiso escribir', () => {
     expect(coincidenPorTexto([], [], ['remera'])).toEqual(new Set(['remera']));
   });
+
+  it('del full-text quedan los que coinciden con más palabras de la consulta', () => {
+    // "sartén negra": la sartén tiene las dos; la taza y el batidor, sólo "negra".
+    const palabras = new Map([
+      ['sarten', 2],
+      ['taza', 1],
+      ['batidor', 1],
+    ]);
+    expect(coincidenPorTexto([], ['sarten', 'taza', 'batidor'], [], palabras)).toEqual(new Set(['sarten']));
+  });
+
+  it('si todos coinciden con la misma cantidad de palabras, quedan todos', () => {
+    // "olla sartén": cada uno tiene una de las dos.
+    const palabras = new Map([
+      ['olla', 1],
+      ['sarten', 1],
+    ]);
+    expect(coincidenPorTexto([], ['olla', 'sarten'], [], palabras)).toEqual(new Set(['olla', 'sarten']));
+  });
+
+  it('el código exacto queda aunque no tenga palabras de la consulta', () => {
+    const palabras = new Map([['sarten', 2]]);
+    expect(coincidenPorTexto(['bz09'], ['sarten', 'taza'], [], palabras)).toEqual(new Set(['bz09', 'sarten']));
+  });
 });
