@@ -108,6 +108,10 @@ export function fotosDelListado(
  * MAX_IMAGENES_POR_MENSAJE, cada una con su nombre y precio al pie. Las que ya
  * le llegaron en la charla no se repiten, y si el dueño apagó las fotos de la
  * lista no sale ninguna.
+ *
+ * Si el mejor resultado ya le llegó en foto, no sale ninguna: el cliente está
+ * hablando de ese producto ("me gusta la sartén negra"), no buscando, y las
+ * fotos de los resultados siguientes serían de otra cosa.
  */
 export function fotosDeBusqueda(
   productos: ProductoEncontrado[],
@@ -115,6 +119,8 @@ export function fotosDeBusqueda(
   agent?: Pick<Agent, 'mensajes'>,
 ): FotoDeProducto[] {
   if (agent && !listadoConFotos(agent)) return [];
+  const mejor = productos.find((producto) => !producto.soloParecido);
+  if (mejor && yaMandadas.has(claveDeFoto({ productoId: mejor.productoId }))) return [];
   return productos
     .filter((producto) => !producto.soloParecido && producto.tieneImagen)
     .slice(0, MAX_IMAGENES_POR_MENSAJE)

@@ -431,14 +431,21 @@ export function fusionarRankings(rankings: Ranking[], limite: number): string[] 
  * sintaxis de tsquery.
  */
 export function consultaTsquery(consulta: string): string | null {
+  const terminos = terminosTsquery(consulta);
+  return terminos.length > 0 ? terminos.join(' | ') : null;
+}
+
+/**
+ * Las palabras de la consulta, cada una como tsquery por separado
+ * ("remera:*", "42"): lo que `consultaTsquery` une con OR. Sirven para contar
+ * con cuántas palabras de lo que pidió coincide cada producto.
+ */
+export function terminosTsquery(consulta: string): string[] {
   const palabras = normalizarTexto(consulta)
     .split(' ')
     .map((palabra) => palabra.replace(/[^a-z0-9ñ]/g, ''))
     .filter((palabra) => palabra.length >= 2);
-  const unicas = [...new Set(palabras)].slice(0, 12);
-  return unicas.length > 0
-    ? unicas.map((palabra) => (/^\d+$/.test(palabra) ? palabra : `${palabra}:*`)).join(' | ')
-    : null;
+  return [...new Set(palabras)].slice(0, 12).map((palabra) => (/^\d+$/.test(palabra) ? palabra : `${palabra}:*`));
 }
 
 export function esObjeto(valor: unknown): valor is Record<string, unknown> {

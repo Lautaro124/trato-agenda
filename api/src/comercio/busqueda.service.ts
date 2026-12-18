@@ -7,6 +7,7 @@ import {
   hayStock,
   monedaDe,
   normalizarTexto,
+  terminosTsquery,
   unidadesDisponibles,
   type Moneda,
   type Ranking,
@@ -80,8 +81,9 @@ export type ProductoEncontrado = {
   plazoEntregaDias?: number | null;
   /**
    * true si no coincide por texto con lo que se pidió (`coincidenPorTexto`):
-   * lo trajo sólo la búsqueda por significado (embeddings), o sólo los
-   * trigramas cuando otros productos sí tienen la palabra tal cual. Es "algo
+   * lo trajo sólo la búsqueda por significado (embeddings), sólo los
+   * trigramas cuando otros productos sí tienen la palabra tal cual, o el
+   * full-text con menos palabras de la consulta que otros. Es "algo
    * parecido", no lo que se pidió: así se le presenta al modelo y su foto no
    * sale sola con la búsqueda.
    */
@@ -110,10 +112,24 @@ export type OpcionesBusqueda = {
  * palabra tal cual, el cliente no se equivocó al escribirla y lo que sólo
  * trajeron los trigramas es otra cosa. Si no encontraron nada, los trigramas
  * son la mejor lectura de lo que quiso escribir.
+ *
+ * El full-text busca con OR (`consultaTsquery`), así que en "sartén negra"
+ * también entran la taza negra y el batidor de mango negro. `palabras` dice
+ * con cuántas palabras de la consulta coincide cada uno: del full-text quedan
+ * sólo los que coinciden con más, y el resto es "parecido". Si todos
+ * coinciden con la misma cantidad ("olla sartén", una palabra cada uno),
+ * quedan todos. Sin conteo, quedan todos los del full-text.
  */
-export function coincidenPorTexto(exactos: string[], fullText: string[], trigramas: string[]): Set<string> {
-  const talCual = new Set([...exactos, ...fullText]);
-  return talCual.size > 0 ? talCual : new Set(trigramas);
+export function coincidenPorTexto(
+  exactos: string[],
+  fullText: string[],
+  trigramas: string[],
+  palabras: ReadonlyMap<string, number> = new Map(),
+): Set<string> {
+  if (exactos.length === 0 && fullText.length === 0) return new Set(trigramas);
+  const coincidencias = (id: string) => palabras.get(id) ?? 0;
+  const maximo = Math.max(0, ...fullText.map(coincidencias));
+  return new Set([...exactos, ...fullText.filter((id) => coincidencias(id) >= maximo)]);
 }
 
 /**
@@ -157,7 +173,8 @@ export class BusquedaService {
       { ids: vectoriales },
     ];
     const ids = fusionarRankings(rankings, opciones.limite ?? RESULTADOS_POR_BUSQUEDA);
-    const porTexto = coincidenPorTexto(exactos, fullText, trigramas);
+    const palabras = await this.palabrasCoincidentes(userId, texto, fullText);
+    const porTexto = coincidenPorTexto(exactos, fullText, trigramas, palabras);
     const productos = await this.cargar(userId, ids, opciones.reservadas);
     return productos.map((producto) =>
       porTexto.has(producto.productoId) ? producto : { ...producto, soloParecido: true },
@@ -186,6 +203,25 @@ export class BusquedaService {
       LIMIT ${CANDIDATOS}
     `;
     return filas.map((fila) => fila.id);
+  }
+
+  /**
+   * Con cuántas palabras de la consulta coincide cada producto del full-text.
+   * Hace falta sólo si hay más de un producto y más de una palabra; si no, el
+   * mapa vacío deja a todos iguales. Cada término es una palabra ya limpia
+   * (letras y números), como en `consultaTsquery`.
+   */
+  private async palabrasCoincidentes(userId: string, texto: string, ids: string[]): Promise<Map<string, number>> {
+    const terminos = terminosTsquery(texto);
+    if (ids.length < 2 || terminos.length < 2) return new Map();
+    const filas = await this.prisma.$queryRaw<Array<{ id: string; palabras: number }>>`
+      SELECT p."id",
+        (SELECT count(*)::int FROM unnest(${terminos}::text[]) AS termino
+          WHERE p."busqueda" @@ to_tsquery('spanish', termino)) AS "palabras"
+      FROM "Producto" p
+      WHERE p."userId" = ${userId} AND p."id" = ANY(${ids})
+    `;
+    return new Map(filas.map((fila) => [fila.id, fila.palabras]));
   }
 
   private async trigramas(userId: string, texto: string, categoria: string | null): Promise<string[]> {

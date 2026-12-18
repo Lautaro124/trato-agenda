@@ -90,6 +90,13 @@ export const MAX_IMAGENES_EN_CURSO = 3;
 const PLAZO_DESCARGA_IMAGEN_MS = 30_000;
 /** En el primer mensaje a un cliente, cuánto esperar entre el saludo y las fotos de productos. */
 export const PAUSA_ANTES_DE_FOTOS_MS = 3_000;
+/**
+ * Cuánto se espera, entre todas las fotos de una respuesta, a que le lleguen
+ * al cliente antes de mandar el texto. Meta entrega una foto bastante después
+ * de aceptarla y el texto casi enseguida: sin esperar, el texto le gana. Con
+ * el cliente sin señal no llega ningún aviso, y el texto sale igual al vencer.
+ */
+export const ESPERA_ENTREGA_FOTOS_MS = 8_000;
 
 /**
  * Audios que se descargan y transcriben a la vez, entre todas las cuentas. Uno
@@ -915,9 +922,10 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
     generacion: number,
     chat: string,
     contenido: ContenidoSaliente,
+    opciones?: { esperarEntregaMs?: number },
   ): Promise<void> {
     if (!this.canales.vigente(sesion.userId, sesion.proveedor, generacion)) throw new CanalCambiado();
-    await sesion.enviar(chat, contenido);
+    await sesion.enviar(chat, contenido, opciones);
   }
 
   /**
@@ -960,8 +968,10 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
 
   /**
    * Las fotos de productos que eligió el asistente de ventas, antes del texto
-   * que las acompaña. Una que falla no corta nada: el texto sale igual. Un
-   * canal que cambió sí corta: no sale nada más.
+   * que las acompaña. Cada una espera a que le llegue al cliente (hasta
+   * ESPERA_ENTREGA_FOTOS_MS entre todas): así no se le adelanta la siguiente
+   * ni el texto. Una que falla no corta nada: el texto sale igual. Un canal
+   * que cambió sí corta: no sale nada más.
    */
   private async enviarFotos(
     sesion: SesionCanal,
@@ -969,11 +979,20 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
     remoteJid: string,
     imagenes: ImagenAEnviar[],
   ): Promise<void> {
+    const limite = Date.now() + ESPERA_ENTREGA_FOTOS_MS;
     // De a una y en orden: así le llegan al cliente.
-    for (const imagen of imagenes) await this.enviarFoto(sesion, generacion, remoteJid, imagen);
+    for (const imagen of imagenes) {
+      await this.enviarFoto(sesion, generacion, remoteJid, imagen, Math.max(0, limite - Date.now()));
+    }
   }
 
-  private async enviarFoto(sesion: SesionCanal, generacion: number, remoteJid: string, imagen: ImagenAEnviar): Promise<void> {
+  private async enviarFoto(
+    sesion: SesionCanal,
+    generacion: number,
+    remoteJid: string,
+    imagen: ImagenAEnviar,
+    esperarEntregaMs: number,
+  ): Promise<void> {
     const { userId } = sesion;
     try {
       const foto = esFotoDePregunta(imagen)
@@ -982,7 +1001,13 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
         : await this.imagenes.paraEnviar(userId, imagen.productoId, imagen.imagenId);
       if (!foto) return;
       // Las del listado traen nombre y precio; las demás, el nombre de la base.
-      await this.enviarAutomatico(sesion, generacion, remoteJid, { imagen: foto.datos, leyenda: imagen.leyenda ?? foto.nombre });
+      await this.enviarAutomatico(
+        sesion,
+        generacion,
+        remoteJid,
+        { imagen: foto.datos, leyenda: imagen.leyenda ?? foto.nombre },
+        { esperarEntregaMs },
+      );
     } catch (error) {
       if (error instanceof CanalCambiado) throw error;
       // Sin el JID ni textos del dueño: sólo ids, como el resto de los logs de WhatsApp.

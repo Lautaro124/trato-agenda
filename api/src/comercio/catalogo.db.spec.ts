@@ -347,6 +347,32 @@ describe.skipIf(!hayBaseDePrueba)('catálogo (Postgres real)', () => {
       expect(conTipeo.soloParecido).toBeUndefined();
     });
 
+    it('con varias palabras, lo que comparte sólo una es parecido', async () => {
+      // "sartén negra": el full-text busca con OR, y la taza y el batidor también tienen "negra"/"negro".
+      const cocina = await crearUsuarioDePrueba(prisma);
+      await productos.importar(
+        cocina.id,
+        [
+          { codigo: 'BZ02', nombre: 'Sartén negra', descripcion: 'Sartén de borde bajo con mango metálico.', precio: '32.500' },
+          { codigo: 'BZ09', nombre: 'Batidor de alambre', descripcion: 'Batidor manual con mango negro.', precio: '6.700' },
+          { codigo: 'BZ21', nombre: 'Taza de aluminio negra', precio: '8.500' },
+          { codigo: 'BZ03', nombre: 'Olla con tapa de vidrio', precio: '54.900' },
+        ],
+        true,
+      );
+      const resultados = await busqueda.buscar(cocina.id, 'sartén negra');
+      expect(resultados.filter((producto) => !producto.soloParecido).map((producto) => producto.nombre)).toEqual(['Sartén negra']);
+
+      // Si cada uno tiene una de las palabras, son todos lo que pidió.
+      const dos = await busqueda.buscar(cocina.id, 'olla sartén');
+      expect(
+        dos
+          .filter((producto) => !producto.soloParecido)
+          .map((producto) => producto.nombre)
+          .sort(),
+      ).toEqual(['Olla con tapa de vidrio', 'Sartén negra']);
+    });
+
     it('una consulta vacía no busca nada', async () => {
       expect(await busqueda.buscar(dueno.id, '  ¿? ')).toEqual([]);
     });

@@ -3,6 +3,7 @@ import {
   agruparFilasImportacion,
   esIdMercadoLibre,
   consultaTsquery,
+  terminosTsquery,
   describirStock,
   formatearCentavos,
   fusionarRankings,
@@ -288,6 +289,12 @@ describe('consultaTsquery', () => {
   it('no deja pasar sintaxis de tsquery', () => {
     expect(consultaTsquery("a & b | !c :* ') (")).toBeNull();
     expect(consultaTsquery('mate&!bombilla')).toBe('matebombilla:*');
+  });
+});
+
+describe('terminosTsquery', () => {
+  it('separa las palabras que consultaTsquery une con OR, sin repetir', () => {
+    expect(terminosTsquery('Sartén negra, sartén 30')).toEqual(['sarten:*', 'negra:*', '30']);
   });
 });
 
