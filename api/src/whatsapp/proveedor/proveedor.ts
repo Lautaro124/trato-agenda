@@ -51,8 +51,13 @@ export interface SesionCanal {
   readonly userId: string;
   /** Sigue siendo la conexión de la cuenta (no se cerró ni la reemplazó otra). */
   vigente(): boolean;
-  /** Toda salida a un cliente: lo enviado queda para reenvíos y para reconocer su eco. */
-  enviar(chat: string, contenido: ContenidoSaliente): Promise<void>;
+  /**
+   * Toda salida a un cliente: lo enviado queda para reenvíos y para reconocer su eco.
+   * Con `esperarEntregaMs`, además espera (hasta ese tiempo) a que el proveedor
+   * confirme que le llegó o que falló: que lo acepte no quiere decir que haya
+   * llegado, y una foto tarda más en llegar que el texto que sale después.
+   */
+  enviar(chat: string, contenido: ContenidoSaliente, opciones?: { esperarEntregaMs?: number }): Promise<void>;
   /** Si `idExterno` es de un mensaje que salió por esta API (su eco no es del dueño). */
   esEnviadoPorTrato(idExterno: string | null | undefined): boolean;
   /** El chat consigo mismo del titular, si se sabe: ahí van los códigos de acceso. */

@@ -54,7 +54,7 @@ test.describe('recorrido guiado', () => {
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect.poll(() => tutorialesVistos(page)).toEqual(['calendario']);
 
-    await page.getByRole('button', { name: /Cuenta y vinculación/ }).click();
+    await page.getByRole('button', { name: /Vinculación y equipo/ }).click();
     await page.getByRole('menuitem', { name: 'Ver tutorial' }).click();
     const dialogo = page.getByRole('dialog', { name: 'Tu agenda' });
     await expect(dialogo).toBeVisible();

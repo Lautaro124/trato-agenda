@@ -114,6 +114,36 @@ describe('WhatsApp exclusivo de develop', () => {
     expect(prisma.cuentaWhatsappCloud.upsert).not.toHaveBeenCalled();
   });
 
+  it('ante 131030 en pruebas reintenta sólo el mismo móvil del 11 con el formato del panel, sin volver a subir la foto', async () => {
+    const { cloud, graph } = crear({ prueba, dueno });
+    await cloud.onModuleInit();
+    graph.enviar.mockRejectedValueOnce(new ErrorDeGraph(400, 131030, 'envío'));
+    const sesion = cloud.sesionVinculada(dueno.id)!;
+    const id = await sesion.enviarConId('5491100001111@s.whatsapp.net', { imagen: Buffer.from('foto') });
+    expect(id).toBe('wamid.salida');
+    expect(graph.subirImagen).toHaveBeenCalledOnce();
+    expect(graph.enviar.mock.calls.map((c) => c[2].to)).toEqual(['5491100001111', '54111500001111']);
+  });
+
+  it.each([new ErrorDeGraph(400, 131047, 'envío'), new ErrorDeGraph(503, 131030, 'envío'), new Error('timeout')])(
+    'no repite errores de ventana, servidor o red (%#)',
+    async (error) => {
+      const { cloud, graph } = crear({ prueba, dueno });
+      await cloud.onModuleInit();
+      graph.enviar.mockRejectedValueOnce(error);
+      await expect(cloud.sesionVinculada(dueno.id)!.enviar('5491100001111@s.whatsapp.net', { texto: 'Hola' })).rejects.toBe(error);
+      expect(graph.enviar).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('una cuenta por Embedded Signup no reintenta aunque Meta devuelva 131030', async () => {
+    const { cloud, graph } = await conectado();
+    const error = new ErrorDeGraph(400, 131030, 'envío');
+    graph.enviar.mockRejectedValueOnce(error);
+    await expect(cloud.sesionVinculada(dueno.id)!.enviar('5491100001111@s.whatsapp.net', { texto: 'Hola' })).rejects.toBe(error);
+    expect(graph.enviar).toHaveBeenCalledOnce();
+  });
+
   it('si falla Meta no recurre a la conexión persistente', async () => {
     const { cloud, graph, prisma } = crear({ prueba, dueno });
     graph.numerosDeWaba.mockRejectedValue(new ErrorDeGraph(401, 190, 'prueba'));
@@ -241,6 +271,67 @@ describe('SesionCloud', () => {
       'token-del-comercio',
       expect.objectContaining({ type: 'image', image: { id: '999', caption: 'Sillón' } }),
     );
+  });
+
+  describe('esperar la entrega', () => {
+    const estado = (id: string) => ({ tipo: 'estado' as const, phoneNumberId: '222', id, estado: 'entregado' as const, codigo: null });
+
+    async function enviarFoto(cloud: CloudProveedor) {
+      let termino = false;
+      const envio = cloud
+        .sesionVinculada('user-1')!
+        .enviar('5491122334455@s.whatsapp.net', { imagen: Buffer.from('x') }, { esperarEntregaMs: 5_000 })
+        .then(() => {
+          termino = true;
+        });
+      await vi.advanceTimersByTimeAsync(0);
+      return { envio, termino: () => termino };
+    }
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('vuelve cuando Meta avisa que llegó', async () => {
+      const { cloud } = await conectado();
+      const { envio, termino } = await enviarFoto(cloud);
+      expect(termino()).toBe(false);
+
+      await cloud.recibirWebhook([estado('wamid.salida')]);
+      await envio;
+
+      expect(termino()).toBe(true);
+    });
+
+    it('sin aviso, sigue igual al vencer el plazo', async () => {
+      const { cloud } = await conectado();
+      const { envio, termino } = await enviarFoto(cloud);
+
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(termino()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await envio;
+      expect(termino()).toBe(true);
+    });
+
+    it('si el aviso llegó antes que la respuesta del envío, no espera', async () => {
+      const { cloud } = await conectado();
+      await cloud.recibirWebhook([estado('wamid.salida')]);
+
+      const { envio, termino } = await enviarFoto(cloud);
+      await envio;
+
+      expect(termino()).toBe(true);
+    });
+
+    it('el aviso de otro mensaje no la destraba', async () => {
+      const { cloud } = await conectado();
+      const { termino } = await enviarFoto(cloud);
+
+      await cloud.recibirWebhook([estado('wamid.otro')]);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(termino()).toBe(false);
+    });
   });
 
   it('un token rechazado pide volver a conectar', async () => {

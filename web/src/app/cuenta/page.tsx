@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
 import { AppHeader } from "@/components/AppHeader";
+import { SeccionConexionesIA } from "@/components/cuenta/SeccionConexionesIA";
 import { SeccionDatosCliente } from "@/components/cuenta/SeccionDatosCliente";
 import { SeccionEmailRecuperacion } from "@/components/cuenta/SeccionEmailRecuperacion";
 import { SeccionFormasDePago } from "@/components/cuenta/SeccionFormasDePago";
@@ -105,7 +106,7 @@ function CuentaContenido() {
         <div className="mx-auto flex w-full max-w-[620px] flex-col gap-5">
           <div>
             <h1 className="mb-1 font-display text-[27px] leading-[1.15] font-bold tracking-[-0.025em] text-ink">
-              Tu cuenta
+              Configuración
             </h1>
             <p className="text-sm leading-[1.6] text-ink-secondary">{describirCuenta(user)}</p>
           </div>
@@ -124,6 +125,8 @@ function CuentaContenido() {
           )}
 
           {esVentas && <SeccionMercadoPago />}
+
+          {esVentas && <SeccionConexionesIA />}
 
           {esVentas && <SeccionFormasDePago />}
 
