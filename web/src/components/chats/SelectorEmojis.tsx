@@ -9,79 +9,91 @@ import { useId, useState } from "react";
  */
 type Emoji = { c: string; nombre: string };
 
-const GRUPOS: { titulo: string; emojis: Emoji[] }[] = [
+/** Cada línea: el emoji y las palabras para buscarlo (la primera es su nombre). */
+const LISTA: { titulo: string; lineas: string }[] = [
   {
     titulo: "Frecuentes",
-    emojis: [
-      { c: "😊", nombre: "sonrisa feliz" },
-      { c: "👍", nombre: "pulgar arriba ok bien" },
-      { c: "🙌", nombre: "manos arriba genial" },
-      { c: "❤️", nombre: "corazón amor" },
-      { c: "🙏", nombre: "gracias por favor" },
-      { c: "😉", nombre: "guiño" },
-      { c: "✅", nombre: "listo hecho check" },
-      { c: "📦", nombre: "paquete envío caja" },
-    ],
+    lineas: `
+      😊 sonrisa feliz
+      👍 pulgar arriba ok bien
+      🙌 manos arriba genial
+      ❤️ corazón amor
+      🙏 gracias por favor
+      😉 guiño
+      ✅ listo hecho check
+      📦 paquete envío caja
+    `,
   },
   {
     titulo: "Caras y gestos",
-    emojis: [
-      { c: "😀", nombre: "cara feliz" },
-      { c: "😁", nombre: "sonrisa amplia" },
-      { c: "😂", nombre: "risa lágrimas" },
-      { c: "🙂", nombre: "sonrisa leve" },
-      { c: "😍", nombre: "enamorado me encanta" },
-      { c: "🤗", nombre: "abrazo" },
-      { c: "🤔", nombre: "pensando duda" },
-      { c: "😅", nombre: "alivio nervios" },
-      { c: "😎", nombre: "canchero lentes" },
-      { c: "🥳", nombre: "festejo fiesta" },
-      { c: "😮", nombre: "sorpresa" },
-      { c: "😢", nombre: "triste" },
-      { c: "😔", nombre: "perdón apenado" },
-      { c: "🥰", nombre: "cariño" },
-      { c: "😇", nombre: "angelito" },
-      { c: "🤩", nombre: "estrellas wow" },
-      { c: "👋", nombre: "saludo hola chau" },
-      { c: "👌", nombre: "perfecto ok" },
-      { c: "👏", nombre: "aplausos" },
-      { c: "💪", nombre: "fuerza" },
-      { c: "🤝", nombre: "trato acuerdo apretón" },
-      { c: "✌️", nombre: "paz victoria" },
-      { c: "🤞", nombre: "suerte dedos cruzados" },
-      { c: "👀", nombre: "ojos mirar" },
-    ],
+    lineas: `
+      😀 cara feliz
+      😁 sonrisa amplia
+      😂 risa lágrimas
+      🙂 sonrisa leve
+      😍 enamorado me encanta
+      🤗 abrazo
+      🤔 pensando duda
+      😅 alivio nervios
+      😎 canchero lentes
+      🥳 festejo fiesta
+      😮 sorpresa
+      😢 triste
+      😔 perdón apenado
+      🥰 cariño
+      😇 angelito
+      🤩 estrellas wow
+      👋 saludo hola chau
+      👌 perfecto ok
+      👏 aplausos
+      💪 fuerza
+      🤝 trato acuerdo apretón
+      ✌️ paz victoria
+      🤞 suerte dedos cruzados
+      👀 ojos mirar
+    `,
   },
   {
     titulo: "Negocio y objetos",
-    emojis: [
-      { c: "🛍️", nombre: "compras bolsa" },
-      { c: "🛒", nombre: "carrito" },
-      { c: "💳", nombre: "tarjeta pago" },
-      { c: "💵", nombre: "efectivo plata billete" },
-      { c: "💸", nombre: "pago plata" },
-      { c: "🧾", nombre: "factura recibo ticket" },
-      { c: "🚚", nombre: "envío camión entrega" },
-      { c: "🏍️", nombre: "moto envío" },
-      { c: "📍", nombre: "ubicación dirección" },
-      { c: "🏠", nombre: "casa domicilio" },
-      { c: "🏪", nombre: "local tienda" },
-      { c: "📅", nombre: "fecha calendario turno" },
-      { c: "⏰", nombre: "hora reloj alarma" },
-      { c: "📞", nombre: "teléfono llamada" },
-      { c: "📸", nombre: "foto cámara" },
-      { c: "🎁", nombre: "regalo" },
-      { c: "🏷️", nombre: "precio etiqueta oferta" },
-      { c: "⭐", nombre: "estrella" },
-      { c: "🔥", nombre: "fuego oferta" },
-      { c: "✨", nombre: "brillo nuevo" },
-      { c: "🎉", nombre: "celebración fiesta" },
-      { c: "💯", nombre: "cien" },
-      { c: "❗", nombre: "importante exclamación" },
-      { c: "❓", nombre: "pregunta" },
-    ],
+    lineas: `
+      🛍️ compras bolsa
+      🛒 carrito
+      💳 tarjeta pago
+      💵 efectivo plata billete
+      💸 pago plata
+      🧾 factura recibo ticket
+      🚚 envío camión entrega
+      🏍️ moto envío
+      📍 ubicación dirección
+      🏠 casa domicilio
+      🏪 local tienda
+      📅 fecha calendario turno
+      ⏰ hora reloj alarma
+      📞 teléfono llamada
+      📸 foto cámara
+      🎁 regalo
+      🏷️ precio etiqueta oferta
+      ⭐ estrella
+      🔥 fuego oferta
+      ✨ brillo nuevo
+      🎉 celebración fiesta
+      💯 cien
+      ❗ importante exclamación
+      ❓ pregunta
+    `,
   },
 ];
+
+const GRUPOS: { titulo: string; emojis: Emoji[] }[] = LISTA.map(({ titulo, lineas }) => ({
+  titulo,
+  emojis: lineas
+    .trim()
+    .split("\n")
+    .map((linea) => {
+      const [c = "", ...palabras] = linea.trim().split(" ");
+      return { c, nombre: palabras.join(" ") };
+    }),
+}));
 
 function plano(texto: string): string {
   return texto.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -98,10 +110,10 @@ export function SelectorEmojis({ onElegir }: Readonly<{ onElegir: (emoji: string
   const vistos = new Set<string>();
 
   return (
-    <div
-      role="dialog"
+    <dialog
+      open
       aria-label="Emojis"
-      className="absolute bottom-[calc(100%+8px)] left-0 z-20 flex max-h-80 w-[min(344px,calc(100vw-24px))] flex-col gap-2 rounded-lg border border-line bg-card p-3 shadow-[var(--ds-shadow-lg)]"
+      className="absolute right-auto bottom-[calc(100%+8px)] left-0 z-20 m-0 flex text-ink max-h-80 w-[min(344px,calc(100vw-24px))] flex-col gap-2 rounded-lg border border-line bg-card p-3 shadow-[var(--ds-shadow-lg)]"
     >
       <label htmlFor={idBuscar} className="sr-only">
         Buscar emoji
@@ -144,6 +156,6 @@ export function SelectorEmojis({ onElegir }: Readonly<{ onElegir: (emoji: string
           </section>
         ))}
       </div>
-    </div>
+    </dialog>
   );
 }

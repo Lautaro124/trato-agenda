@@ -560,11 +560,8 @@ function IconoDocumento() {
 function MenuAdjuntar({ onFoto, onDocumento }: Readonly<{ onFoto: () => void; onDocumento: () => void }>) {
   const opcion = "flex min-h-[52px] w-full cursor-pointer items-center gap-3 rounded-sm px-2.5 py-1.5 text-left hover:bg-sunken";
   return (
-    <div
-      role="group"
-      aria-label="Adjuntar"
-      className="absolute bottom-[calc(100%+8px)] left-12 z-20 w-[280px] rounded-lg border border-line bg-card p-1.5 shadow-[var(--ds-shadow-lg)]"
-    >
+    <fieldset className="absolute bottom-[calc(100%+8px)] left-12 z-20 m-0 w-[280px] min-w-0 rounded-lg border border-line bg-card p-1.5 shadow-[var(--ds-shadow-lg)]">
+      <legend className="sr-only">Adjuntar</legend>
       <button type="button" className={opcion} onClick={onFoto}>
         <span className="grid size-9 flex-none place-items-center rounded-sm bg-primary-subtle text-primary-active">
           <IconoFoto />
@@ -583,7 +580,7 @@ function MenuAdjuntar({ onFoto, onDocumento }: Readonly<{ onFoto: () => void; on
           <span className="text-xs text-ink-secondary">PDF, Word, Excel u otro, hasta 10 MB</span>
         </span>
       </button>
-    </div>
+    </fieldset>
   );
 }
 
