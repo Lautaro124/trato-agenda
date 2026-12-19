@@ -3,6 +3,8 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   problemaDeLaDireccion,
+  problemasDeContacto,
+  type CamposContacto,
   problemaDelEnlace,
   semanaDesde,
   semanaInicial,
@@ -32,6 +34,17 @@ export function useLocal(inicial: LocalPresencial | null = null, { paraAgenda = 
   const [direccion, setDireccion] = useState(inicial?.direccion ?? "");
   const [enlaceUbicacion, setEnlaceUbicacion] = useState(inicial?.enlaceUbicacion ?? "");
   const [retiroEnLocal, setRetiroEnLocal] = useState(inicial?.retiroEnLocal ?? false);
+  const [comoLlegar, setComoLlegar] = useState(inicial?.comoLlegar ?? "");
+  const [contacto, setContacto] = useState<CamposContacto>(() => ({
+    web: inicial?.contacto?.web ?? "",
+    instagram: inicial?.contacto?.instagram ? `@${inicial.contacto.instagram}` : "",
+    telefono: inicial?.contacto?.telefono ?? "",
+    email: inicial?.contacto?.email ?? "",
+  }));
+  const cambiarContacto = useCallback(
+    (cambio: Partial<CamposContacto>) => setContacto((previo) => ({ ...previo, ...cambio })),
+    [],
+  );
   const horarios = useSemana(() => (inicial?.tieneLocal ? semanaDesde(inicial.horarios) : semanaInicial()));
 
   const opcionLugar: OpcionLugar = tieneLocal ? lugar : "ninguno";
@@ -44,22 +57,39 @@ export function useLocal(inicial: LocalPresencial | null = null, { paraAgenda = 
     () => ({
       direccion: problemaDeLaDireccion(direccion, paraAgenda),
       enlace: problemaDelEnlace(enlaceUbicacion),
+      contacto: problemasDeContacto(contacto),
     }),
-    [direccion, enlaceUbicacion, paraAgenda],
+    [direccion, enlaceUbicacion, paraAgenda, contacto],
   );
 
+  // El contacto es de ventas y vale tenga o no local.
+  const contactoValido = paraAgenda || Object.values(problemas.contacto).every((problema) => problema === null);
   const valido =
-    !tieneLocal ||
+    contactoValido &&
+    (!tieneLocal ||
     (!problemas.direccion &&
       !problemas.enlace &&
-      (paraAgenda || horarios.valida));
+      (paraAgenda || horarios.valida)));
 
   /**
    * Body de `local` en POST /agents/generate, POST /agents/generate-ventas y
    * PUT /agents/me/local. Lo vacío no viaja.
    */
   const payload = useCallback((): LocalPresencial => {
-    if (!tieneLocal) return { tieneLocal: false, horarios: [], retiroEnLocal: false };
+    const datosDeContacto = {
+      web: contacto.web.trim(),
+      instagram: contacto.instagram.trim().replace(/^@/, ""),
+      telefono: contacto.telefono.replace(/\s+/g, " ").trim(),
+      email: contacto.email.trim(),
+    };
+    const conContacto = Object.values(datosDeContacto).some(Boolean)
+      ? {
+          contacto: Object.fromEntries(Object.entries(datosDeContacto).filter(([, valor]) => valor)),
+        }
+      : {};
+    if (!tieneLocal) {
+      return { tieneLocal: false, horarios: [], retiroEnLocal: false, ...(paraAgenda ? {} : conContacto) };
+    }
     const direccionLimpia = direccion.trim();
     const enlaceLimpio = enlaceUbicacion.trim();
     if (paraAgenda) {
@@ -78,8 +108,10 @@ export function useLocal(inicial: LocalPresencial | null = null, { paraAgenda = 
       ...(enlaceLimpio ? { enlaceUbicacion: enlaceLimpio } : {}),
       horarios: horarios.franjas(),
       retiroEnLocal,
+      ...(comoLlegar.trim() ? { comoLlegar: comoLlegar.trim() } : {}),
+      ...conContacto,
     };
-  }, [tieneLocal, direccion, enlaceUbicacion, horarios, retiroEnLocal, paraAgenda, lugar]);
+  }, [tieneLocal, direccion, enlaceUbicacion, horarios, retiroEnLocal, paraAgenda, lugar, comoLlegar, contacto]);
 
   const resumenVentas = tieneLocal ? direccion.trim() || "Con local" : "Sólo online";
   const resumen = paraAgenda ? RESUMEN_LUGAR[opcionLugar] : resumenVentas;
@@ -95,6 +127,12 @@ export function useLocal(inicial: LocalPresencial | null = null, { paraAgenda = 
     setEnlaceUbicacion,
     retiroEnLocal,
     setRetiroEnLocal,
+    /** Sólo ventas: referencias para llegar al local. */
+    comoLlegar,
+    setComoLlegar,
+    /** Sólo ventas: web, Instagram, teléfono y email del negocio. */
+    contacto,
+    cambiarContacto,
     /** Los horarios del local (sólo ventas), para EditorSemana. */
     horarios,
     semana: horarios.semana,

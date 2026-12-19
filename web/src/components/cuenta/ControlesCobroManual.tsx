@@ -93,6 +93,27 @@ export function ControlesCobroManual({
           ))}
         </div>
       </fieldset>
+      <CamposCobroManual cobro={cobro} onCambio={onCambio} conMensaje={conMensaje} />
+    </>
+  );
+}
+
+/**
+ * Los campos del modo elegido (alias y titular, o el mensaje) y el aviso de que
+ * el chat pasa al negocio. Lo usan estas opciones (onboarding) y la forma de
+ * cobro de /cuenta, que suma el link de pago.
+ */
+export function CamposCobroManual({
+  cobro,
+  onCambio,
+  conMensaje,
+}: Readonly<{
+  cobro: { modo: string; alias: string; titular: string; mensaje: string };
+  onCambio: (cambio: Partial<BorradorCobro>) => void;
+  conMensaje: boolean;
+}>) {
+  return (
+    <>
       {cobro.modo === "transferencia" && (
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <div>
@@ -148,7 +169,7 @@ export function ControlesCobroManual({
             genérico.
           </p>
         ))}
-      {cobro.modo !== "chat" && (
+      {(cobro.modo === "transferencia" || cobro.modo === "otro_canal") && (
         <p className="mt-3 rounded-md bg-warning-subtle px-3 py-2 text-[12.5px] leading-[1.5] text-warning-text">
           Después de mandarle esto al cliente, tu asistente deja de contestar en ese chat hasta que marques el pedido
           pagado o lo canceles en Ventas. Mientras tanto, lo seguís vos por WhatsApp.

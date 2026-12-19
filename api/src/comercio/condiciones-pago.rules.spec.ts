@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cobraConLink,
   cuotasDePromociones,
   cuotasEfectivas,
   cuotasEnComun,
@@ -21,7 +22,7 @@ import {
 } from './condiciones-pago.rules.js';
 import { mejorDescuento, type DescuentoParaAplicar } from './descuentos.rules.js';
 
-const CONDICIONES: CondicionesPago = { descuentoEfectivoPorcentaje: 10, cobroManual: null };
+const CONDICIONES: CondicionesPago = { descuentoEfectivoPorcentaje: 10, cobroManual: null, ofreceLink: true };
 
 const SIN_INTERES: CuotasProducto = { modo: 'recargo', recargoPorcentaje: 0, planes: [3, 6] };
 const CON_PRECIOS: CuotasProducto = {
@@ -292,5 +293,40 @@ describe('promociones de cuotas', () => {
     const propio = { cuotas: { modo: 'recargo', recargoPorcentaje: 10, planes: [9] }, precioCentavos: 1000, moneda: 'ARS', categoria: 'Mates' };
     expect(cuotasEfectivas(propio, [promo({})])).toEqual({ modo: 'recargo', recargoPorcentaje: 10, planes: [9] });
     expect(cuotasEfectivas({ ...propio, cuotas: null }, [promo({})])).toEqual({ modo: 'recargo', recargoPorcentaje: 0, planes: [3, 6] });
+  });
+});
+
+describe('forma de cobro: link, transferencia u otro canal', () => {
+  const TRANSFERENCIA = { modo: 'transferencia', alias: 'mates.sur', titular: 'Ana Pérez' };
+
+  it('sin el link exige un cobro manual', () => {
+    expect(normalizarCondiciones({ ofreceLink: false })).toHaveProperty('error');
+    expect(normalizarCondiciones({ ofreceLink: false, cobroManual: TRANSFERENCIA })).toMatchObject({
+      condiciones: { ofreceLink: false, cobroManual: { modo: 'transferencia' } },
+    });
+    expect(normalizarCondiciones({})).toMatchObject({ condiciones: { ofreceLink: true, cobroManual: null } });
+    expect(normalizarCondiciones({ ofreceLink: 'no' })).toHaveProperty('error');
+  });
+
+  it('una fila sin cobro manual que valga vuelve al link', () => {
+    expect(
+      leerCondiciones({ descuentoEfectivoPorcentaje: null, ofreceLink: false, cobroManual: 'transferencia', aliasTransferencia: 'x' }),
+    ).toMatchObject({ ofreceLink: true, cobroManual: null });
+    expect(
+      leerCondiciones({
+        descuentoEfectivoPorcentaje: null,
+        ofreceLink: false,
+        cobroManual: 'transferencia',
+        aliasTransferencia: 'mates.sur',
+        titularTransferencia: 'Ana',
+      }),
+    ).toMatchObject({ ofreceLink: false });
+    expect(leerCondiciones({ descuentoEfectivoPorcentaje: null })).toMatchObject({ ofreceLink: true });
+  });
+
+  it('cobra con link sólo con Mercado Pago conectado y sin elegir cobrar a mano', () => {
+    expect(cobraConLink({ ofreceLink: true }, true)).toBe(true);
+    expect(cobraConLink({ ofreceLink: true }, false)).toBe(false);
+    expect(cobraConLink({ ofreceLink: false }, true)).toBe(false);
   });
 });

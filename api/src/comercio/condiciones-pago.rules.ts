@@ -27,6 +27,9 @@
  *   asistente le manda eso al cliente y deja el chat en manos del negocio
  *   hasta que el dueño se lo devuelva al asistente (LAU-81). null = se coordina por el chat
  *   y el asistente sigue atendiendo.
+ * - El dueño elige una forma de cobro: el link de Mercado Pago (`ofreceLink`,
+ *   si está conectado), la transferencia o el otro canal. Con cualquiera de
+ *   las dos últimas no se ofrece el link aunque Mercado Pago esté conectado.
  *
  * La web copia los topes y la validación (web/src/lib/condiciones-pago.ts).
  */
@@ -97,12 +100,20 @@ export type CondicionesPago = {
   descuentoEfectivoPorcentaje: number | null;
   /** Cómo se cobra un pedido sin link; null = se coordina por el chat, como siempre. */
   cobroManual: CobroManual | null;
+  /** Si cobra con el link de Mercado Pago cuando está conectado; false exige `cobroManual`. */
+  ofreceLink: boolean;
 };
 
 export const SIN_CONDICIONES: CondicionesPago = {
   descuentoEfectivoPorcentaje: null,
   cobroManual: null,
+  ofreceLink: true,
 };
+
+/** Si este pedido puede ir con link: Mercado Pago conectado y el dueño no eligió cobrar sólo a mano. */
+export function cobraConLink(condiciones: Pick<CondicionesPago, 'ofreceLink'>, mpConectado: boolean): boolean {
+  return mpConectado && condiciones.ofreceLink;
+}
 
 /** Id del descuento sintético del efectivo: no es una fila de `Descuento`. */
 export const DESCUENTO_EFECTIVO_ID = 'efectivo';
@@ -151,6 +162,7 @@ export function normalizarCobroManual(entrada: unknown): { cobroManual: CobroMan
 export function normalizarCondiciones(entrada: {
   descuentoEfectivoPorcentaje?: unknown;
   cobroManual?: unknown;
+  ofreceLink?: unknown;
 }): { condiciones: CondicionesPago } | { error: string } {
   const efectivo = entrada.descuentoEfectivoPorcentaje ?? null;
   if (efectivo !== null && !esEntero(efectivo, 1, PORCENTAJE_MAX)) {
@@ -158,7 +170,12 @@ export function normalizarCondiciones(entrada: {
   }
   const cobro = normalizarCobroManual(entrada.cobroManual);
   if ('error' in cobro) return cobro;
-  return { condiciones: { descuentoEfectivoPorcentaje: efectivo, cobroManual: cobro.cobroManual } };
+  const ofreceLink = entrada.ofreceLink ?? true;
+  if (typeof ofreceLink !== 'boolean') return { error: 'La forma de cobro no es válida.' };
+  if (!ofreceLink && !cobro.cobroManual) {
+    return { error: 'Sin el link de pago, elegí cómo se cobra: transferencia u otro canal.' };
+  }
+  return { condiciones: { descuentoEfectivoPorcentaje: efectivo, cobroManual: cobro.cobroManual, ofreceLink } };
 }
 
 /** Las columnas de `CondicionesPago` del cobro manual (se guardan planas). */
@@ -184,7 +201,7 @@ export function filaDeCobroManual(cobro: CobroManual | null): FilaCobroManual {
  * como "coordinar por el chat".
  */
 export function leerCondiciones(
-  fila: ({ descuentoEfectivoPorcentaje: number | null } & Partial<FilaCobroManual>) | null,
+  fila: ({ descuentoEfectivoPorcentaje: number | null; ofreceLink?: boolean } & Partial<FilaCobroManual>) | null,
 ): CondicionesPago {
   if (!fila) return SIN_CONDICIONES;
   const resultado = normalizarCondiciones({ descuentoEfectivoPorcentaje: fila.descuentoEfectivoPorcentaje });
@@ -197,7 +214,9 @@ export function leerCondiciones(
         mensaje: fila.mensajeCobroManual,
       })
     : { cobroManual: null };
-  return { ...resultado.condiciones, cobroManual: 'cobroManual' in cobro ? cobro.cobroManual : null };
+  const cobroManual = 'cobroManual' in cobro ? cobro.cobroManual : null;
+  // Sin un cobro manual que valga, el link vuelve a ser la forma de cobro: si no, no quedaría ninguna.
+  return { ...resultado.condiciones, cobroManual, ofreceLink: fila.ofreceLink !== false || cobroManual === null };
 }
 
 // --- Cuotas de un producto ------------------------------------------------------

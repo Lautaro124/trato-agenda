@@ -281,8 +281,11 @@ export class VentasService {
     // Mercado Pago cobra en pesos: un pedido en dólares se coordina a mano. La
     // moneda se vuelve a leer, bloqueada, dentro de la reserva.
     const moneda = await this.monedaDelPedido(input.userId, input.items.map((item) => item.productoId));
-    // El efectivo se cobra en mano, nunca con el link.
-    const medioPago: MedioDePago = moneda === 'USD' || input.formaPago === 'efectivo' ? 'manual' : input.medioPago;
+    // El efectivo se cobra en mano, nunca con el link; tampoco si el dueño eligió cobrar sin link.
+    const sinLink = !leerCondiciones(await this.prisma.condicionesPago.findUnique({ where: { userId: input.userId } }))
+      .ofreceLink;
+    const medioPago: MedioDePago =
+      moneda === 'USD' || input.formaPago === 'efectivo' || sinLink ? 'manual' : input.medioPago;
     input = { ...input, medioPago };
 
     const token = input.medioPago === 'mercadopago' ? await this.cuentas.tokenDe(input.userId) : null;

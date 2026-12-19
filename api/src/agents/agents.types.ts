@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsEmail,
   IsIn,
   IsInt,
   IsOptional,
@@ -49,6 +50,11 @@ import {
 import { leerMensajes, MODOS_MENSAJE, type MensajesAgente, type ModoMensaje } from './mensajes.rules.js';
 import {
   DIAS_SEMANA,
+  INSTAGRAM,
+  LARGO_MAX_COMO_LLEGAR,
+  LARGO_MAX_EMAIL,
+  LARGO_MAX_WEB,
+  TELEFONO,
   LARGO_MAX_DIRECCION,
   LARGO_MAX_ENLACE,
   LARGO_MIN_DIRECCION,
@@ -145,6 +151,27 @@ export class HorarioAtencionOnboardingDto {
   zona!: string;
 }
 
+/** Cómo contactar al negocio fuera del chat (sólo ventas). El formato fino lo mira normalizarContacto. */
+export class ContactoNegocioDto {
+  @IsOptional()
+  @IsUrl({ protocols: ['https'], require_protocol: true })
+  @MaxLength(LARGO_MAX_WEB)
+  web?: string;
+
+  @IsOptional()
+  @Matches(INSTAGRAM)
+  instagram?: string;
+
+  @IsOptional()
+  @Matches(TELEFONO)
+  telefono?: string;
+
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(LARGO_MAX_EMAIL)
+  email?: string;
+}
+
 /**
  * El local a la calle de un comercio, o dónde da los turnos un asistente de
  * agenda. Que cierre después de abrir, que las franjas de un día no se pisen
@@ -180,6 +207,18 @@ export class LocalPresencialDto {
   @IsOptional()
   @IsBoolean()
   retiroEnLocal?: boolean;
+
+  /** Sólo ventas: referencias para llegar. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(LARGO_MAX_COMO_LLEGAR)
+  comoLlegar?: string;
+
+  /** Sólo ventas: web, Instagram, teléfono y email del negocio. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ContactoNegocioDto)
+  contacto?: ContactoNegocioDto;
 }
 
 export class GenerateAgentDto {

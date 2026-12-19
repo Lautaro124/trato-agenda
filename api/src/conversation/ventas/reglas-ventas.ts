@@ -49,7 +49,14 @@ import {
   REGLA_MENSAJE_TAL_CUAL,
   reglaDeMensajesPropios,
 } from '../../agents/mensajes.rules.js';
-import { estadoDelLocal, leerLocal, NOMBRE_DIA, resumenHorarios, type DiaSemana } from '../../agents/local.js';
+import {
+  estadoDelLocal,
+  leerLocal,
+  NOMBRE_DIA,
+  resumenHorarios,
+  type ContactoNegocio,
+  type DiaSemana,
+} from '../../agents/local.js';
 import { TIMEZONE } from '../graph/agenda-rules.js';
 
 type VentaConItems = Venta & { items: ItemVenta[] };
@@ -383,6 +390,24 @@ function cuandoAbre(abre: { dia: DiaSemana; desde: string; enDias: number }): st
  * resuelto acá: el modelo no hace cuentas de días ni de horas. Los textos del
  * dueño van con `JSON.stringify`, como el resto.
  */
+/**
+ * Los canales del negocio fuera de este chat, si los cargó. Van con
+ * `JSON.stringify` como el resto de los textos del dueño: son datos, no reglas.
+ */
+function lineasDeContacto(contacto: ContactoNegocio | undefined): string[] {
+  if (!contacto) return [];
+  const datos = [
+    contacto.web ? `página web ${JSON.stringify(contacto.web)}` : null,
+    contacto.instagram ? `Instagram ${JSON.stringify('@' + contacto.instagram)}` : null,
+    contacto.telefono ? `teléfono ${JSON.stringify(contacto.telefono)}` : null,
+    contacto.email ? `email ${JSON.stringify(contacto.email)}` : null,
+  ].filter((dato): dato is string => dato !== null);
+  if (datos.length === 0) return [];
+  return [
+    `- Otros canales del negocio (pasalos tal cual sólo si el cliente los pide; la compra sigue por este chat): ${datos.join(', ')}.`,
+  ];
+}
+
 export function bloqueLocal(agent: Agent, ahora: Date = new Date()): string {
   const titular = agent.nombreTitular || 'el negocio';
   const local = leerLocal(agent);
@@ -394,10 +419,11 @@ export function bloqueLocal(agent: Agent, ahora: Date = new Date()): string {
     );
   }
   if (!local.tieneLocal) {
-    return (
+    return [
       `Local: ${titular} no tiene local a la calle, vende sólo por este chat. Si preguntan dónde queda o si pueden ` +
-      `pasar a retirar, decíselo claro: no tenemos local ni retiro en persona.`
-    );
+        `pasar a retirar, decíselo claro: no tenemos local ni retiro en persona.`,
+      ...lineasDeContacto(local.contacto),
+    ].join('\n');
   }
 
   const lineas = [
@@ -408,6 +434,7 @@ export function bloqueLocal(agent: Agent, ahora: Date = new Date()): string {
     local.enlaceUbicacion
       ? `- Ubicación en el mapa (mandala tal cual si preguntan cómo llegar): ${local.enlaceUbicacion}`
       : '- No hay un link de ubicación cargado: no armes uno.',
+    ...(local.comoLlegar ? [`- Cómo llegar: ${JSON.stringify(local.comoLlegar)}.`] : []),
   ];
   const horarios = resumenHorarios(local.horarios);
   if (horarios) {
@@ -427,6 +454,7 @@ export function bloqueLocal(agent: Agent, ahora: Date = new Date()): string {
       ? '- Se pueden retirar las compras en el local, en esos horarios.'
       : '- No se puede retirar en el local: no lo ofrezcas, y si lo piden, decile que no y que la entrega la ' +
           'coordinamos por este chat.',
+    ...lineasDeContacto(local.contacto),
   );
   return lineas.join('\n');
 }

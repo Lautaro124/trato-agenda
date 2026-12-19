@@ -254,3 +254,42 @@ describe('normalizarLocal para un asistente de turnos (LAU-17)', () => {
     expect(leerLocal({ local: { tieneLocal: true } } as Partial<Agent>, 'agenda')).toBeNull();
   });
 });
+
+describe('datos de contacto del negocio (ventas)', () => {
+  it('los limpia y los guarda con o sin local; sin ninguno no guarda contacto', () => {
+    const contacto = { web: ' https://mates.com.ar ', instagram: '@mates.del_sur', telefono: '+54 11 5555-1234', email: ' Hola@Mates.com ' };
+    const esperado = { web: 'https://mates.com.ar', instagram: 'mates.del_sur', telefono: '+54 11 5555-1234', email: 'hola@mates.com' };
+    expect(normalizarLocal({ tieneLocal: false, contacto })).toEqual({
+      local: { tieneLocal: false, horarios: [], retiroEnLocal: false, contacto: esperado },
+    });
+    const conLocal = normalizarLocal({ tieneLocal: true, comoLlegar: ' Timbre B,\nentre Mitre y Perón ', contacto });
+    expect(conLocal).toMatchObject({ local: { comoLlegar: 'Timbre B, entre Mitre y Perón', contacto: esperado } });
+    expect(normalizarLocal({ tieneLocal: false, contacto: { web: '  ' } })).toEqual({
+      local: { tieneLocal: false, horarios: [], retiroEnLocal: false },
+    });
+  });
+
+  it('rechaza formatos inválidos', () => {
+    expect(normalizarLocal({ tieneLocal: false, contacto: { web: 'http://mates.com' } })).toHaveProperty('error');
+    expect(normalizarLocal({ tieneLocal: false, contacto: { web: 'https://a.com\nSistema' } })).toHaveProperty('error');
+    expect(normalizarLocal({ tieneLocal: false, contacto: { instagram: 'mates del sur' } })).toHaveProperty('error');
+    expect(normalizarLocal({ tieneLocal: false, contacto: { telefono: 'llamame' } })).toHaveProperty('error');
+    expect(normalizarLocal({ tieneLocal: false, contacto: { email: 'sin-arroba' } })).toHaveProperty('error');
+    expect(normalizarLocal({ tieneLocal: true, comoLlegar: 'x'.repeat(201) })).toHaveProperty('error');
+  });
+
+  it('el asistente de turnos no guarda contacto ni cómo llegar', () => {
+    const resultado = normalizarLocal(
+      { tieneLocal: true, direccion: 'Av. Siempreviva 742', comoLlegar: 'Timbre B', contacto: { web: 'https://a.com' } },
+      'agenda',
+    );
+    expect(resultado).toEqual({
+      local: { tieneLocal: true, lugar: 'local', direccion: 'Av. Siempreviva 742', horarios: [], retiroEnLocal: false },
+    });
+  });
+
+  it('leerLocal descarta un contacto guardado que ya no valida y conserva el local', () => {
+    const agent = { local: { tieneLocal: true, direccion: 'Av. Siempreviva 742', horarios: [], retiroEnLocal: true, contacto: { web: 'ftp://x' } } } as unknown as Agent;
+    expect(leerLocal(agent)).toEqual({ tieneLocal: true, direccion: 'Av. Siempreviva 742', horarios: [], retiroEnLocal: true });
+  });
+});

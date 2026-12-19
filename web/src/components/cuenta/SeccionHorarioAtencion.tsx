@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useSemana } from "@/app/contanos/useSemana";
+import { ControlesSimples, franjaComun, VistaSemana } from "./SemanaSimple";
 import { EVENTO_HORARIO_GUARDADO } from "@/components/EstadoAsistente";
-import { ControlesHorarioAtencion } from "@/components/onboarding/ControlesHorarioAtencion";
+import { ControlesHorarioAtencion, TEXTOS_ASISTENTE } from "@/components/onboarding/ControlesHorarioAtencion";
 import { Button } from "@/components/ui/Button";
 import { apiFetch } from "@/lib/api";
-import type { HorarioAtencion } from "@/lib/horario-atencion";
+import { HORAS_ATENCION, type HorarioAtencion } from "@/lib/horario-atencion";
 import { DIAS_SEMANA, semanaDesde } from "@/lib/local";
 
 /** El 400 de la API trae el motivo en castellano (horario-atencion.rules.ts). */
@@ -23,12 +24,14 @@ function EditorHorario({ inicial }: Readonly<{ inicial: HorarioAtencion }>) {
   const semana = useSemana(() => semanaDesde(inicial.franjas), { nocturnas: true });
   const [atenderSiempre, setAtenderSiempre] = useState(!inicial.activo);
   const [zona, setZona] = useState(inicial.zona);
-  const [resumen, setResumen] = useState(inicial.resumen);
+  // Con días de horarios distintos arranca en el editor día por día.
+  const [porDia, setPorDia] = useState(() => franjaComun(semanaDesde(inicial.franjas)) === null);
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<{ texto: string; tono: "ok" | "error" } | null>(null);
 
   const conDias = DIAS_SEMANA.some((dia) => semana.semana[dia].abierto);
   const valido = atenderSiempre || (semana.valida && conDias);
+  const comun = franjaComun(semana.semana);
 
   const guardar = () => {
     setGuardando(true);
@@ -41,8 +44,6 @@ function EditorHorario({ inicial }: Readonly<{ inicial: HorarioAtencion }>) {
     })
       .then(async (res) => {
         if (!res.ok) throw new Error((await motivoDelError(res)) ?? "no se pudo guardar");
-        const guardado = (await res.json()) as HorarioAtencion;
-        setResumen(guardado.resumen);
         setAviso({ texto: "Listo: el asistente ya usa este horario.", tono: "ok" });
         window.dispatchEvent(new Event(EVENTO_HORARIO_GUARDADO));
       })
@@ -55,19 +56,8 @@ function EditorHorario({ inicial }: Readonly<{ inicial: HorarioAtencion }>) {
 
   return (
     <>
-      <p className="mb-4 text-[13.5px] text-ink">
-        Hoy: <span className="font-semibold">{resumen}</span>
-      </p>
-      <div className="mb-5 flex items-start gap-2.5 rounded-md border border-line bg-page px-3.5 py-3">
-        <input
-          id="horario-siempre"
-          type="checkbox"
-          checked={atenderSiempre}
-          onChange={(e) => setAtenderSiempre(e.target.checked)}
-          aria-describedby="horario-siempre-ayuda"
-          className="mt-0.5 size-[18px] flex-none cursor-pointer accent-[var(--color-semantic-primary-default)]"
-        />
-        <span className="flex flex-col gap-0.5">
+      <div className="mb-5 flex items-start gap-3 rounded-md border border-line bg-page px-3.5 py-3">
+        <span className="flex flex-1 flex-col gap-0.5">
           <label htmlFor="horario-siempre" className="cursor-pointer text-[14px] font-semibold text-ink">
             Atender siempre, sin límite de horario
           </label>
@@ -75,9 +65,46 @@ function EditorHorario({ inicial }: Readonly<{ inicial: HorarioAtencion }>) {
             El asistente contesta a cualquier hora, todos los días. Tu horario queda guardado por si lo volvés a usar.
           </span>
         </span>
+        <span className="relative mt-0.5 h-6 w-11 flex-none">
+          <input
+            id="horario-siempre"
+            type="checkbox"
+            role="switch"
+            checked={atenderSiempre}
+            onChange={(e) => setAtenderSiempre(e.target.checked)}
+            aria-describedby="horario-siempre-ayuda"
+            className="peer absolute inset-0 z-10 m-0 cursor-pointer appearance-none opacity-0"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-full bg-line-strong transition-colors peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--color-semantic-border-focus)] after:absolute after:top-0.5 after:left-0.5 after:size-5 after:rounded-full after:bg-card after:shadow after:transition-transform peer-checked:after:translate-x-5"
+          />
+        </span>
       </div>
-      {!atenderSiempre && <ControlesHorarioAtencion semana={semana} zona={zona} onZona={setZona} />}
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+
+      {!atenderSiempre &&
+        (porDia || !comun ? (
+          <div className="flex flex-col gap-3">
+            <ControlesHorarioAtencion semana={semana} zona={zona} onZona={setZona} />
+            {comun && (
+              <button type="button" onClick={() => setPorDia(false)} className="self-start text-[13px] font-semibold text-link">
+                Usar el mismo horario todos los días
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid gap-5 md:grid-cols-2">
+            <div className="flex flex-col gap-4">
+              <ControlesSimples semana={semana} franja={comun} horas={HORAS_ATENCION} textos={TEXTOS_ASISTENTE} />
+              <button type="button" onClick={() => setPorDia(true)} className="self-start text-[13px] font-semibold text-link">
+                Poner horarios distintos según el día
+              </button>
+            </div>
+            <VistaSemana semana={semana.semana} />
+          </div>
+        ))}
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
         <Button onClick={guardar} disabled={!valido || guardando}>
           {guardando ? "Guardando…" : "Guardar horario"}
         </Button>
