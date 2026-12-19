@@ -40,8 +40,8 @@ function EditorLocal({ inicial, paraAgenda }: Readonly<{ inicial: LocalPresencia
 
   return (
     <>
-      {paraAgenda ? <ControlesLugar lugar={local} /> : <ControlesLocal local={local} />}
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+      {paraAgenda ? <ControlesLugar lugar={local} /> : <ControlesLocal local={local} conContacto />}
+      <div className="mt-auto flex flex-wrap items-center gap-3 pt-5">
         <Button onClick={guardar} disabled={!local.valido || guardando}>
           {guardando ? "Guardando…" : textoGuardar}
         </Button>
@@ -62,7 +62,7 @@ const TEXTOS = {
   ventas: {
     titulo: "Tu local",
     bajada:
-      "Con esto tu asistente contesta dónde queda, a qué hora abrís y si se puede pasar a retirar. Lo que no cargues no lo inventa: te pasa la consulta.",
+      "Con esto tu asistente contesta dónde queda, a qué hora abrís, si se puede pasar a retirar y cómo más te encuentran. Lo que no cargues no lo inventa: te pasa la consulta.",
   },
   agenda: {
     titulo: "Dónde atendés",
@@ -95,7 +95,7 @@ export function SeccionLocal({ tipoAsistente }: Readonly<{ tipoAsistente: "agend
   }, []);
 
   return (
-    <section aria-label={textos.titulo} className="rounded-lg border border-line bg-card p-5">
+    <section aria-label={textos.titulo} className="flex flex-col rounded-lg border border-line bg-card p-5">
       <h2 className="mb-2 font-display text-[15px] font-bold text-ink">{textos.titulo}</h2>
       <p className="mb-4 text-[13.5px] leading-[1.6] text-ink-secondary">{textos.bajada}</p>
       {agent === undefined && <p className="text-[13px] text-muted">Cargando…</p>}

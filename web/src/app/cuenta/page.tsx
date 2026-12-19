@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useState, type FormEvent, type ReactNode } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { SeccionConexionesIA } from "@/components/cuenta/SeccionConexionesIA";
 import { SeccionDatosCliente } from "@/components/cuenta/SeccionDatosCliente";
@@ -103,7 +103,7 @@ function CuentaContenido() {
       <AppHeader active="cuenta" user={user} />
 
       <main className="flex-1 bg-page p-5 md:pb-8">
-        <div className="mx-auto flex w-full max-w-[620px] flex-col gap-5">
+        <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-8">
           <div>
             <h1 className="mb-1 font-display text-[27px] leading-[1.15] font-bold tracking-[-0.025em] text-ink">
               Configuración
@@ -124,151 +124,187 @@ function CuentaContenido() {
             </p>
           )}
 
-          {esVentas && <SeccionMercadoPago />}
+          {esVentas && (
+            <Grupo titulo="Conexiones">
+              <Fila>
+                <SeccionMercadoPago />
+                <SeccionConexionesIA />
+              </Fila>
+            </Grupo>
+          )}
 
-          {esVentas && <SeccionConexionesIA />}
+          <Grupo titulo="Tu negocio">
+            <SeccionHorarioAtencion />
+            <Fila>
+              {/* null = todavía no armó su asistente: no hay lugar que editar. */}
+              {user.tipoAsistente && <SeccionLocal tipoAsistente={user.tipoAsistente} />}
+              {esVentas && <SeccionFormasDePago />}
+              {!conGoogle && !esVentas && (
+                <section className="rounded-lg border border-line bg-card p-5">
+                  <h2 className="mb-2 font-display text-[15px] font-bold text-ink">Tu agenda</h2>
+                  <p className="text-[13.5px] leading-[1.6] text-ink-secondary">
+                    Tus turnos y los horarios que bloqueás se guardan en Trato. Si usás Google
+                    Calendar, podés conectarlo: copiamos ahí los turnos que vienen y desde ese momento el
+                    asistente trabaja sobre tu Google Calendar, contando también lo que cargues a mano.
+                  </p>
+                  <div className="mt-4">
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={() => {
+                        // Navegación completa: el consentimiento de Google es cross-origin,
+                        // y API_URL es otro origen, no una ruta de Next.
+                        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                        window.location.href = `${API_URL}/auth/google/conectar`;
+                      }}
+                    >
+                      Conectar Google Calendar
+                    </Button>
+                  </div>
+                </section>
+              )}
+              {conGoogle && (
+                <section className="rounded-lg border border-line bg-card p-5">
+                  <h2 className="mb-2 font-display text-[15px] font-bold text-ink">
+                    Permisos de Google
+                  </h2>
+                  <p className="text-[13.5px] leading-[1.6] text-ink-secondary">
+                    Trato usa tu calendario para ver cuándo estás libre y para crear, mover y
+                    cancelar los turnos que acuerda tu asistente. No leemos los títulos ni los invitados de
+                    tus eventos para eso. Podés revocar el acceso cuando quieras desde{" "}
+                    <a
+                      href="https://myaccount.google.com/permissions"
+                      className="text-link"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      los permisos de tu cuenta de Google
+                    </a>
+                    ; si lo hacés, el asistente deja de poder operar tu agenda hasta que la vuelvas a
+                    conectar.
+                  </p>
+                  <p className="mt-2.5 text-[13.5px] leading-[1.6] text-ink-secondary">
+                    El detalle completo está en la{" "}
+                    <Link href="/privacidad" className="text-link">
+                      política de privacidad
+                    </Link>
+                    .
+                  </p>
+                </section>
+              )}
+            </Fila>
+          </Grupo>
 
-          {esVentas && <SeccionFormasDePago />}
+          {esVentas && (
+            <Grupo titulo="Pedidos">
+              <SeccionDatosCliente />
+            </Grupo>
+          )}
 
-          <SeccionHorarioAtencion />
+          <Grupo titulo="Cuenta">
+            <Fila>
+              {user.phoneNumber && <SeccionContrasena tienePassword={user.tienePassword} />}
 
-          {/* null = todavía no armó su asistente: no hay lugar que editar. */}
-          {user.tipoAsistente && <SeccionLocal tipoAsistente={user.tipoAsistente} />}
-
-          {esVentas && <SeccionDatosCliente />}
-
-          {!conGoogle && !esVentas && (
-            <section className="rounded-lg border border-line bg-card p-5">
-              <h2 className="mb-2 font-display text-[15px] font-bold text-ink">Tu agenda</h2>
-              <p className="text-[13.5px] leading-[1.6] text-ink-secondary">
-                Tus turnos y los horarios que bloqueás se guardan en Trato. Si usás Google
-                Calendar, podés conectarlo: copiamos ahí los turnos que vienen y desde ese momento el
-                asistente trabaja sobre tu Google Calendar, contando también lo que cargues a mano.
-              </p>
-              <div className="mt-4">
-                <Button
-                  variant="secondary"
-                  size="md"
-                  onClick={() => {
-                    // Navegación completa: el consentimiento de Google es cross-origin,
-                    // y API_URL es otro origen, no una ruta de Next.
-                    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-                    window.location.href = `${API_URL}/auth/google/conectar`;
-                  }}
+              {user.puedeSumarEmailRecuperacion && (
+                <SeccionEmailRecuperacion
+                  emailActual={user.emailRecuperacion}
+                  tienePassword={user.tienePassword}
+                  onConfirmado={() => void refrescar()}
+                />
+              )}
+            </Fila>
+            <section
+              aria-label="Eliminar mi cuenta"
+              className="grid gap-x-8 gap-y-4 rounded-lg border border-line bg-card p-5 lg:grid-cols-2"
+            >
+              <div>
+                <h2 className="mb-2 font-display text-[15px] font-bold text-danger-text">
+                  Eliminar mi cuenta
+                </h2>
+                <p className="text-[13.5px] leading-[1.6] text-ink-secondary">
+                  {esVentas
+                    ? "Borra tu usuario, tu asistente, tus conversaciones, los mensajes, tu catálogo, tus ventas, tus avisos, la conexión con Mercado Pago y tu suscripción, y desvincula tu WhatsApp"
+                    : "Borra tu usuario, tu asistente, tus conversaciones, los mensajes, los turnos, tu agenda y tu suscripción, y desvincula tu WhatsApp"}
+                  {conGoogle ? " y revoca el acceso a tu Google Calendar" : ""}. Si tenés un cobro activo,
+                  lo cancelamos.
+                </p>
+                {esVentas && (
+                  <p className="mt-2.5 text-[13.5px] leading-[1.6] text-ink-secondary">
+                    Si querés guardar tu histórico, exportalo antes desde Ventas → Exportar CSV. Lo que ya
+                    cobraste queda en tu cuenta de Mercado Pago.
+                  </p>
+                )}
+                {conGoogle && (
+                  <p className="mt-2.5 text-[13.5px] leading-[1.6] text-ink-secondary">
+                    Los eventos que ya están en tu Google Calendar quedan ahí: son tuyos y no los tocamos.
+                  </p>
+                )}
+                <p className="mt-2.5 text-[13.5px] leading-[1.6] font-semibold text-ink">
+                  No se puede deshacer.
+                </p>
+              </div>
+              <div className="flex flex-col">
+                <label
+                  htmlFor="confirmacion-borrado"
+                  className="mb-1.5 block text-[12.5px] text-ink-secondary"
                 >
-                  Conectar Google Calendar
-                </Button>
+                  Escribí {CONFIRMACION} para habilitar el botón
+                </label>
+                <input
+                  id="confirmacion-borrado"
+                  type="text"
+                  value={confirmacion}
+                  onChange={(evento) => setConfirmacion(evento.target.value)}
+                  autoComplete="off"
+                  className="w-full rounded-sm border border-line bg-page px-3 py-2 text-sm text-ink outline-none focus:border-primary"
+                />
+
+                {error && <p className="mt-3 text-[13px] text-danger-text">{error}</p>}
+
+                <div className="mt-4">
+                  <Button
+                    variant="danger"
+                    size="md"
+                    disabled={confirmacion.trim() !== CONFIRMACION || borrando}
+                    onClick={eliminar}
+                  >
+                    {borrando ? "Eliminando…" : "Eliminar mi cuenta y mis datos"}
+                  </Button>
+              </div>
+
+              <p className="mt-3 text-[12.5px] leading-[1.6] text-muted">
+                ¿Dudas? Escribinos a{" "}
+                <a href={`mailto:${EMAIL_SOPORTE}`} className="text-link">
+                  {EMAIL_SOPORTE}
+                </a>{" "}
+                antes de borrar nada.
+              </p>
               </div>
             </section>
-          )}
-
-          {conGoogle && (
-            <section className="rounded-lg border border-line bg-card p-5">
-              <h2 className="mb-2 font-display text-[15px] font-bold text-ink">
-                Permisos de Google
-              </h2>
-              <p className="text-[13.5px] leading-[1.6] text-ink-secondary">
-                Trato usa tu calendario para ver cuándo estás libre y para crear, mover y
-                cancelar los turnos que acuerda tu asistente. No leemos los títulos ni los invitados de
-                tus eventos para eso. Podés revocar el acceso cuando quieras desde{" "}
-                <a
-                  href="https://myaccount.google.com/permissions"
-                  className="text-link"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  los permisos de tu cuenta de Google
-                </a>
-                ; si lo hacés, el asistente deja de poder operar tu agenda hasta que la vuelvas a
-                conectar.
-              </p>
-              <p className="mt-2.5 text-[13.5px] leading-[1.6] text-ink-secondary">
-                El detalle completo está en la{" "}
-                <Link href="/privacidad" className="text-link">
-                  política de privacidad
-                </Link>
-                .
-              </p>
-            </section>
-          )}
-
-          {user.phoneNumber && <SeccionContrasena tienePassword={user.tienePassword} />}
-
-          {user.puedeSumarEmailRecuperacion && (
-            <SeccionEmailRecuperacion
-              emailActual={user.emailRecuperacion}
-              tienePassword={user.tienePassword}
-              onConfirmado={() => void refrescar()}
-            />
-          )}
-
-          <section className="rounded-lg border border-line bg-card p-5">
-            <h2 className="mb-2 font-display text-[15px] font-bold text-danger-text">
-              Eliminar mi cuenta
-            </h2>
-            <p className="text-[13.5px] leading-[1.6] text-ink-secondary">
-              {esVentas
-                ? "Borra tu usuario, tu asistente, tus conversaciones, los mensajes, tu catálogo, tus ventas, tus avisos, la conexión con Mercado Pago y tu suscripción, y desvincula tu WhatsApp"
-                : "Borra tu usuario, tu asistente, tus conversaciones, los mensajes, los turnos, tu agenda y tu suscripción, y desvincula tu WhatsApp"}
-              {conGoogle ? " y revoca el acceso a tu Google Calendar" : ""}. Si tenés un cobro activo,
-              lo cancelamos.
-            </p>
-            {esVentas && (
-              <p className="mt-2.5 text-[13.5px] leading-[1.6] text-ink-secondary">
-                Si querés guardar tu histórico, exportalo antes desde Ventas → Exportar CSV. Lo que ya
-                cobraste queda en tu cuenta de Mercado Pago.
-              </p>
-            )}
-            {conGoogle && (
-              <p className="mt-2.5 text-[13.5px] leading-[1.6] text-ink-secondary">
-                Los eventos que ya están en tu Google Calendar quedan ahí: son tuyos y no los tocamos.
-              </p>
-            )}
-            <p className="mt-2.5 text-[13.5px] leading-[1.6] font-semibold text-ink">
-              No se puede deshacer.
-            </p>
-
-            <label
-              htmlFor="confirmacion-borrado"
-              className="mt-4 mb-1.5 block text-[12.5px] text-ink-secondary"
-            >
-              Escribí {CONFIRMACION} para habilitar el botón
-            </label>
-            <input
-              id="confirmacion-borrado"
-              type="text"
-              value={confirmacion}
-              onChange={(evento) => setConfirmacion(evento.target.value)}
-              autoComplete="off"
-              className="w-full rounded-sm border border-line bg-page px-3 py-2 text-sm text-ink outline-none focus:border-primary"
-            />
-
-            {error && <p className="mt-3 text-[13px] text-danger-text">{error}</p>}
-
-            <div className="mt-4">
-              <Button
-                variant="danger"
-                size="md"
-                disabled={confirmacion.trim() !== CONFIRMACION || borrando}
-                onClick={eliminar}
-              >
-                {borrando ? "Eliminando…" : "Eliminar mi cuenta y mis datos"}
-              </Button>
-            </div>
-
-            <p className="mt-3 text-[12.5px] leading-[1.6] text-muted">
-              ¿Dudas? Escribinos a{" "}
-              <a href={`mailto:${EMAIL_SOPORTE}`} className="text-link">
-                {EMAIL_SOPORTE}
-              </a>{" "}
-              antes de borrar nada.
-            </p>
-          </section>
+          </Grupo>
         </div>
       </main>
 
     </div>
   );
+}
+
+/** Un grupo de tarjetas con su título: Conexiones, Tu negocio, Pedidos, Cuenta. */
+function Grupo({ titulo, children }: Readonly<{ titulo: string; children: ReactNode }>) {
+  return (
+    <section aria-label={titulo} className="flex flex-col gap-4">
+      <h2 className="text-[12px] font-bold tracking-[0.08em] text-muted uppercase">{titulo}</h2>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Dos tarjetas por fila en pantallas anchas, con la misma altura; una sola
+ * (la otra no aplica a esta cuenta) ocupa todo el ancho.
+ */
+function Fila({ children }: Readonly<{ children: ReactNode }>) {
+  return <div className="grid items-stretch gap-5 lg:grid-cols-2 lg:[&>*:only-child]:col-span-2">{children}</div>;
 }
 
 const INPUT_CUENTA =
