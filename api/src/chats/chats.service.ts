@@ -6,12 +6,22 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  UnprocessableEntityException,
   type MessageEvent,
 } from '@nestjs/common';
 import { catchError, distinctUntilChanged, EMPTY, from, interval, map, startWith, switchMap, type Observable } from 'rxjs';
 import { Limitador } from '../auth/limitador.js';
 import { ESTADOS_ABIERTOS } from '../comercio/ventas.rules.js';
 import { aMensajesPublicos } from '../comercio/ventas.types.js';
+import { formatoPorFirma, ImagenInvalidaError, procesarImagen } from '../comercio/imagenes.rules.js';
+import type { ContenidoSaliente } from '../whatsapp/proveedor/proveedor.js';
+import {
+  AdjuntoInvalidoError,
+  leerDocumento,
+  limpiarNombre,
+  LIMITES_FOTO_CHAT,
+  type AdjuntoEnviado,
+} from './adjuntos.rules.js';
 import { telefonoDeJid } from '../comercio/ventas.rules.js';
 import { PedidoRechazadoError, VentasService } from '../comercio/ventas.service.js';
 import { tipoAsistenteDe } from '../agents/agent-catalog.js';
@@ -32,6 +42,7 @@ import type {
   CambioDeAtencion,
   ChatResumen,
   DetalleChat,
+  EnviarAdjuntoDto,
   EnviarMensajeDto,
   EnviarPlantillaDto,
   FichaChat,
@@ -191,18 +202,65 @@ export class ChatsService {
     return { chat: chat!, contesta };
   }
 
+  /** Un mensaje de texto del dueño desde el panel (ver `mandarDesdePanel`). */
+  async enviar(userId: string, conversationId: string, dto: EnviarMensajeDto): Promise<MensajeChat> {
+    const texto = dto.texto.trim();
+    if (!texto) throw new ConflictException('Escribí un mensaje.');
+    return this.mandarDesdePanel(userId, conversationId, dto.clave, { content: texto }, () => ({ texto }));
+  }
+
   /**
-   * Un mensaje del dueño desde el panel. Se guarda con su llave antes de
+   * Una foto o un documento del dueño desde el panel, con lo escrito como pie.
+   * Igual que `enviar` (misma llave, mismo cupo, pasa el chat al dueño), pero
+   * el archivo se valida antes de guardar nada y nunca se guarda: en el
+   * historial queda sólo su tipo y su nombre.
+   */
+  async enviarAdjunto(
+    userId: string,
+    conversationId: string,
+    dto: EnviarAdjuntoDto,
+    archivo: { buffer: Buffer },
+  ): Promise<MensajeChat> {
+    const leyenda = dto.texto?.trim() ?? '';
+    // Foto o documento según el contenido, no según lo que declara el navegador.
+    const esFoto = formatoPorFirma(archivo.buffer) !== null;
+    let saliente: ContenidoSaliente;
+    let adjunto: AdjuntoEnviado;
+    try {
+      if (esFoto) {
+        const { datos } = await procesarImagen(archivo.buffer, LIMITES_FOTO_CHAT);
+        saliente = { imagen: datos, ...(leyenda ? { leyenda } : {}) };
+        adjunto = { tipo: 'imagen', nombre: limpiarNombre(dto.nombre ?? '') || 'foto.jpg' };
+      } else {
+        const { mime, nombre } = leerDocumento(archivo.buffer, dto.nombre ?? '');
+        saliente = { documento: archivo.buffer, mime, nombre, ...(leyenda ? { leyenda } : {}) };
+        adjunto = { tipo: 'documento', nombre };
+      }
+    } catch (error) {
+      if (error instanceof ImagenInvalidaError || error instanceof AdjuntoInvalidoError) {
+        throw new UnprocessableEntityException(error.message);
+      }
+      throw error;
+    }
+    return this.mandarDesdePanel(userId, conversationId, dto.clave, { content: leyenda, adjunto }, () => saliente);
+  }
+
+  /**
+   * Lo común de un mensaje del panel. Se guarda con su llave antes de
    * mandarlo: un reintento con la misma llave devuelve el ya guardado y no
    * sale dos veces. Si no sale, se borra para poder reintentar. Escribir pasa
    * el chat al dueño, como escribir desde su teléfono.
    */
-  async enviar(userId: string, conversationId: string, dto: EnviarMensajeDto): Promise<MensajeChat> {
-    const texto = dto.texto.trim();
-    if (!texto) throw new ConflictException('Escribí un mensaje.');
+  private async mandarDesdePanel(
+    userId: string,
+    conversationId: string,
+    clave: string,
+    guardar: { content: string; adjunto?: AdjuntoEnviado },
+    saliente: () => ContenidoSaliente,
+  ): Promise<MensajeChat> {
     const fila = await this.delDueno(userId, conversationId);
 
-    const previo = await this.porClave(conversationId, dto.clave);
+    const previo = await this.porClave(conversationId, clave);
     if (previo) return previo;
     if (!this.envios.permitir(userId)) {
       throw new HttpException('Mandaste muchos mensajes seguidos. Esperá un minuto.', HttpStatus.TOO_MANY_REQUESTS);
@@ -213,11 +271,11 @@ export class ChatsService {
     let guardado: Message;
     try {
       guardado = await this.prisma.message.create({
-        data: { conversationId, role: 'assistant', content: { content: texto, humano: true }, clave: dto.clave },
+        data: { conversationId, role: 'assistant', content: { ...guardar, humano: true }, clave },
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const mismo = await this.porClave(conversationId, dto.clave);
+        const mismo = await this.porClave(conversationId, clave);
         if (mismo) return mismo;
       }
       throw error;
@@ -225,7 +283,7 @@ export class ChatsService {
 
     let salio = false;
     try {
-      salio = await this.whatsapp.enviarDesdePanel(userId, fila.remoteJid, texto);
+      salio = await this.whatsapp.enviarDesdePanel(userId, fila.remoteJid, saliente());
     } catch (error) {
       this.logger.error(`No se pudo mandar un mensaje del panel de ${userId}: ${(error as Error).message}`);
     }

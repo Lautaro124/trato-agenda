@@ -14,6 +14,7 @@ import {
   cambiarTrato,
   cancelarSeguimiento,
   devolverAlBot,
+  enviarAdjunto,
   enviarMensaje,
   etiquetaDeVenta,
   etiquetarChat,
@@ -23,6 +24,7 @@ import {
   obtenerFicha,
   obtenerIndicadores,
   tomarControl,
+  type AdjuntoBorrador,
   type CambioDeTrato,
   type ChatResumen,
   type DetalleChat,
@@ -241,12 +243,14 @@ export function BandejaChats({
         : previo,
     );
 
-  const enviar = async (texto: string): Promise<boolean> => {
+  const enviar = async (texto: string, adjunto?: AdjuntoBorrador): Promise<boolean> => {
     if (!detalle) return false;
     clave.current ??= crypto.randomUUID();
     setEnviando(true);
     try {
-      const mensaje = await enviarMensaje(detalle.chat.id, texto, clave.current);
+      const mensaje = adjunto
+        ? await enviarAdjunto(detalle.chat.id, adjunto, texto, clave.current)
+        : await enviarMensaje(detalle.chat.id, texto, clave.current);
       clave.current = null;
       agregarMensaje(detalle.chat.id, mensaje);
       void cargarDetalle(detalle.chat.id);

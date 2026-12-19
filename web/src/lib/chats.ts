@@ -1,11 +1,17 @@
 import { apiFetch } from "./api";
 import type { EtiquetaChat, EtiquetaTrato } from "./etiquetas";
-import type { ImagenEnviada } from "./imagenes";
+import { achicarParaSubir, FORMATOS_FOTO, type ImagenEnviada } from "./imagenes";
 import { ErrorDeApi } from "./productos";
 import { ETIQUETA_ESTADO, type EstadoVenta } from "./ventas";
 
 /** Tope de un mensaje desde el panel. Copia de LARGO_MAX_MENSAJE_PANEL en api/src/chats/chats.types.ts. */
 export const LARGO_MAX_MENSAJE = 1000;
+/** Foto adjunta en un chat: lo que acepta la API ya achicada (LIMITES_FOTO_CHAT en api/src/chats/adjuntos.rules.ts). */
+export const MAX_BYTES_FOTO_CHAT = 5 * 1024 * 1024;
+/** Documento adjunto en un chat. Copia de MAX_BYTES_DOCUMENTO en api/src/chats/adjuntos.rules.ts. */
+export const MAX_BYTES_DOCUMENTO = 10 * 1024 * 1024;
+/** Documentos que la API reconoce y WhatsApp acepta (adjuntos.rules.ts). */
+export const EXTENSIONES_DOCUMENTO = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt"] as const;
 /** Tope de la nota al devolver el chat. Copia de LARGO_MAX_NOTA en api/src/comercio/ventas.rules.ts. */
 export const LARGO_MAX_NOTA = 500;
 
@@ -19,8 +25,15 @@ export type MensajeChat = {
   texto: string;
   /** Sólo del asistente: las fotos que le llegaron al cliente antes de este texto. */
   imagenes?: ImagenEnviada[];
+  /** Lo que adjuntaste desde el panel. El archivo no se guarda: queda sólo el tipo y el nombre. */
+  adjunto?: AdjuntoEnviado;
   createdAt: string;
 };
+
+export type AdjuntoEnviado = { tipo: "imagen" | "documento"; nombre: string };
+
+/** Lo que está por salir con el próximo mensaje: ya validado y, si es foto, achicado. */
+export type AdjuntoBorrador = { tipo: "imagen" | "documento"; archivo: Blob; nombre: string };
 
 export type ChatResumen = {
   id: string;
@@ -218,6 +231,56 @@ export function cancelarSeguimiento(id: string): Promise<DetalleChat> {
 /** `clave` evita mandarlo dos veces si se reintenta: la misma clave para el mismo mensaje. */
 export function enviarMensaje(id: string, texto: string, clave: string): Promise<MensajeChat> {
   return postarJson(`/chats/${encodeURIComponent(id)}/mensajes`, { texto, clave });
+}
+
+/** Una foto o un documento con pie. `clave`, como en `enviarMensaje`. */
+export function enviarAdjunto(id: string, adjunto: AdjuntoBorrador, texto: string, clave: string): Promise<MensajeChat> {
+  const datos = new FormData();
+  // Los campos de texto antes que el archivo: así la API los tiene al recibirlo.
+  datos.append("clave", clave);
+  datos.append("nombre", adjunto.nombre);
+  if (texto) datos.append("texto", texto);
+  datos.append("archivo", adjunto.archivo, adjunto.tipo === "imagen" ? "foto.jpg" : "documento");
+  return apiFetch(`/chats/${encodeURIComponent(id)}/adjuntos`, { method: "POST", body: datos }).then((res) => {
+    if (res.status === 413) throw new ErrorDeApi("El archivo pesa demasiado para mandarlo.");
+    return respuestaJson<MensajeChat>(res);
+  });
+}
+
+function extensionDe(nombre: string): string {
+  const punto = nombre.lastIndexOf(".");
+  return punto > 0 ? nombre.slice(punto + 1).toLowerCase() : "";
+}
+
+/**
+ * Valida un archivo elegido, pegado o soltado y lo deja listo para mandar. Las
+ * fotos se achican en el navegador; lo demás se manda tal cual. La API vuelve
+ * a validar todo: esto sólo evita esperar una subida que va a fallar.
+ */
+export async function prepararAdjunto(archivo: File): Promise<AdjuntoBorrador> {
+  if (FORMATOS_FOTO.split(",").includes(archivo.type)) {
+    const blob = await achicarParaSubir(archivo);
+    if (blob.size > MAX_BYTES_FOTO_CHAT) {
+      throw new ErrorDeApi(`La foto pesa demasiado: el máximo es ${MAX_BYTES_FOTO_CHAT / 1024 / 1024} MB.`);
+    }
+    return { tipo: "imagen", archivo: blob, nombre: archivo.name || "foto.jpg" };
+  }
+  if (archivo.type.startsWith("image/") || archivo.type.startsWith("video/")) {
+    throw new ErrorDeApi("La foto tiene que ser JPG, PNG o WebP.");
+  }
+  if (!(EXTENSIONES_DOCUMENTO as readonly string[]).includes(extensionDe(archivo.name))) {
+    throw new ErrorDeApi("Ese tipo de archivo no se puede mandar por WhatsApp. Probá con PDF, Word, Excel, PowerPoint o texto.");
+  }
+  if (archivo.size > MAX_BYTES_DOCUMENTO) {
+    throw new ErrorDeApi(`El archivo pesa demasiado: el máximo es ${MAX_BYTES_DOCUMENTO / 1024 / 1024} MB.`);
+  }
+  return { tipo: "documento", archivo, nombre: archivo.name };
+}
+
+/** "240 KB", "1,2 MB". */
+export function pesoLegible(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / 1024 / 1024).toLocaleString("es-AR", { maximumFractionDigits: 1 })} MB`;
 }
 
 // --- Cómo se muestra ------------------------------------------------------------------

@@ -1,3 +1,4 @@
+import { leerAdjuntoGuardado, type AdjuntoEnviado } from '../chats/adjuntos.rules.js';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import type { EventoVenta, ItemVenta, Message, Venta } from '../generated/prisma/client.js';
@@ -126,6 +127,8 @@ export type MensajePublico = {
   texto: string;
   /** Sólo del asistente: las fotos que salieron antes de este texto. */
   imagenes?: ImagenEnviada[];
+  /** Sólo del dueño desde el panel: la foto o el documento que acompañó al texto (el archivo no se guarda). */
+  adjunto?: AdjuntoEnviado;
   createdAt: Date;
 };
 
@@ -150,12 +153,21 @@ function leerImagenesEnviadas(guardado: unknown): ImagenEnviada[] {
 export function aMensajesPublicos(mensajes: Array<Pick<Message, 'role' | 'content' | 'createdAt'>>): MensajePublico[] {
   return mensajes.flatMap((mensaje): MensajePublico[] => {
     if (mensaje.role !== 'user' && mensaje.role !== 'assistant') return [];
-    const contenido = mensaje.content as { content?: unknown; humano?: unknown; imagenes?: unknown } | null;
+    const contenido = mensaje.content as { content?: unknown; humano?: unknown; imagenes?: unknown; adjunto?: unknown } | null;
     const texto = typeof contenido?.content === 'string' ? contenido.content.trim() : '';
     const imagenes = mensaje.role === 'assistant' ? leerImagenesEnviadas(contenido?.imagenes) : [];
-    if (!texto && imagenes.length === 0) return [];
     const de = mensaje.role === 'user' ? 'cliente' : contenido?.humano === true ? 'dueno' : 'asistente';
-    return [{ de, texto: texto.slice(0, 2000), ...(imagenes.length > 0 ? { imagenes } : {}), createdAt: mensaje.createdAt }];
+    const adjunto = de === 'dueno' ? leerAdjuntoGuardado(contenido?.adjunto) : null;
+    if (!texto && imagenes.length === 0 && !adjunto) return [];
+    return [
+      {
+        de,
+        texto: texto.slice(0, 2000),
+        ...(imagenes.length > 0 ? { imagenes } : {}),
+        ...(adjunto ? { adjunto } : {}),
+        createdAt: mensaje.createdAt,
+      },
+    ];
   });
 }
 

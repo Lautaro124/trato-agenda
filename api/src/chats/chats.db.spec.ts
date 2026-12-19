@@ -231,6 +231,32 @@ describe.skipIf(!hayBaseDePrueba)('ChatsService (Postgres)', () => {
     expect(await prisma.message.count({ where: { conversationId: chat.id, clave: otra } })).toBe(0);
   });
 
+  it('un documento del panel sale con su pie, queda sólo su nombre y uno inválido no guarda nada', async () => {
+    const dueno = await crearUsuarioDePrueba(prisma);
+    const chat = await chatCon(dueno.id, '5491100000007@s.whatsapp.net', [{ role: 'user', content: { content: 'hola' }, createdAt: new Date() }]);
+    const whatsapp = crearWhatsapp();
+    const service = servicio(whatsapp);
+    const pdf = Buffer.from('%PDF-1.7 factura');
+
+    const mensaje = await service.enviarAdjunto(dueno.id, chat.id, { texto: ' Tu factura ', nombre: 'factura.pdf', clave: randomUUID() }, { buffer: pdf });
+
+    expect(mensaje).toMatchObject({ de: 'dueno', texto: 'Tu factura', adjunto: { tipo: 'documento', nombre: 'factura.pdf' } });
+    expect(whatsapp.enviarDesdePanel).toHaveBeenCalledWith(dueno.id, expect.any(String), {
+      documento: pdf,
+      mime: 'application/pdf',
+      nombre: 'factura.pdf',
+      leyenda: 'Tu factura',
+    });
+    const guardado = await prisma.message.findUniqueOrThrow({ where: { id: mensaje.id } });
+    expect(JSON.stringify(guardado.content)).not.toContain('PDF-1.7');
+
+    const otra = randomUUID();
+    await expect(
+      service.enviarAdjunto(dueno.id, chat.id, { nombre: 'virus.exe', clave: otra }, { buffer: Buffer.from('MZ') }),
+    ).rejects.toThrow('no se puede mandar');
+    expect(await prisma.message.count({ where: { conversationId: chat.id, clave: otra } })).toBe(0);
+  });
+
   it('indicadores: chats nuevos, intervenciones y conversión a venta de los últimos 7 días', async () => {
     const dueno = await crearUsuarioDePrueba(prisma);
     await cuentaDeVentas(dueno.id);

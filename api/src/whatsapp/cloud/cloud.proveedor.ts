@@ -696,6 +696,17 @@ export class SesionCloud implements SesionCanal {
   private async cuerpoDe(contenido: ContenidoSaliente | { plantilla: Record<string, unknown> }): Promise<Record<string, unknown>> {
     if ('plantilla' in contenido) return { type: 'template', template: contenido.plantilla };
     if ('texto' in contenido) return { type: 'text', text: { body: contenido.texto, preview_url: false } };
+    if ('documento' in contenido) {
+      const { phoneNumberId, token } = this.cuenta;
+      return {
+        type: 'document',
+        document: {
+          id: await this.graph.subirMedia(phoneNumberId, token, contenido.documento, contenido.mime, contenido.nombre),
+          filename: contenido.nombre,
+          ...(contenido.leyenda ? { caption: contenido.leyenda } : {}),
+        },
+      };
+    }
     return {
       type: 'image',
       image: {
