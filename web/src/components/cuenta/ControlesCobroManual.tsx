@@ -107,11 +107,11 @@ export function CamposCobroManual({
   cobro,
   onCambio,
   conMensaje,
-}: {
+}: Readonly<{
   cobro: { modo: string; alias: string; titular: string; mensaje: string };
   onCambio: (cambio: Partial<BorradorCobro>) => void;
   conMensaje: boolean;
-}) {
+}>) {
   return (
     <>
       {cobro.modo === "transferencia" && (

@@ -147,7 +147,7 @@ export const LARGO_MAX_COMO_LLEGAR = 200;
 export const LARGO_MAX_WEB = 300;
 export const LARGO_MAX_EMAIL = 254;
 const INSTAGRAM = /^@?[A-Za-z0-9._]{1,30}$/;
-const TELEFONO = /^\+?[0-9][0-9 ()-]{5,24}$/;
+const TELEFONO = /^\+?\d[\d ()-]{5,24}$/;
 // El punto no entra en las partes del dominio: sin cuantificadores que se pisen, no hay retroceso.
 const EMAIL = /^[^\s@"<>]+@[^\s@"<>.]+(?:\.[^\s@"<>.]+)+$/;
 

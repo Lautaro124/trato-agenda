@@ -454,8 +454,8 @@ export function bloqueLocal(agent: Agent, ahora: Date = new Date()): string {
       ? '- Se pueden retirar las compras en el local, en esos horarios.'
       : '- No se puede retirar en el local: no lo ofrezcas, y si lo piden, decile que no y que la entrega la ' +
           'coordinamos por este chat.',
+    ...lineasDeContacto(local.contacto),
   );
-  lineas.push(...lineasDeContacto(local.contacto));
   return lineas.join('\n');
 }
 

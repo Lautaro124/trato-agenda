@@ -42,7 +42,7 @@ export const LARGO_MAX_EMAIL = 254;
 /** Usuario de Instagram, con o sin la arroba: letras, números, punto y guion bajo. */
 export const INSTAGRAM = /^@?[A-Za-z0-9._]{1,30}$/;
 /** Un teléfono como lo escribe la gente: dígitos, espacios, guiones, paréntesis y un + adelante. */
-export const TELEFONO = /^\+?[0-9][0-9 ()-]{5,24}$/;
+export const TELEFONO = /^\+?\d[\d ()-]{5,24}$/;
 /** Lo justo para descartar lo que no es un email; el DTO valida con IsEmail. */
 // El punto no entra en las partes del dominio: sin cuantificadores que se pisen, no hay retroceso.
 const EMAIL = /^[^\s@"<>]+@[^\s@"<>.]+(?:\.[^\s@"<>.]+)+$/;

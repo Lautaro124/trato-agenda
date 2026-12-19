@@ -56,15 +56,18 @@ function EditorHorario({ inicial }: Readonly<{ inicial: HorarioAtencion }>) {
 
   return (
     <>
-      <label className="mb-5 flex cursor-pointer items-start gap-3 rounded-md border border-line bg-page px-3.5 py-3">
+      <div className="mb-5 flex items-start gap-3 rounded-md border border-line bg-page px-3.5 py-3">
         <span className="flex flex-1 flex-col gap-0.5">
-          <span className="text-[14px] font-semibold text-ink">Atender siempre, sin límite de horario</span>
+          <label htmlFor="horario-siempre" className="cursor-pointer text-[14px] font-semibold text-ink">
+            Atender siempre, sin límite de horario
+          </label>
           <span id="horario-siempre-ayuda" className="text-[13px] leading-[1.5] text-ink-secondary">
             El asistente contesta a cualquier hora, todos los días. Tu horario queda guardado por si lo volvés a usar.
           </span>
         </span>
         <span className="relative mt-0.5 h-6 w-11 flex-none">
           <input
+            id="horario-siempre"
             type="checkbox"
             role="switch"
             checked={atenderSiempre}
@@ -77,7 +80,7 @@ function EditorHorario({ inicial }: Readonly<{ inicial: HorarioAtencion }>) {
             className="absolute inset-0 rounded-full bg-line-strong transition-colors peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--color-semantic-border-focus)] after:absolute after:top-0.5 after:left-0.5 after:size-5 after:rounded-full after:bg-card after:shadow after:transition-transform peer-checked:after:translate-x-5"
           />
         </span>
-      </label>
+      </div>
 
       {!atenderSiempre &&
         (porDia || !comun ? (
