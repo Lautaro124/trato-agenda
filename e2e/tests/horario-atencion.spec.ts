@@ -133,11 +133,18 @@ test.describe('horario de atención del asistente (LAU-29)', () => {
 
     await page.goto('/cuenta');
     const seccion = page.getByRole('region', { name: 'Horario de atención' });
-    await expect(seccion.getByText('Atiende siempre')).toBeVisible();
-    const siempre = seccion.getByRole('checkbox', { name: 'Atender siempre, sin límite de horario' });
+    const siempre = seccion.getByRole('switch', { name: 'Atender siempre, sin límite de horario' });
     await expect(siempre).toBeChecked();
 
+    // Sin límite no hay controles de horario; al sacarlo aparece la versión simple: días y una franja.
     await siempre.uncheck();
+    await expect(seccion.getByRole('checkbox', { name: 'Atiende el lunes' })).toBeChecked();
+    await expect(seccion.getByLabel('Empieza a atender')).toHaveValue('09:00');
+    await expect(seccion.getByLabel('Deja de atender')).toHaveValue('18:00');
+    await expect(seccion.getByLabel('Zona horaria')).toHaveCount(0);
+
+    // Para un día distinto se pasa al editor día por día, que trae la zona horaria.
+    await seccion.getByRole('button', { name: 'Poner horarios distintos según el día' }).click();
     await seccion.getByLabel('Zona horaria').selectOption({ label: 'Uruguay' });
     // Arranca de lunes a viernes de 9 a 18; el sábado atiende a la mañana.
     await seccion.getByRole('checkbox', { name: 'Atiende el sábado' }).check();
@@ -150,10 +157,13 @@ test.describe('horario de atención del asistente (LAU-29)', () => {
 
     await seccion.getByRole('button', { name: 'Guardar horario' }).click();
     await expect(seccion.getByRole('status')).toHaveText('Listo: el asistente ya usa este horario.');
-    await expect(seccion.getByText('lunes a viernes de 09:00 a 18:00; sábado de 09:00 a 13:00')).toBeVisible();
 
     const guardado = await horarioActual(context.request);
-    expect(guardado).toMatchObject({ activo: true, zona: 'America/Montevideo' });
+    expect(guardado).toMatchObject({
+      activo: true,
+      zona: 'America/Montevideo',
+      resumen: 'lunes a viernes de 09:00 a 18:00; sábado de 09:00 a 13:00',
+    });
     expect(guardado.franjas).toContainEqual({ dia: 'sab', desde: '09:00', hasta: '13:00' });
 
     // Sin restricción, el horario queda guardado para cuando lo vuelva a activar.
@@ -164,10 +174,31 @@ test.describe('horario de atención del asistente (LAU-29)', () => {
     expect(sinLimite.activo).toBe(false);
     expect(sinLimite.franjas).toEqual(guardado.franjas);
 
+    // Con un día distinto, al volver arranca en el editor día por día.
     await page.reload();
     await siempre.uncheck();
     await expect(seccion.getByLabel('Zona horaria')).toHaveValue('America/Montevideo');
     await expect(seccion.getByRole('checkbox', { name: 'Atiende el sábado' })).toBeChecked();
+  });
+
+  test('la versión simple cambia los días y el horario de todos juntos', async ({ page, context, usuarioDev }) => {
+    expect(usuarioDev.email).toBeTruthy();
+    await crearAgentePorApi(context.request);
+    await page.goto('/cuenta');
+    const seccion = page.getByRole('region', { name: 'Horario de atención' });
+    await seccion.getByRole('switch', { name: 'Atender siempre, sin límite de horario' }).uncheck();
+
+    await seccion.getByRole('checkbox', { name: 'Atiende el viernes' }).uncheck();
+    await seccion.getByRole('checkbox', { name: 'Atiende el sábado' }).check();
+    await seccion.getByLabel('Empieza a atender').selectOption('10:00');
+    await seccion.getByLabel('Deja de atender').selectOption('14:00');
+    await seccion.getByRole('button', { name: 'Guardar horario' }).click();
+    await expect(seccion.getByRole('status')).toHaveText('Listo: el asistente ya usa este horario.');
+
+    expect(await horarioActual(context.request)).toMatchObject({
+      activo: true,
+      resumen: 'lunes a jueves de 10:00 a 14:00; sábado de 10:00 a 14:00',
+    });
   });
 
   test('la API rechaza un horario activo sin días o con una zona fuera de la lista', async ({ context, usuarioDev }) => {
