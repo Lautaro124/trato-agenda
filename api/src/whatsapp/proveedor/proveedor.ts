@@ -17,8 +17,15 @@ export function esProveedor(valor: unknown): valor is IdProveedor {
   return typeof valor === 'string' && (PROVEEDORES_WHATSAPP as readonly string[]).includes(valor);
 }
 
-/** Lo que sale hacia un chat. La imagen ya viene procesada (JPEG chico, sin metadatos). */
-export type ContenidoSaliente = { texto: string } | { imagen: Buffer; leyenda?: string };
+/**
+ * Lo que sale hacia un chat. La imagen ya viene procesada (JPEG chico, sin
+ * metadatos). El documento ya pasó por `leerDocumento` (chats/adjuntos.rules.ts):
+ * tipo reconocido por su contenido, nombre limpio y `mime` de la lista de WhatsApp.
+ */
+export type ContenidoSaliente =
+  | { texto: string }
+  | { imagen: Buffer; leyenda?: string }
+  | { documento: Buffer; mime: string; nombre: string; leyenda?: string };
 
 /** Un audio o una imagen que mandó el cliente, todavía sin bajar. */
 export type MediaEntrante = {

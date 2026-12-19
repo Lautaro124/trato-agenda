@@ -37,6 +37,15 @@ export type TipoLugar = "local" | "casa";
 export type OpcionLugar = TipoLugar | "ninguno";
 
 /** Lo que devuelve `GET /agents/me` en `local` y lo que manda `PUT /agents/me/local`. */
+/** Cómo contactar al negocio fuera del chat (sólo ventas). Espejo de `ContactoNegocio` en la API. */
+export type ContactoNegocio = {
+  web?: string;
+  /** Sin la arroba. */
+  instagram?: string;
+  telefono?: string;
+  email?: string;
+};
+
 export type LocalPresencial = {
   tieneLocal: boolean;
   /** Sólo agenda. */
@@ -45,6 +54,10 @@ export type LocalPresencial = {
   enlaceUbicacion?: string;
   horarios: FranjaLocal[];
   retiroEnLocal: boolean;
+  /** Sólo ventas y con local: referencias para llegar. */
+  comoLlegar?: string;
+  /** Sólo ventas; tenga o no local. */
+  contacto?: ContactoNegocio;
 };
 
 /** Un día en pantalla: si abre y sus franjas (una, o dos con el corte del mediodía). */
@@ -127,4 +140,37 @@ export function problemaDeLaDireccion(direccion: string, obligatoria = false): s
   const limpia = direccion.trim();
   if (!limpia) return obligatoria ? "Escribí la dirección." : null;
   return limpia.length < LARGO_MIN_DIRECCION ? "La dirección es demasiado corta." : null;
+}
+
+/** Mismos topes y formatos que normalizarContacto en la API (agents/local.ts). */
+export const LARGO_MAX_COMO_LLEGAR = 200;
+export const LARGO_MAX_WEB = 300;
+export const LARGO_MAX_EMAIL = 254;
+const INSTAGRAM = /^@?[A-Za-z0-9._]{1,30}$/;
+const TELEFONO = /^\+?\d[\d ()-]{5,24}$/;
+// El punto no entra en las partes del dominio: sin cuantificadores que se pisen, no hay retroceso.
+const EMAIL = /^[^\s@"<>]+@[^\s@"<>.]+(?:\.[^\s@"<>.]+)+$/;
+
+export type CamposContacto = { web: string; instagram: string; telefono: string; email: string };
+
+/** Por qué cada dato de contacto no se puede guardar; lo vacío vale. */
+export function problemasDeContacto(contacto: CamposContacto): Record<keyof CamposContacto, string | null> {
+  const web = contacto.web.trim();
+  const instagram = contacto.instagram.trim();
+  const telefono = contacto.telefono.replace(/\s+/g, " ").trim();
+  const email = contacto.email.trim();
+  let webMal = false;
+  if (web) {
+    try {
+      webMal = /\s/.test(web) || new URL(web).protocol !== "https:" || web.length > LARGO_MAX_WEB;
+    } catch {
+      webMal = true;
+    }
+  }
+  return {
+    web: webMal ? "Pegá la dirección completa, que empiece con https://" : null,
+    instagram: instagram && !INSTAGRAM.test(instagram) ? "Escribí sólo el usuario, por ejemplo @tunegocio." : null,
+    telefono: telefono && !TELEFONO.test(telefono) ? "Escribí sólo números, con la característica." : null,
+    email: email && (email.length > LARGO_MAX_EMAIL || !EMAIL.test(email)) ? "Revisá el email." : null,
+  };
 }

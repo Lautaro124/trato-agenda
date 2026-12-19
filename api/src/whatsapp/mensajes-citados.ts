@@ -24,7 +24,9 @@ export function huella(idExterno: string): string {
 }
 
 /** Lo que tiene texto para citar: un texto, o una foto con epígrafe. */
-export function textoParaCitar(contenido: { texto: string } | { imagen: unknown; leyenda?: string }): string | null {
+export function textoParaCitar(
+  contenido: { texto: string } | { imagen: unknown; leyenda?: string } | { documento: unknown; leyenda?: string },
+): string | null {
   const texto = 'texto' in contenido ? contenido.texto : contenido.leyenda;
   const limpio = texto?.trim();
   return limpio ? limpio.slice(0, MAX_CARACTERES_GUARDADOS) : null;

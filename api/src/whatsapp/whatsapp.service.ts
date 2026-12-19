@@ -374,12 +374,12 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
    * misma vía que todo lo demás (`SesionCanal.enviar`), así su eco no se toma
    * como un mensaje desde el teléfono. Sin chequeos de suscripción, horario
    * ni pausa: esas reglas frenan sólo al asistente. false si no hay una
-   * sesión vinculada.
+   * sesión vinculada. La foto o el documento llegan ya validados (chats/adjuntos.rules.ts).
    */
-  async enviarDesdePanel(userId: string, remoteJid: string, texto: string): Promise<boolean> {
+  async enviarDesdePanel(userId: string, remoteJid: string, contenido: ContenidoSaliente): Promise<boolean> {
     const sesion = this.proveedor(await this.canales.estado(userId)).sesionVinculada(userId);
     if (!sesion) return false;
-    await sesion.enviar(remoteJid, { texto });
+    await sesion.enviar(remoteJid, contenido);
     return true;
   }
 

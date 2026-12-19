@@ -10,7 +10,7 @@ import {
 export class CondicionesInvalidasError extends Error {}
 
 /**
- * Descuento en efectivo y cobro sin link de un comercio (LAU-34): /cuenta en
+ * Descuento en efectivo y forma de cobro de un comercio (LAU-34): /cuenta en
  * la web. Las cuotas son de cada producto (productos.service.ts).
  * Sólo para cuentas de ventas (409 si no); todo por `userId`.
  */
@@ -34,7 +34,7 @@ export class CondicionesPagoService {
    */
   async guardar(
     userId: string,
-    entrada: { descuentoEfectivoPorcentaje?: unknown; cobroManual?: unknown },
+    entrada: { descuentoEfectivoPorcentaje?: unknown; cobroManual?: unknown; ofreceLink?: unknown },
   ): Promise<CondicionesPago> {
     await this.exigirVentas(userId);
     const actuales = await this.condiciones(userId);
@@ -44,11 +44,13 @@ export class CondicionesPagoService {
           ? actuales.descuentoEfectivoPorcentaje
           : entrada.descuentoEfectivoPorcentaje,
       cobroManual: entrada.cobroManual === undefined ? actuales.cobroManual : entrada.cobroManual,
+      ofreceLink: entrada.ofreceLink === undefined ? actuales.ofreceLink : entrada.ofreceLink,
     });
     if ('error' in resultado) throw new CondicionesInvalidasError(resultado.error);
     const datos = {
       descuentoEfectivoPorcentaje: resultado.condiciones.descuentoEfectivoPorcentaje,
       ...filaDeCobroManual(resultado.condiciones.cobroManual),
+      ofreceLink: resultado.condiciones.ofreceLink,
     };
     await this.prisma.condicionesPago.upsert({ where: { userId }, create: { userId, ...datos }, update: datos });
     return resultado.condiciones;

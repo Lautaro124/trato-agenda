@@ -37,6 +37,8 @@ export type CobroManual =
 export type CondicionesPago = {
   descuentoEfectivoPorcentaje: number | null;
   cobroManual: CobroManual | null;
+  /** Si cobra con el link de Mercado Pago cuando está conectado; false exige `cobroManual`. */
+  ofreceLink: boolean;
 };
 
 /** El alias como lo guarda la API: sin espacios y en minúsculas. */

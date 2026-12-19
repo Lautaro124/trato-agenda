@@ -423,7 +423,40 @@ function resumen(datos: DatosClienteState): string {
  * `puedeRetirar`: lo que dice el paso "Tu local". Sin saberlo (en /cuenta, que
  * edita el local en otra sección) la explicación cubre los dos casos.
  */
-export function EditorDatosCliente({ datos, puedeRetirar }: Readonly<{ datos: DatosClienteState; puedeRetirar?: boolean }>) {
+/**
+ * Con `enColumnas` (la tarjeta ancha de /cuenta) los bloques van en dos
+ * columnas sobre paneles, sin otra tarjeta adentro de la tarjeta.
+ */
+export function EditorDatosCliente({
+  datos,
+  puedeRetirar,
+  enColumnas = false,
+}: Readonly<{ datos: DatosClienteState; puedeRetirar?: boolean; enColumnas?: boolean }>) {
+  if (enColumnas) {
+    const panel = "flex flex-col gap-6 rounded-md bg-page p-4 sm:p-5";
+    return (
+      <div className="flex flex-col gap-6">
+        <HaceEnvios datos={datos} />
+        <div className="grid items-start gap-5 lg:grid-cols-2">
+          <div className={panel}>
+            <Identificador datos={datos} />
+            {datos.haceEnvios ? <ParaElEnvio datos={datos} puedeRetirar={puedeRetirar} /> : <SinEnvio />}
+          </div>
+          <div className="flex flex-col gap-5">
+            <div className={panel}>
+              <OtrosDatos datos={datos} />
+            </div>
+            <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md border border-dashed border-line-strong px-5 py-4">
+              <span className="text-[13px] font-bold text-ink-secondary">En resumen</span>
+              <span aria-live="polite" className="text-[14px] leading-[1.5] text-ink">
+                {resumen(datos)}
+              </span>
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex max-w-[720px] flex-col gap-6">
       <HaceEnvios datos={datos} />

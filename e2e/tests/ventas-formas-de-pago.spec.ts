@@ -26,7 +26,7 @@ test.describe('formas de pago del asistente de ventas (LAU-34)', () => {
 
     const res = await context.request.get(`${API_URL}/condiciones-pago`);
     expect(res.ok(), await res.text()).toBe(true);
-    expect(await res.json()).toEqual({ descuentoEfectivoPorcentaje: 10, cobroManual: null });
+    expect(await res.json()).toEqual({ descuentoEfectivoPorcentaje: 10, cobroManual: null, ofreceLink: true });
 
     await page.reload();
     const lista = page.getByRole('list', { name: 'Promociones y cuotas de la cuenta' });
@@ -39,12 +39,14 @@ test.describe('formas de pago del asistente de ventas (LAU-34)', () => {
     await expect(tienda.getByText('Tu asistente ofrece: 10% off en efectivo.')).toBeVisible();
   });
 
-  test('el cobro sin link se configura con un alias o con un mensaje propio', async ({ page, context, usuarioDev }) => {
+  test('la forma de cobro se elige entre link, transferencia y otro canal', async ({ page, context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
     await crearAgenteVentasPorApi(context.request);
     await page.goto('/cuenta#formas-de-pago');
     const seccion = page.getByRole('region', { name: 'Formas de pago' });
-    await expect(seccion.getByRole('radio', { name: /Coordinar por el chat/ })).toBeChecked();
+    // Sin Mercado Pago conectado, el link pide conectarlo.
+    await expect(seccion.getByRole('radio', { name: /Link de pago/ })).toBeChecked();
+    await expect(seccion.getByText(/Para cobrar con link, conectá Mercado Pago/)).toBeVisible();
 
     await seccion.getByRole('radio', { name: /Transferencia/ }).check();
     await seccion.getByLabel('Alias o CBU/CVU').fill('abc');
@@ -53,10 +55,13 @@ test.describe('formas de pago del asistente de ventas (LAU-34)', () => {
     await seccion.getByLabel('Alias o CBU/CVU').fill('Mates.Sur');
     await expect(seccion.getByText(/tu asistente deja de contestar en ese chat/)).toBeVisible();
     await seccion.getByRole('button', { name: 'Guardar formas de pago' }).click();
-    await expect(seccion.getByRole('status')).toHaveText('Listo: tu asistente ya ofrece estas formas de pago.');
+    await expect(seccion.getByRole('status')).toHaveText('Listo: tu asistente ya cobra de esta forma.');
 
     let res = await context.request.get(`${API_URL}/condiciones-pago`);
-    expect((await res.json()).cobroManual).toEqual({ modo: 'transferencia', alias: 'mates.sur', titular: 'Ana Pérez' });
+    expect(await res.json()).toMatchObject({
+      ofreceLink: false,
+      cobroManual: { modo: 'transferencia', alias: 'mates.sur', titular: 'Ana Pérez' },
+    });
 
     await page.reload();
     await expect(seccion.getByRole('radio', { name: /Transferencia/ })).toBeChecked();
@@ -65,11 +70,25 @@ test.describe('formas de pago del asistente de ventas (LAU-34)', () => {
     await seccion.getByRole('radio', { name: /Otro canal/ }).check();
     await seccion.getByLabel('Mensaje para el cliente').fill('Te cobramos {total} desde el 11-5555-0000, {nombre}.');
     await seccion.getByRole('button', { name: 'Guardar formas de pago' }).click();
-    await expect(seccion.getByRole('status')).toHaveText('Listo: tu asistente ya ofrece estas formas de pago.');
+    await expect(seccion.getByRole('status')).toHaveText('Listo: tu asistente ya cobra de esta forma.');
     res = await context.request.get(`${API_URL}/condiciones-pago`);
     expect((await res.json()).cobroManual).toEqual({
       modo: 'otro_canal',
       mensaje: 'Te cobramos {total} desde el 11-5555-0000, {nombre}.',
+    });
+
+    // Volver al link deja de cobrar a mano.
+    await seccion.getByRole('radio', { name: /Link de pago/ }).check();
+    await seccion.getByRole('button', { name: 'Guardar formas de pago' }).click();
+    await expect(seccion.getByRole('status')).toHaveText('Listo: tu asistente ya cobra de esta forma.');
+    res = await context.request.get(`${API_URL}/condiciones-pago`);
+    expect(await res.json()).toMatchObject({ ofreceLink: true, cobroManual: null });
+
+    // Sin link hace falta un cobro manual: la API lo rechaza.
+    const sinCobro = await context.request.put(`${API_URL}/condiciones-pago`, { data: { ofreceLink: false } });
+    expect(sinCobro.status()).toBe(400);
+    await context.request.put(`${API_URL}/condiciones-pago`, {
+      data: { ofreceLink: false, cobroManual: { modo: 'otro_canal', mensaje: 'Te cobramos {total}.' } },
     });
 
     // Guardar el cobro no pisa el descuento en efectivo, y al revés.

@@ -223,10 +223,12 @@ describe('formatearPedidoCreado', () => {
   describe('con cobro manual configurado', () => {
     const TRANSFERENCIA = {
       descuentoEfectivoPorcentaje: null,
+      ofreceLink: true,
       cobroManual: { modo: 'transferencia' as const, alias: 'mates.sur', titular: 'Ana Pérez' },
     };
     const OTRO_CANAL = {
       descuentoEfectivoPorcentaje: null,
+      ofreceLink: true,
       cobroManual: { modo: 'otro_canal' as const, mensaje: 'Gracias {nombre}! Te cobramos {total} desde el 11-5555-0000.' },
     };
     const PAUSADA = { ...(VENTA as object), linkPago: null, atencion: 'humana', motivoDerivacion: 'cobro_manual' };
@@ -389,6 +391,19 @@ describe('bloqueLocal', () => {
     expect(bloque).toContain('Los horarios no están cargados');
     expect(bloque).not.toContain('Ahora está');
     expect(bloque).toContain('No se puede retirar en el local: no lo ofrezcas');
+  });
+
+  it('cómo llegar y los otros canales van como datos, con o sin local', () => {
+    const contacto = { web: 'https://mates.com.ar', instagram: 'mates', telefono: '+54 11 5555-1234', email: 'hola@mates.com' };
+    const bloque = bloqueLocal(conLocal({ ...LOCAL_COMPLETO, comoLlegar: 'Timbre "B"', contacto }), JUEVES_AL_MEDIODIA);
+    expect(bloque).toContain('- Cómo llegar: "Timbre \\"B\\"".');
+    expect(bloque).toContain(
+      'página web "https://mates.com.ar", Instagram "@mates", teléfono "+54 11 5555-1234", email "hola@mates.com".',
+    );
+    const online = bloqueLocal(conLocal({ tieneLocal: false, horarios: [], retiroEnLocal: false, contacto }), JUEVES_AL_MEDIODIA);
+    expect(online).toContain('no tiene local a la calle');
+    expect(online).toContain('Otros canales del negocio');
+    expect(bloqueLocal(conLocal(LOCAL_COMPLETO), JUEVES_AL_MEDIODIA)).not.toContain('Otros canales');
   });
 });
 
@@ -783,7 +798,7 @@ describe('fotos sin repetir', () => {
 
 describe('formas de pago (LAU-34)', () => {
   const CONDICIONES = { descuentoEfectivoPorcentaje: 10, cobroManual: null };
-  const NINGUNA = { descuentoEfectivoPorcentaje: null, cobroManual: null };
+  const NINGUNA = { descuentoEfectivoPorcentaje: null, cobroManual: null, ofreceLink: true };
   const base = { moneda: 'ARS' as const, contadoCentavos: 1_000_000, efectivoCentavos: 900_000 };
 
   it('las cuotas son de cada producto y el efectivo de la cuenta; pide cotizar con la herramienta', () => {

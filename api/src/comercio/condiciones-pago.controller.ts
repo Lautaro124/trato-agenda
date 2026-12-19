@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -57,6 +58,11 @@ export class CondicionesPagoDto {
   @ValidateNested()
   @Type(() => CobroManualDto)
   cobroManual?: CobroManualDto | null;
+
+  /** false = cobra sólo con `cobroManual`, sin link; sin el campo, queda el que estaba. */
+  @IsOptional()
+  @IsBoolean()
+  ofreceLink?: boolean;
 }
 
 /** Descuento en efectivo y cobro sin link del comercio (LAU-34); las cuotas van por producto. */

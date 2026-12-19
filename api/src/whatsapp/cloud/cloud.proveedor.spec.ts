@@ -48,6 +48,7 @@ function crear(opciones: { prueba?: Env['whatsappPrueba']; filas?: unknown[]; du
     desuscribir: vi.fn().mockResolvedValue(undefined),
     enviar: vi.fn().mockResolvedValue('wamid.salida'),
     subirImagen: vi.fn().mockResolvedValue('999'),
+    subirMedia: vi.fn().mockResolvedValue('888'),
     urlDeMedia: vi.fn(),
     descargar: vi.fn(),
     buscarPlantilla: vi.fn().mockResolvedValue(null),
@@ -123,6 +124,23 @@ describe('WhatsApp exclusivo de develop', () => {
     expect(id).toBe('wamid.salida');
     expect(graph.subirImagen).toHaveBeenCalledOnce();
     expect(graph.enviar.mock.calls.map((c) => c[2].to)).toEqual(['5491100001111', '54111500001111']);
+  });
+
+  it('un documento del panel sube el archivo con su tipo y sale con nombre y pie', async () => {
+    const { cloud, graph } = crear({ prueba, dueno });
+    await cloud.onModuleInit();
+    const documento = Buffer.from('%PDF-1.7');
+    await cloud.sesionVinculada(dueno.id)!.enviar('5491100001111@s.whatsapp.net', {
+      documento,
+      mime: 'application/pdf',
+      nombre: 'factura.pdf',
+      leyenda: 'Te paso la factura',
+    });
+    expect(graph.subirMedia).toHaveBeenCalledWith('222', expect.any(String), documento, 'application/pdf', 'factura.pdf');
+    expect(graph.enviar.mock.calls[0]![2]).toMatchObject({
+      type: 'document',
+      document: { id: '888', filename: 'factura.pdf', caption: 'Te paso la factura' },
+    });
   });
 
   it.each([new ErrorDeGraph(400, 131047, 'envío'), new ErrorDeGraph(503, 131030, 'envío'), new Error('timeout')])(

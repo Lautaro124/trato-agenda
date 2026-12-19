@@ -84,7 +84,7 @@ function Editor({ guardado, onGuardado }: { guardado: Guardado; onGuardado: (gua
 
   return (
     <>
-      <EditorDatosCliente datos={datos} />
+      <EditorDatosCliente datos={datos} enColumnas />
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <Button variant="secondary" size="md" onClick={guardar} disabled={!hayCambios || guardando}>
           {guardando ? "Guardando…" : "Guardar datos"}

@@ -90,8 +90,14 @@ export function InsigniaAtencion({ atencion }: Readonly<{ atencion: AtencionChat
 function vistaPrevia(chat: ChatResumen): string {
   if (!chat.ultimo) return "";
   const quien = chat.ultimo.de === "asistente" ? "Bot: " : chat.ultimo.de === "dueno" ? "Vos: " : "";
-  // Un mensaje del bot que fue sólo fotos no tiene texto que mostrar.
-  return quien + (chat.ultimo.texto || (chat.ultimo.imagenes?.length ? "📷 Fotos" : ""));
+  // Un mensaje que fue sólo fotos o un adjunto no tiene texto que mostrar.
+  return quien + (chat.ultimo.texto || sinTexto(chat.ultimo));
+}
+
+/** Lo que se muestra de un mensaje que fue sólo fotos o un adjunto. */
+function sinTexto({ imagenes, adjunto }: NonNullable<ChatResumen["ultimo"]>): string {
+  if (adjunto) return adjunto.tipo === "imagen" ? "📷 Foto" : `📎 ${adjunto.nombre || "Documento"}`;
+  return imagenes?.length ? "📷 Fotos" : "";
 }
 
 /** Normaliza para buscar: sin mayúsculas ni tildes. */
