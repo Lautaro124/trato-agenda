@@ -36,6 +36,16 @@ export const MAX_FRANJAS = DIAS_SEMANA.length * MAX_FRANJAS_POR_DIA;
 export const LARGO_MIN_DIRECCION = 3;
 export const LARGO_MAX_DIRECCION = 200;
 export const LARGO_MAX_ENLACE = 500;
+export const LARGO_MAX_COMO_LLEGAR = 200;
+export const LARGO_MAX_WEB = 300;
+export const LARGO_MAX_EMAIL = 254;
+/** Usuario de Instagram, con o sin la arroba: letras, números, punto y guion bajo. */
+export const INSTAGRAM = /^@?[A-Za-z0-9._]{1,30}$/;
+/** Un teléfono como lo escribe la gente: dígitos, espacios, guiones, paréntesis y un + adelante. */
+export const TELEFONO = /^\+?[0-9][0-9 ()-]{5,24}$/;
+/** Lo justo para descartar lo que no es un email; el DTO valida con IsEmail. */
+// El punto no entra en las partes del dominio: sin cuantificadores que se pisen, no hay retroceso.
+const EMAIL = /^[^\s@"<>]+@[^\s@"<>.]+(?:\.[^\s@"<>.]+)+$/;
 
 /** "HH:MM" en formato 24hs, igual que la franja de la agenda. */
 const HORA_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -46,6 +56,19 @@ export type FranjaLocal = { dia: DiaSemana; desde: string; hasta: string };
 export const TIPOS_LUGAR = ['local', 'casa'] as const;
 export type TipoLugar = (typeof TIPOS_LUGAR)[number];
 
+/**
+ * Cómo contactar al negocio por fuera de este chat (sólo ventas). Va aparte
+ * del local: un negocio que vende sólo online también tiene web o Instagram.
+ */
+export type ContactoNegocio = {
+  /** Siempre https. */
+  web?: string;
+  /** Sin la arroba. */
+  instagram?: string;
+  telefono?: string;
+  email?: string;
+};
+
 export type LocalPresencial = {
   tieneLocal: boolean;
   /** Sólo agenda y con `tieneLocal`: si es un local o consultorio, o su casa. */
@@ -55,6 +78,10 @@ export type LocalPresencial = {
   enlaceUbicacion?: string;
   horarios: FranjaLocal[];
   retiroEnLocal: boolean;
+  /** Sólo ventas y con local: referencias para llegar ("entre calles", "timbre B"). */
+  comoLlegar?: string;
+  /** Sólo ventas; se guarda tenga o no local. */
+  contacto?: ContactoNegocio;
 };
 
 /** Lo que manda la pantalla, ya con la forma validada por el DTO. */
@@ -65,6 +92,8 @@ export type LocalEntrada = {
   enlaceUbicacion?: string;
   horarios?: FranjaLocal[];
   retiroEnLocal?: boolean;
+  comoLlegar?: string;
+  contacto?: ContactoNegocio;
 };
 
 function esObjeto(valor: unknown): valor is Record<string, unknown> {
@@ -157,6 +186,32 @@ export function problemaDeHorarios(horarios: FranjaLocal[], { nocturnas = false 
 }
 
 /**
+ * Valida y limpia los datos de contacto: cada uno en una línea, sin espacios
+ * de más y con su formato. Lo vacío no se guarda; sin ninguno, `undefined`.
+ */
+export function normalizarContacto(
+  entrada: ContactoNegocio | undefined,
+): { contacto: ContactoNegocio | undefined } | { error: string } {
+  const web = (entrada?.web ?? '').trim();
+  const instagram = (entrada?.instagram ?? '').trim();
+  const telefono = enUnaLinea(entrada?.telefono ?? '');
+  const email = (entrada?.email ?? '').trim().toLowerCase();
+  if (web && (/\s/.test(web) || !esHttps(web) || web.length > LARGO_MAX_WEB)) {
+    return { error: 'La página web tiene que ser una dirección https.' };
+  }
+  if (instagram && !INSTAGRAM.test(instagram)) return { error: 'El usuario de Instagram no es válido.' };
+  if (telefono && !TELEFONO.test(telefono)) return { error: 'El teléfono no es válido.' };
+  if (email && (email.length > LARGO_MAX_EMAIL || !EMAIL.test(email))) return { error: 'El email no es válido.' };
+  const contacto: ContactoNegocio = {
+    ...(web ? { web } : {}),
+    ...(instagram ? { instagram: instagram.replace(/^@/, '') } : {}),
+    ...(telefono ? { telefono } : {}),
+    ...(email ? { email } : {}),
+  };
+  return { contacto: Object.keys(contacto).length > 0 ? contacto : undefined };
+}
+
+/**
  * Valida y normaliza lo que manda la pantalla. Devuelve el motivo del rechazo
  * en castellano (va tal cual en el 400). Sin local no se guarda nada más: una
  * dirección o un retiro sueltos se le contarían al cliente de un negocio que
@@ -167,14 +222,25 @@ export function normalizarLocal(
   entrada: LocalEntrada,
   tipo: TipoAsistente = 'ventas',
 ): { local: LocalPresencial } | { error: string } {
-  if (!entrada.tieneLocal) {
-    return { local: { tieneLocal: false, horarios: [], retiroEnLocal: false } };
+  if (tipo === 'agenda') {
+    return entrada.tieneLocal
+      ? normalizarLugarDeTurnos(entrada)
+      : { local: { tieneLocal: false, horarios: [], retiroEnLocal: false } };
   }
-  if (tipo === 'agenda') return normalizarLugarDeTurnos(entrada);
+  const deContacto = normalizarContacto(entrada.contacto);
+  if ('error' in deContacto) return deContacto;
+  const contacto = deContacto.contacto ? { contacto: deContacto.contacto } : {};
+  if (!entrada.tieneLocal) {
+    return { local: { tieneLocal: false, horarios: [], retiroEnLocal: false, ...contacto } };
+  }
   const direccion = enUnaLinea(entrada.direccion ?? '');
   const enlace = (entrada.enlaceUbicacion ?? '').trim();
+  const comoLlegar = enUnaLinea(entrada.comoLlegar ?? '');
   const horarios = ordenar(entrada.horarios ?? []);
-  const error = problemaDeTextos(direccion, enlace) ?? problemaDeHorarios(horarios);
+  const error =
+    problemaDeTextos(direccion, enlace) ??
+    (comoLlegar.length > LARGO_MAX_COMO_LLEGAR ? 'Cómo llegar es demasiado largo.' : null) ??
+    problemaDeHorarios(horarios);
   if (error) return { error };
 
   return {
@@ -184,6 +250,8 @@ export function normalizarLocal(
       ...(enlace ? { enlaceUbicacion: enlace } : {}),
       horarios: horarios.map(({ dia, desde, hasta }) => ({ dia, desde, hasta })),
       retiroEnLocal: entrada.retiroEnLocal === true,
+      ...(comoLlegar ? { comoLlegar } : {}),
+      ...contacto,
     },
   };
 }
@@ -231,9 +299,21 @@ export function leerLocal(
         )
       : [],
     retiroEnLocal: valor.retiroEnLocal === true,
+    comoLlegar: typeof valor.comoLlegar === 'string' ? valor.comoLlegar : undefined,
+    contacto: leerContacto(valor.contacto),
   };
+  // Un contacto que ya no valida no tira abajo el resto del local.
   const resultado = normalizarLocal(entrada, tipo);
-  return 'local' in resultado ? resultado.local : null;
+  if ('local' in resultado) return resultado.local;
+  const sinContacto = normalizarLocal({ ...entrada, contacto: undefined }, tipo);
+  return 'local' in sinContacto ? sinContacto.local : null;
+}
+
+/** Sólo los campos de texto que se entienden; normalizarLocal los valida después. */
+function leerContacto(valor: unknown): ContactoNegocio | undefined {
+  if (!esObjeto(valor)) return undefined;
+  const texto = (campo: unknown) => (typeof campo === 'string' ? campo : undefined);
+  return { web: texto(valor.web), instagram: texto(valor.instagram), telefono: texto(valor.telefono), email: texto(valor.email) };
 }
 
 function franjasDe(horarios: FranjaLocal[], dia: DiaSemana): FranjaLocal[] {

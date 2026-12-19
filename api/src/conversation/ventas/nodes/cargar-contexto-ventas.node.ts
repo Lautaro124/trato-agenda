@@ -5,7 +5,7 @@
  */
 import { Logger } from '@nestjs/common';
 import type { BaseMessage } from '@langchain/core/messages';
-import { leerCondiciones } from '../../../comercio/condiciones-pago.rules.js';
+import { cobraConLink, leerCondiciones } from '../../../comercio/condiciones-pago.rules.js';
 import { leerPreguntas, tieneImagenes } from '../../../comercio/preguntas-pedido.rules.js';
 import {
   activas,
@@ -240,8 +240,9 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
     // Sin el módulo (o sin envíos) el asistente sigue como siempre: coordina el envío por el chat.
     const enviosActivo = agent.haceEnvios && filaEnvios?.activo === true;
     const delAnuncio = bloqueAnuncio(anuncio);
-    const mpConectado = cuentaMp !== null;
     const condicionesPago = leerCondiciones(filaCondiciones);
+    // Si el dueño eligió cobrar sólo por transferencia u otro canal, el asistente no ofrece el link.
+    const mpConectado = cobraConLink(condicionesPago, cuentaMp !== null);
     // El banco de pruebas del Home no cuenta para el módulo de performance.
     if (!state.esPropietario) await deps.registro?.tocarChat(state.ownerUserId, conversation.id, { etapaJev: etapa });
     const categorias = grupos.map((grupo) => ({ nombre: grupo.categoria as string, cantidad: grupo._count._all }));

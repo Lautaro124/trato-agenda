@@ -960,6 +960,11 @@ model CondicionesPago {
   titularTransferencia String?
   mensajeCobroManual   String?
 
+  /// Si el asistente cobra con el link de Mercado Pago (cuando está
+  /// conectado). false = el dueño eligió cobrar sólo con `cobroManual`, que
+  /// entonces es obligatorio: no se ofrece el link aunque esté conectado.
+  ofreceLink Boolean @default(true)
+
   updatedAt DateTime @updatedAt
 }
 
