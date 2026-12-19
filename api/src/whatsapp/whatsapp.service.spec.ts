@@ -79,7 +79,11 @@ class CanalDePrueba {
         }
         await sock.sendMessage(
           chat,
-          'texto' in contenido ? { text: contenido.texto } : { image: contenido.imagen, mimetype: 'image/jpeg', caption: contenido.leyenda },
+          'texto' in contenido
+            ? { text: contenido.texto }
+            : 'imagen' in contenido
+              ? { image: contenido.imagen, mimetype: 'image/jpeg', caption: contenido.leyenda }
+              : { document: contenido.documento, mimetype: contenido.mime, fileName: contenido.nombre, caption: contenido.leyenda },
         );
       },
       esEnviadoPorTrato: () => false,
@@ -1362,7 +1366,7 @@ describe('WhatsappService — canal por comercio: pausa, proveedor y un único e
 
     expect(await service.enviarAlCliente('user-1', JID, 'Tu pago se aprobó')).toBe(false);
     expect(await service.contestarPendientes('user-1', JID, 'hola')).toBe(false);
-    expect(await service.enviarDesdePanel('user-1', JID, 'Te escribo yo')).toBe(true);
+    expect(await service.enviarDesdePanel('user-1', JID, { texto: 'Te escribo yo' })).toBe(true);
     expect(sock.sendMessage).toHaveBeenCalledExactlyOnceWith(JID, { text: 'Te escribo yo' });
   });
 

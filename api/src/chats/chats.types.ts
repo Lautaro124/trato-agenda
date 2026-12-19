@@ -112,6 +112,24 @@ export class EnviarMensajeDto {
   clave!: string;
 }
 
+/** Los campos de texto del multipart de una foto o un documento (el archivo va aparte). */
+export class EnviarAdjuntoDto {
+  /** El pie: lo que escribió el dueño. Puede ir vacío. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(LARGO_MAX_MENSAJE_PANEL)
+  texto?: string;
+
+  /** El nombre del archivo, aparte del multipart para que los acentos lleguen bien. Se limpia en adjuntos.rules.ts. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  nombre?: string;
+
+  @IsUUID()
+  clave!: string;
+}
+
 export class EnviarPlantillaDto {
   @IsString()
   @Length(1, 64)

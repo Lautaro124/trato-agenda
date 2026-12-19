@@ -227,16 +227,21 @@ export class GraphClient {
 
   /** Sube una imagen (JPEG ya procesado) y devuelve el id de media para mandarla. */
   async subirImagen(phoneNumberId: string, token: string, imagen: Buffer): Promise<string> {
+    return this.subirMedia(phoneNumberId, token, imagen, 'image/jpeg', 'foto.jpg');
+  }
+
+  /** Sube un archivo ya validado (tipo de la lista de WhatsApp) y devuelve el id de media. */
+  async subirMedia(phoneNumberId: string, token: string, datos: Buffer, mime: string, nombre: string): Promise<string> {
     const formulario = new FormData();
     formulario.set('messaging_product', 'whatsapp');
-    formulario.set('type', 'image/jpeg');
-    formulario.set('file', new Blob([new Uint8Array(imagen)], { type: 'image/jpeg' }), 'foto.jpg');
-    const { id } = await this.pedir<{ id?: unknown }>('la subida de una imagen', `/${idSeguro(phoneNumberId, 'El número')}/media`, {
+    formulario.set('type', mime);
+    formulario.set('file', new Blob([new Uint8Array(datos)], { type: mime }), nombre);
+    const { id } = await this.pedir<{ id?: unknown }>('la subida de un archivo', `/${idSeguro(phoneNumberId, 'El número')}/media`, {
       method: 'POST',
       token,
       body: formulario,
     });
-    if (typeof id !== 'string') throw new ErrorDeGraph(502, null, 'la subida de una imagen');
+    if (typeof id !== 'string') throw new ErrorDeGraph(502, null, 'la subida de un archivo');
     return id;
   }
 

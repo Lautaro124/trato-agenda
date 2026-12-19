@@ -40,6 +40,15 @@ export type FormatoAceptado = (typeof FORMATOS_ACEPTADOS)[number];
 
 export type ImagenProcesada = { datos: Buffer; bytes: number; ancho: number; alto: number };
 
+/** Topes de un procesado. Las fotos de productos usan los de arriba; otras (las del chat) pueden pedir más. */
+export type LimitesImagen = { maxBytesSubida: number; ladoMaximo: number; maxBytesGuardada: number };
+
+const LIMITES_PRODUCTO: LimitesImagen = {
+  maxBytesSubida: MAX_BYTES_SUBIDA,
+  ladoMaximo: LADO_MAXIMO,
+  maxBytesGuardada: MAX_BYTES_GUARDADA,
+};
+
 /** El archivo no sirve como foto de producto. El mensaje se le muestra al dueño tal cual. */
 export class ImagenInvalidaError extends Error {}
 
@@ -67,14 +76,15 @@ export function formatoPorFirma(buffer: Buffer): FormatoAceptado | null {
 
 /**
  * Valida y recomprime la foto que subió el dueño: la endereza según su EXIF,
- * la achica a `LADO_MAXIMO` sin agrandarla, la pasa a JPEG y la deja sin
+ * la achica a `ladoMaximo` sin agrandarla, la pasa a JPEG y la deja sin
  * metadatos (sharp no copia ninguno salvo que se le pida). Si ni con la
- * calidad más baja entra en `MAX_BYTES_GUARDADA`, la rechaza.
+ * calidad más baja entra en `maxBytesGuardada`, la rechaza.
  */
-export async function procesarImagen(buffer: Buffer): Promise<ImagenProcesada> {
+export async function procesarImagen(buffer: Buffer, limites: LimitesImagen = LIMITES_PRODUCTO): Promise<ImagenProcesada> {
+  const { maxBytesSubida, ladoMaximo, maxBytesGuardada } = limites;
   if (buffer.length === 0) throw new ImagenInvalidaError('El archivo está vacío.');
-  if (buffer.length > MAX_BYTES_SUBIDA) {
-    throw new ImagenInvalidaError(`La foto pesa demasiado: el máximo es ${MAX_BYTES_SUBIDA / 1024 / 1024} MB.`);
+  if (buffer.length > maxBytesSubida) {
+    throw new ImagenInvalidaError(`La foto pesa demasiado: el máximo es ${maxBytesSubida / 1024 / 1024} MB.`);
   }
   const formato = formatoPorFirma(buffer);
   if (!formato) throw new ImagenInvalidaError(FORMATO_INVALIDO);
@@ -96,7 +106,7 @@ export async function procesarImagen(buffer: Buffer): Promise<ImagenProcesada> {
     try {
       salida = await sharp(buffer, opciones)
         .autoOrient()
-        .resize({ width: LADO_MAXIMO, height: LADO_MAXIMO, fit: 'inside', withoutEnlargement: true })
+        .resize({ width: ladoMaximo, height: ladoMaximo, fit: 'inside', withoutEnlargement: true })
         // Lo transparente de un PNG o WebP queda blanco en vez de negro.
         .flatten({ background: '#ffffff' })
         .jpeg({ quality: calidad, mozjpeg: true })
@@ -104,7 +114,7 @@ export async function procesarImagen(buffer: Buffer): Promise<ImagenProcesada> {
     } catch {
       throw new ImagenInvalidaError('No se pudo procesar la foto: puede estar dañada.');
     }
-    if (salida.data.length <= MAX_BYTES_GUARDADA) {
+    if (salida.data.length <= maxBytesGuardada) {
       return { datos: salida.data, bytes: salida.data.length, ancho: salida.info.width, alto: salida.info.height };
     }
   }
