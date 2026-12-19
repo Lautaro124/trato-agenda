@@ -1,24 +1,31 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { EtiquetaManual, etiquetasDelChat, SelectorEtiquetas } from "@/components/chats/EtiquetasChat";
 import { EtiquetaVenta } from "@/components/chats/EtiquetaVenta";
 import { EtiquetaTemperatura } from "@/components/chats/ListaChats";
+import { SelectorEmojis } from "@/components/chats/SelectorEmojis";
 import { Button } from "@/components/ui/Button";
 import {
   contextoDe,
   cuandoSale,
   etiquetaDeVenta,
+  EXTENSIONES_DOCUMENTO,
   horaDeMensaje,
   inicialDe,
   LARGO_MAX_MENSAJE,
   nombreDe,
+  pesoLegible,
+  prepararAdjunto,
+  type AdjuntoBorrador,
+  type AdjuntoEnviado,
   type DetalleChat,
   type MensajeChat,
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import type { EtiquetaChat } from "@/lib/etiquetas";
-import { urlImagenEnviada, type ImagenEnviada } from "@/lib/imagenes";
+import { FORMATOS_FOTO, urlImagenEnviada, type ImagenEnviada } from "@/lib/imagenes";
+import { ErrorDeApi } from "@/lib/productos";
 
 /** Una foto que el bot le mandó al cliente, con su pie. Si ya no existe (producto borrado), queda sólo el pie. */
 function FotoEnviada({ imagen }: { imagen: ImagenEnviada }) {
@@ -99,8 +106,8 @@ export function Conversacion({
   onVolver: () => void;
   onTomar: () => void;
   onDevolver: () => void;
-  /** Devuelve true si salió, para limpiar lo escrito. */
-  onEnviar: (texto: string) => Promise<boolean>;
+  /** Devuelve true si salió, para limpiar lo escrito. Con adjunto, el texto va como pie. */
+  onEnviar: (texto: string, adjunto?: AdjuntoBorrador) => Promise<boolean>;
   /** Abre las plantillas de WhatsApp. Sólo en cuentas que las tienen. */
   onPlantilla?: () => void;
   /** Todas tus etiquetas manuales, para ponerlas o sacarlas del chat. */
@@ -118,8 +125,83 @@ export function Conversacion({
   const esVos = chat.atencion === "humana";
   const puestas = etiquetasDelChat(chat.etiquetas, etiquetas);
   const [borrador, setBorrador] = useState("");
+  const [adjunto, setAdjunto] = useState<AdjuntoBorrador | null>(null);
+  const [problema, setProblema] = useState<string | null>(null);
+  const [abierto, setAbierto] = useState<"emojis" | "adjuntar" | null>(null);
+  const [arrastrando, setArrastrando] = useState(false);
   const historial = useRef<HTMLDivElement>(null);
+  const compositor = useRef<HTMLDivElement>(null);
+  const campo = useRef<HTMLTextAreaElement>(null);
+  const elegirFoto = useRef<HTMLInputElement>(null);
+  const elegirDocumento = useRef<HTMLInputElement>(null);
   const ultimo = mensajes.at(-1)?.id;
+  const puedeEscribir = esVos && ventana !== "cerrada";
+
+  // Los paneles de emojis y de adjuntar se cierran con Escape o tocando afuera.
+  useEffect(() => {
+    if (!abierto) return;
+    const alTocar = (e: PointerEvent) => {
+      if (!compositor.current?.contains(e.target as Node)) setAbierto(null);
+    };
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAbierto(null);
+    };
+    document.addEventListener("pointerdown", alTocar);
+    document.addEventListener("keydown", alTeclear);
+    return () => {
+      document.removeEventListener("pointerdown", alTocar);
+      document.removeEventListener("keydown", alTeclear);
+    };
+  }, [abierto]);
+
+  const adjuntar = async (archivo: File | undefined) => {
+    setAbierto(null);
+    if (!archivo) return;
+    try {
+      setAdjunto(await prepararAdjunto(archivo));
+      setProblema(null);
+    } catch (err) {
+      setProblema(err instanceof ErrorDeApi ? err.message : "No pudimos leer ese archivo. Probá con otro.");
+    }
+  };
+
+  /** El emoji va donde está el cursor, y el cursor queda después del emoji. */
+  const ponerEmoji = (emoji: string) => {
+    const el = campo.current;
+    const desde = el?.selectionStart ?? borrador.length;
+    const hasta = el?.selectionEnd ?? borrador.length;
+    const nuevo = borrador.slice(0, desde) + emoji + borrador.slice(hasta);
+    if (nuevo.length > LARGO_MAX_MENSAJE) return;
+    setBorrador(nuevo);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(desde + emoji.length, desde + emoji.length);
+    });
+  };
+
+  /** Pegar una imagen (una captura, una foto copiada) la adjunta; el texto se pega como siempre. */
+  const alPegar = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const archivo = Array.from(e.clipboardData.files)[0];
+    if (!archivo) return;
+    e.preventDefault();
+    void adjuntar(archivo);
+  };
+
+  const conArchivos = (e: DragEvent) => puedeEscribir && Array.from(e.dataTransfer.types).includes("Files");
+  const alArrastrar = (e: DragEvent<HTMLElement>) => {
+    if (!conArchivos(e)) return;
+    e.preventDefault();
+    setArrastrando(true);
+  };
+  const alSalir = (e: DragEvent<HTMLElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArrastrando(false);
+  };
+  const alSoltar = (e: DragEvent<HTMLElement>) => {
+    if (!conArchivos(e)) return;
+    e.preventDefault();
+    setArrastrando(false);
+    void adjuntar(e.dataTransfer.files[0]);
+  };
 
   // Al abrir un chat o llegar un mensaje, se ve el último.
   useEffect(() => {
@@ -129,12 +211,34 @@ export function Conversacion({
 
   const enviar = async () => {
     const texto = borrador.trim();
-    if (!texto || enviando) return;
-    if (await onEnviar(texto)) setBorrador("");
+    if ((!texto && !adjunto) || enviando) return;
+    setAbierto(null);
+    if (await onEnviar(texto, adjunto ?? undefined)) {
+      setBorrador("");
+      setAdjunto(null);
+      setProblema(null);
+    }
   };
 
   return (
-    <section aria-label={`Chat con ${nombre}`} className="flex min-h-0 flex-1 flex-col rounded-lg border border-line bg-card">
+    <section
+      aria-label={`Chat con ${nombre}`}
+      onDragOver={alArrastrar}
+      onDragLeave={alSalir}
+      onDrop={alSoltar}
+      className="relative flex min-h-0 flex-1 flex-col rounded-lg border border-line bg-card"
+    >
+      {arrastrando && (
+        <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2.5 rounded-md border-2 border-dashed border-primary bg-primary-subtle/95 text-primary-active">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <path d="m17 8-5-5-5 5" />
+            <path d="M12 3v12" />
+          </svg>
+          <p className="text-base font-bold">Soltá el archivo para adjuntarlo</p>
+          <p className="text-[13px]">Se manda recién cuando tocás Enviar</p>
+        </div>
+      )}
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-line px-2 py-1.5 md:px-4">
         <div className="flex min-w-0 items-center gap-3">
           <button
@@ -249,6 +353,7 @@ export function Conversacion({
                   ))}
                 </span>
               )}
+              {mensaje.adjunto && <AdjuntoEnHistorial adjunto={mensaje.adjunto} />}
               {parrafos(mensaje.texto).map((parrafo, i, todos) => (
                 <span key={parrafo.desde} className={cn("block break-words whitespace-pre-line", i > 0 && "mt-1")}>
                   {parrafo.texto}
@@ -291,43 +396,106 @@ export function Conversacion({
             )}
           </div>
         )}
-        {esVos && ventana !== "cerrada" && (
-          <form
-            className="flex items-end gap-2.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void enviar();
-            }}
-          >
-            <label className="min-w-0 flex-1">
-              <span className="sr-only">Tu mensaje para {nombre}</span>
-              <textarea
-                rows={1}
-                maxLength={LARGO_MAX_MENSAJE}
-                value={borrador}
-                onChange={(e) => setBorrador(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void enviar();
-                  }
-                }}
-                placeholder="Escribí tu respuesta… sale por tu WhatsApp"
-                className="field-sizing-content block max-h-32 min-h-11 w-full resize-none rounded-md border border-line-strong bg-card px-3 py-2.5 text-[15px] leading-[1.35] text-ink"
+        {puedeEscribir && (
+          <div ref={compositor} className="relative">
+            {abierto === "emojis" && <SelectorEmojis onElegir={ponerEmoji} />}
+            {abierto === "adjuntar" && (
+              <MenuAdjuntar
+                onFoto={() => elegirFoto.current?.click()}
+                onDocumento={() => elegirDocumento.current?.click()}
               />
-            </label>
-            <button
-              type="submit"
-              aria-label="Enviar mensaje"
-              disabled={enviando || !borrador.trim()}
-              className="grid size-11 flex-none place-items-center rounded-md bg-primary text-primary-on hover:bg-primary-hover disabled:opacity-40"
+            )}
+            {problema && (
+              <p role="alert" className="mb-2 flex items-start gap-2 rounded-sm bg-danger-subtle px-2.5 py-2 text-[13px] font-semibold text-danger-text">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden className="mt-px flex-none">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M12 8v4M12 16h.01" />
+                </svg>
+                <span className="flex-1">{problema}</span>
+              </p>
+            )}
+            {adjunto && (
+              <VistaAdjunto key={adjuntoKey(adjunto)} adjunto={adjunto} onQuitar={() => setAdjunto(null)} />
+            )}
+            <form
+              className="flex items-end gap-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void enviar();
+              }}
             >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M22 2 11 13" />
-                <path d="M22 2 15 22l-4-9-9-4 20-7z" />
-              </svg>
-            </button>
-          </form>
+              <BotonCompositor
+                etiqueta="Emojis"
+                abierto={abierto === "emojis"}
+                onClick={() => setAbierto(abierto === "emojis" ? null : "emojis")}
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+                <path d="M9 9h.01M15 9h.01" />
+              </BotonCompositor>
+              <BotonCompositor
+                etiqueta="Adjuntar foto o archivo"
+                abierto={abierto === "adjuntar"}
+                onClick={() => setAbierto(abierto === "adjuntar" ? null : "adjuntar")}
+              >
+                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+              </BotonCompositor>
+              <label className="ml-1.5 min-w-0 flex-1">
+                <span className="sr-only">Tu mensaje para {nombre}</span>
+                <textarea
+                  ref={campo}
+                  rows={1}
+                  maxLength={LARGO_MAX_MENSAJE}
+                  value={borrador}
+                  onChange={(e) => setBorrador(e.target.value)}
+                  onPaste={alPegar}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void enviar();
+                    }
+                  }}
+                  placeholder={adjunto ? "Agregá un comentario… (opcional)" : "Escribí tu respuesta… sale por tu WhatsApp"}
+                  className="field-sizing-content block max-h-32 min-h-11 w-full resize-none rounded-md border border-line-strong bg-card px-3 py-2.5 text-[15px] leading-[1.35] text-ink"
+                />
+              </label>
+              <button
+                type="submit"
+                aria-label="Enviar mensaje"
+                disabled={enviando || (!borrador.trim() && !adjunto)}
+                className="ml-1.5 grid size-11 flex-none place-items-center rounded-md bg-primary text-primary-on hover:bg-primary-hover disabled:opacity-40"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M22 2 11 13" />
+                  <path d="M22 2 15 22l-4-9-9-4 20-7z" />
+                </svg>
+              </button>
+            </form>
+            <input
+              ref={elegirFoto}
+              type="file"
+              accept={FORMATOS_FOTO}
+              tabIndex={-1}
+              aria-hidden
+              className="hidden"
+              onChange={(e) => {
+                void adjuntar(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            <input
+              ref={elegirDocumento}
+              type="file"
+              accept={EXTENSIONES_DOCUMENTO.map((ext) => `.${ext}`).join(",")}
+              tabIndex={-1}
+              aria-hidden
+              className="hidden"
+              onChange={(e) => {
+                void adjuntar(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </div>
         )}
         {!esVos && (
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -339,6 +507,145 @@ export function Conversacion({
         )}
       </div>
     </section>
+  );
+}
+
+/** Un botón de 44 px a la izquierda del texto, como los del encabezado. */
+function BotonCompositor({
+  etiqueta,
+  abierto,
+  onClick,
+  children,
+}: Readonly<{ etiqueta: string; abierto: boolean; onClick: () => void; children: ReactNode }>) {
+  return (
+    <button
+      type="button"
+      aria-label={etiqueta}
+      title={etiqueta}
+      aria-expanded={abierto}
+      onClick={onClick}
+      className={cn(
+        "grid size-11 flex-none cursor-pointer place-items-center rounded-md",
+        abierto ? "bg-primary-subtle text-primary-active" : "text-ink-secondary hover:bg-sunken hover:text-ink",
+      )}
+    >
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {children}
+      </svg>
+    </button>
+  );
+}
+
+function IconoFoto({ tamano = 18 }: Readonly<{ tamano?: number }>) {
+  return (
+    <svg width={tamano} height={tamano} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <circle cx="9" cy="9" r="2" />
+      <path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21" />
+    </svg>
+  );
+}
+
+function IconoDocumento() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+      <path d="M16 13H8M16 17H8" />
+    </svg>
+  );
+}
+
+/** Dos opciones, porque WhatsApp las manda distinto: la foto se ve en el chat y el documento llega como archivo. */
+function MenuAdjuntar({ onFoto, onDocumento }: Readonly<{ onFoto: () => void; onDocumento: () => void }>) {
+  const opcion = "flex min-h-[52px] w-full cursor-pointer items-center gap-3 rounded-sm px-2.5 py-1.5 text-left hover:bg-sunken";
+  return (
+    <div
+      role="group"
+      aria-label="Adjuntar"
+      className="absolute bottom-[calc(100%+8px)] left-12 z-20 w-[280px] rounded-lg border border-line bg-card p-1.5 shadow-[var(--ds-shadow-lg)]"
+    >
+      <button type="button" className={opcion} onClick={onFoto}>
+        <span className="grid size-9 flex-none place-items-center rounded-sm bg-primary-subtle text-primary-active">
+          <IconoFoto />
+        </span>
+        <span className="flex flex-col">
+          <span className="text-sm font-semibold text-ink">Foto</span>
+          <span className="text-xs text-ink-secondary">JPG, PNG o WebP</span>
+        </span>
+      </button>
+      <button type="button" className={opcion} onClick={onDocumento}>
+        <span className="grid size-9 flex-none place-items-center rounded-sm bg-[var(--color-semantic-info-subtle)] text-[var(--color-semantic-info-text)]">
+          <IconoDocumento />
+        </span>
+        <span className="flex flex-col">
+          <span className="text-sm font-semibold text-ink">Documento</span>
+          <span className="text-xs text-ink-secondary">PDF, Word, Excel u otro, hasta 10 MB</span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/** Cambia con cada archivo nuevo: así la vista previa se arma de cero y libera la anterior. */
+function adjuntoKey(adjunto: AdjuntoBorrador): string {
+  return `${adjunto.tipo}:${adjunto.nombre}:${adjunto.archivo.size}`;
+}
+
+/** Lo que está por salir: miniatura de la foto o el nombre del documento, con su ✕. */
+function VistaAdjunto({ adjunto, onQuitar }: Readonly<{ adjunto: AdjuntoBorrador; onQuitar: () => void }>) {
+  const [url] = useState(() => (adjunto.tipo === "imagen" ? URL.createObjectURL(adjunto.archivo) : null));
+  useEffect(() => () => {
+    if (url) URL.revokeObjectURL(url);
+  }, [url]);
+  return (
+    <div className="relative mt-1.5 mb-2 inline-flex max-w-full">
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element -- vista previa local (blob:), no pasa por el optimizador
+        <img src={url} alt={`Foto para enviar: ${adjunto.nombre}`} className="size-16 rounded-sm bg-sunken object-cover" />
+      ) : (
+        <span className="flex h-16 max-w-full min-w-0 items-center gap-2.5 rounded-sm border border-line bg-page py-0 pr-9 pl-2.5">
+          <span className="grid size-9 flex-none place-items-center rounded-sm bg-[var(--color-semantic-info-subtle)] text-[var(--color-semantic-info-text)]">
+            <IconoDocumento />
+          </span>
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-[13.5px] font-semibold text-ink">{adjunto.nombre}</span>
+            <span className="text-xs text-ink-secondary">{pesoLegible(adjunto.archivo.size)}</span>
+          </span>
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={onQuitar}
+        aria-label={`Quitar ${adjunto.nombre}`}
+        className="absolute -top-1.5 -right-1.5 grid size-6 cursor-pointer place-items-center rounded-full bg-ink text-card hover:bg-ink-secondary"
+      >
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden>
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+/** Lo que adjuntaste, en el historial. El archivo no se guarda: se muestra el tipo y el nombre. */
+function AdjuntoEnHistorial({ adjunto }: Readonly<{ adjunto: AdjuntoEnviado }>) {
+  const esFoto = adjunto.tipo === "imagen";
+  return (
+    <span className="mt-1 mb-1 flex max-w-full min-w-0 items-center gap-2.5 rounded-md bg-card/70 px-2.5 py-2">
+      <span
+        className={cn(
+          "grid size-9 flex-none place-items-center rounded-sm",
+          esFoto ? "bg-primary-subtle text-primary-active" : "bg-[var(--color-semantic-info-subtle)] text-[var(--color-semantic-info-text)]",
+        )}
+      >
+        {esFoto ? <IconoFoto /> : <IconoDocumento />}
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="text-[13.5px] font-semibold">{esFoto ? "Foto enviada" : "Documento enviado"}</span>
+        {adjunto.nombre && <span className="truncate text-xs text-ink-secondary">{adjunto.nombre}</span>}
+      </span>
+    </span>
   );
 }
 
