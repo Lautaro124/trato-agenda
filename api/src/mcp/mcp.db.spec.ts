@@ -5,16 +5,22 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { ConfigService } from '@nestjs/config';
-import { createMcpHandler } from '@modelcontextprotocol/server';
+import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, createMcpHandler, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../../test/base-de-prueba.js';
+import { CondicionesPagoService } from '../comercio/condiciones-pago.service.js';
+import { CuotasPromocionesService } from '../comercio/cuotas-promociones.service.js';
+import { DescuentosService } from '../comercio/descuentos.service.js';
 import type { EmbeddingsClient } from '../comercio/embeddings.client.js';
+import { ImagenesService } from '../comercio/imagenes.service.js';
+import { PromocionesService } from '../comercio/promociones.service.js';
 import { IndexadorService } from '../comercio/indexador.service.js';
 import { ProductosService } from '../comercio/productos.service.js';
 import type { Env } from '../config/env.js';
 import type { User } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { construirServidor } from './herramientas.js';
+import { CLAVE_CONFIRMACION, Confirmaciones } from './confirmacion.js';
+import { construirServidor, type DependenciasHerramientas } from './herramientas.js';
 import { ErrorAutorizacion, ErrorOAuth, OAuthService } from './oauth.service.js';
 
 const API = 'https://api.trato.test';
@@ -134,18 +140,60 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
     expect(acceso?.userId).toBe(dueno.id);
     expect(await oauth.verificarAcceso('trato_at_inventado')).toBeNull();
 
-    const handler = createMcpHandler(() => construirServidor({ productos }, acceso!.userId, acceso!.scopes));
-    const llamar = async (cuerpo: unknown) => {
+    const deps: DependenciasHerramientas = {
+      productos,
+      imagenes: new ImagenesService(prisma),
+      descuentos: new DescuentosService(prisma),
+      cuotas: new CuotasPromocionesService(prisma),
+      promociones: new PromocionesService(prisma),
+      condiciones: new CondicionesPagoService(prisma),
+      confirmaciones: new Confirmaciones('ab'.repeat(32)),
+      descargarFoto: () => Promise.reject(new Error('sin red en los tests')),
+    };
+    const handler = createMcpHandler(() => construirServidor(deps, acceso!.userId, acceso!.scopes));
+    type Respuesta = {
+      result?: { tools?: Array<{ name: string }>; content?: Array<{ text: string }>; isError?: boolean; requestState?: string };
+    };
+    // Una app con el protocolo 2026-07-28 que sabe pedir confirmación; `llamar` además la acepta, como el usuario.
+    const enviar = async (cuerpo: { method: string; params: Record<string, unknown> } & Record<string, unknown>) => {
       const respuesta = await handler.fetch(
         new Request(`${API}/mcp`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
-          body: JSON.stringify(cuerpo),
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            'mcp-protocol-version': '2026-07-28',
+            'mcp-method': cuerpo.method,
+            ...(typeof cuerpo.params.name === 'string' ? { 'mcp-name': cuerpo.params.name } : {}),
+          },
+          body: JSON.stringify({
+            ...cuerpo,
+            params: {
+              ...cuerpo.params,
+              _meta: {
+                [PROTOCOL_VERSION_META_KEY]: '2026-07-28',
+                [CLIENT_INFO_META_KEY]: { name: 'prueba', version: '1.0.0' },
+                [CLIENT_CAPABILITIES_META_KEY]: { elicitation: {} },
+              },
+            },
+          }),
         }),
       );
       const texto = await respuesta.text();
       const json = texto.startsWith('{') ? texto : (/^data: (.*)$/m.exec(texto)?.[1] ?? '{}');
-      return JSON.parse(json) as { result?: { tools?: Array<{ name: string }>; content?: Array<{ text: string }>; isError?: boolean } };
+      return JSON.parse(json) as Respuesta;
+    };
+    const llamar = async (cuerpo: { method: string; params: Record<string, unknown> } & Record<string, unknown>) => {
+      const primera = await enviar(cuerpo);
+      if (!primera.result?.requestState) return primera;
+      return enviar({
+        ...cuerpo,
+        params: {
+          ...cuerpo.params,
+          inputResponses: { [CLAVE_CONFIRMACION]: { action: 'accept', content: { confirmar: true } } },
+          requestState: primera.result.requestState,
+        },
+      });
     };
 
     const lista = await llamar({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
@@ -189,6 +237,19 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
       params: { name: 'eliminar_producto', arguments: { id: producto.id } },
     });
     expect(JSON.parse(borrado.result!.content![0].text)).toMatchObject({ eliminado: true });
+
+    const promo = await llamar({
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: { name: 'crear_promocion', arguments: { nombre: 'Semana del mate', tipo: 'monto', valor: 500 } },
+    });
+    const creada = JSON.parse(promo.result!.content![0].text) as { id: string; valor: number; etiqueta: string };
+    expect(creada).toMatchObject({ valor: 500, etiqueta: '$ 500 off' });
+    const resumen = await llamar({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'ver_promociones', arguments: {} } });
+    expect(JSON.parse(resumen.result!.content![0].text).promociones).toEqual([expect.objectContaining({ id: creada.id })]);
+    // Otra cuenta no la ve.
+    expect(await new DescuentosService(prisma).listar(deAgenda.id)).toEqual([]);
   });
 
   it('el refresco rota y reusar uno viejo corta la conexión', async () => {
