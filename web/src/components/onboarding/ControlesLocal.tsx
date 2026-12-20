@@ -196,7 +196,7 @@ export function ControlesLocal({ local, conContacto = false }: Readonly<{ local:
                 aria-checked={activo}
                 onClick={() => local.setTieneLocal(opcion.valor)}
                 className={cn(
-                  "min-h-10 cursor-pointer rounded-sm px-3.5 text-[13px] whitespace-nowrap",
+                  "min-h-10 cursor-pointer rounded-sm px-3.5 py-1.5 text-[13px] leading-tight text-balance",
                   activo ? "bg-card font-bold text-ink shadow-sm" : "text-ink-secondary hover:text-ink",
                 )}
               >
