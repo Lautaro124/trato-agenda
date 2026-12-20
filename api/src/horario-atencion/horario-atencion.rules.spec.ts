@@ -147,16 +147,23 @@ describe('resumenHorarioAtencion', () => {
 });
 
 describe('estadoDelAsistente', () => {
-  const base = { vinculado: true, suscripcionActiva: true, horario: horario(), ahora: jueves('12:00') };
+  const base = { vinculado: true, suscripcionActiva: true, pausado: false, horario: horario(), ahora: jueves('12:00') };
 
   it('prendido dentro del horario, con la hora de cierre', () => {
-    expect(estadoDelAsistente(base)).toEqual({ prendido: true, motivo: null, hasta: '18:00', zona: ZONA_POR_DEFECTO });
+    expect(estadoDelAsistente(base)).toEqual({
+      prendido: true,
+      motivo: null,
+      pausado: false,
+      hasta: '18:00',
+      zona: ZONA_POR_DEFECTO,
+    });
   });
 
   it('sin restricción, prendido sin hora de cierre', () => {
     expect(estadoDelAsistente({ ...base, horario: horario({ activo: false }) })).toEqual({
       prendido: true,
       motivo: null,
+      pausado: false,
       zona: ZONA_POR_DEFECTO,
     });
   });
@@ -165,6 +172,7 @@ describe('estadoDelAsistente', () => {
     expect(estadoDelAsistente({ ...base, ahora: jueves('20:00') })).toEqual({
       prendido: false,
       motivo: 'fuera_de_horario',
+      pausado: false,
       vuelve: { dia: 'vie', desde: '09:00', enDias: 1 },
       zona: ZONA_POR_DEFECTO,
     });
@@ -175,6 +183,20 @@ describe('estadoDelAsistente', () => {
     expect(estadoDelAsistente({ ...base, suscripcionActiva: false, ahora: jueves('20:00') }).motivo).toBe(
       'suscripcion_vencida',
     );
+  });
+
+  it('en pausa no contesta ni dentro del horario, y la pausa se informa aunque mande otro motivo', () => {
+    expect(estadoDelAsistente({ ...base, pausado: true })).toEqual({
+      prendido: false,
+      motivo: 'pausado',
+      pausado: true,
+      zona: ZONA_POR_DEFECTO,
+    });
+    expect(estadoDelAsistente({ ...base, pausado: true, ahora: jueves('20:00') }).motivo).toBe('pausado');
+    expect(estadoDelAsistente({ ...base, pausado: true, suscripcionActiva: false })).toMatchObject({
+      motivo: 'suscripcion_vencida',
+      pausado: true,
+    });
   });
 });
 
@@ -241,7 +263,7 @@ describe('horario nocturno', () => {
 
   it('el estado dice hasta cuándo atiende y cuándo vuelve', () => {
     const estado = (ahora: Date) =>
-      estadoDelAsistente({ vinculado: true, suscripcionActiva: true, horario: soloJueves, ahora });
+      estadoDelAsistente({ vinculado: true, suscripcionActiva: true, pausado: false, horario: soloJueves, ahora });
     expect(estado(viernes('02:00'))).toMatchObject({ prendido: true, hasta: '07:00' });
     expect(estado(jueves('10:00'))).toMatchObject({
       prendido: false,
