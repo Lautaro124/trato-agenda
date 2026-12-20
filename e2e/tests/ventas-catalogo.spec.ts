@@ -149,46 +149,54 @@ test.describe('catálogo de un comercio', () => {
     await expect(lista).toContainText('Mate de calabaza');
     await expect(lista).toContainText('Remera');
 
-    // Edición rápida del precio, sin abrir el editor: queda pendiente hasta Guardar.
-    const precio = page.getByLabel('Precio de Mate de calabaza');
+    // Edición rápida del precio en un modal, sin abrir el editor: nada se guarda hasta Guardar.
     const tarjetaMate = lista
       .getByRole('listitem')
       .filter({ has: page.getByRole('button', { name: 'Editar Mate de calabaza' }) });
-    await precio.fill('9500');
-    await expect(tarjetaMate).toContainText('Cambios sin guardar');
-    await precio.blur();
+    const abrirMate = () => page.getByRole('button', { name: 'Precio y stock de Mate de calabaza' }).click();
+    const modal = page.getByRole('dialog', { name: 'Precio y stock' });
+    const precio = modal.getByLabel('Precio de Mate de calabaza');
     const precioEnApi = async () => {
       const listado = (await (await context.request.get(`${API_URL}/productos?q=MATE-1`)).json()) as { productos: ProductoE2E[] };
       return listado.productos[0]?.precioCentavos;
     };
+
+    await abrirMate();
+    await precio.fill('9500');
+    await precio.blur();
     expect(await precioEnApi()).toBe(800_000);
 
-    // Descartar vuelve a lo guardado sin escribir nada.
-    await tarjetaMate.getByRole('button', { name: 'Descartar' }).click();
-    await expect(precio).toHaveValue('8.000');
-    await expect(tarjetaMate).not.toContainText('Cambios sin guardar');
+    // Cancelar cierra sin escribir nada, y al volver a abrir está lo guardado.
+    await modal.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(modal).toBeHidden();
     expect(await precioEnApi()).toBe(800_000);
+    await abrirMate();
+    await expect(precio).toHaveValue('8.000');
 
     await precio.fill('9500');
-    await page.getByRole('button', { name: 'Guardar cambios de Mate de calabaza' }).click();
+    await modal.getByRole('button', { name: 'Guardar cambios de Mate de calabaza' }).click();
+    await expect(modal).toBeHidden();
     await expect(tarjetaMate.getByRole('status')).toContainText('Guardado');
     await expect.poll(precioEnApi).toBe(950_000);
 
     // Enter también guarda.
+    await abrirMate();
     await precio.fill('9.800');
     await precio.press('Enter');
+    await expect(modal).toBeHidden();
     await expect.poll(precioEnApi).toBe(980_000);
 
     // Stock vacío = sin control de cantidad: el producto se prende y se apaga con un switch,
     // que también espera a Guardar.
-    await page.getByRole('button', { name: 'Remera Talle M: hay stock' }).click();
-    await expect(page.getByRole('button', { name: 'Remera Talle M: sin stock' })).toBeVisible();
+    await page.getByRole('button', { name: 'Precio y stock de Remera Talle M' }).click();
+    await modal.getByRole('button', { name: 'Remera Talle M: hay stock' }).click();
+    await expect(modal.getByRole('button', { name: 'Remera Talle M: sin stock' })).toBeVisible();
     const disponibleEnApi = async () => {
       const listado = (await (await context.request.get(`${API_URL}/productos?q=REM-1-M`)).json()) as { productos: ProductoE2E[] };
       return listado.productos[0]?.disponible;
     };
     expect(await disponibleEnApi()).toBe(true);
-    await page.getByRole('button', { name: 'Guardar cambios de Remera Talle M' }).click();
+    await modal.getByRole('button', { name: 'Guardar cambios de Remera Talle M' }).click();
     await expect.poll(disponibleEnApi).toBe(false);
   });
 });
