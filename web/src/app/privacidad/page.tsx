@@ -191,9 +191,11 @@ export default function PrivacidadPage() {
             <Fuerte>Si conectás ChatGPT, Claude u otra app de IA</Fuerte> a tu catálogo: el nombre
             que da la app, la dirección a la que vuelve, la fecha en que la conectaste y la última vez
             que la usó. Guardamos sólo una huella de las claves que le damos, nunca la clave en sí. La
-            app ve y cambia tu catálogo de productos y nada más: no ve tus chats, tus clientes, tus
-            pedidos ni tus cobros. Lo que le pidas a esa app y lo que te conteste lo maneja ella con
-            sus propias reglas de privacidad; nosotros sólo recibimos los cambios al catálogo.
+            app ve y cambia tu catálogo (productos, fotos, promociones, descuentos y cuotas) y nada
+            más: no ve tus chats, tus clientes, tus pedidos ni tus cobros. Si le pedís que suba una
+            foto desde un link, Trato la baja de ese sitio y la guarda como las que subís vos. Lo que
+            le pidas a esa app y lo que te conteste lo maneja ella con sus propias reglas de
+            privacidad; nosotros sólo recibimos los cambios al catálogo.
           </p>
           <p>
             <Fuerte>Si configurás el cobro sin link</Fuerte>: el alias o CBU/CVU y el nombre del titular
