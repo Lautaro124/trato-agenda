@@ -154,6 +154,17 @@ export class ImportarProductosDto {
   confirmar!: boolean;
 }
 
+/** Filtros de stock del panel; el resto de los productos entra sólo en "todos". */
+export const ESTADOS_STOCK = ['bajo', 'sin'] as const;
+export type EstadoStock = (typeof ESTADOS_STOCK)[number];
+
+/** Cómo se ordena el catálogo del panel; sin orden, por nombre. */
+export const ORDENES_PRODUCTOS = ['nombre', 'recientes', 'precio', 'stock'] as const;
+export type OrdenProductos = (typeof ORDENES_PRODUCTOS)[number];
+
+/** Los contadores del encabezado del catálogo. */
+export type ResumenCatalogo = { total: number; stockBajo: number; sinStock: number };
+
 export class ListarProductosQuery {
   @IsOptional()
   @IsString()
@@ -171,6 +182,15 @@ export class ListarProductosQuery {
   @Min(1)
   @Max(10_000)
   pagina?: number;
+
+  /** "bajo": quedan unidades pero no más que el mínimo; "sin": no se puede vender ahora. */
+  @IsOptional()
+  @IsIn(ESTADOS_STOCK)
+  estado?: EstadoStock;
+
+  @IsOptional()
+  @IsIn(ORDENES_PRODUCTOS)
+  orden?: OrdenProductos;
 }
 
 export type ProductoPublico = Pick<

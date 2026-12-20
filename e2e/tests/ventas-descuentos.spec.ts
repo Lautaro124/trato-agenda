@@ -77,10 +77,12 @@ test.describe('descuentos del asistente de ventas', () => {
     const tarjeta = page.getByRole('list', { name: 'Productos' }).getByRole('listitem').filter({ hasText: 'Termo de acero' });
     await expect(tarjeta.getByText('$ 5.000 off')).toBeVisible();
     await expect(tarjeta.getByText('Descuento del producto')).toBeVisible();
-    await expect(tarjeta.getByText(/^Final \$ 40\.000/)).toBeVisible();
+    // El precio final va grande y el de lista tachado al lado.
+    await expect(tarjeta.getByText('$ 40.000', { exact: true })).toBeVisible();
+    await expect(tarjeta.getByText('$ 45.000', { exact: true })).toBeVisible();
   });
 
-  test('una promo de categoría se aplica en la prueba de búsqueda y se puede pausar', async ({ page, context, usuarioDev }) => {
+  test('una promo de categoría se aplica en el catálogo y se puede pausar', async ({ page, context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
     await crearAgenteVentasPorApi(context.request);
     await crearProductoPorApi(context.request, {
@@ -104,20 +106,16 @@ test.describe('descuentos del asistente de ventas', () => {
 
     const interruptor = promos.getByRole('button', { name: 'Semana del mate: activa' });
     await page.goto('/productos');
-    const probar = page.getByRole('region', { name: 'Probar la búsqueda del asistente' });
-    await probar.getByLabel('Consulta de prueba').fill('yerba orgánica');
-    await probar.getByRole('button', { name: 'Probar' }).click();
-    const resultados = probar.getByRole('list', { name: 'Resultados de la prueba' });
-    await expect(resultados.getByText('$ 5.850')).toBeVisible();
-    await expect(resultados.getByText(/10% off/)).toBeVisible();
+    const tarjeta = page.getByRole('list', { name: 'Productos' }).getByRole('listitem').filter({ hasText: 'Yerba orgánica' });
+    await expect(tarjeta.getByText('$ 5.850', { exact: true })).toBeVisible();
+    await expect(tarjeta.getByText(/10% off/)).toBeVisible();
+    await expect(tarjeta.getByText(/Promo “Semana del mate” de la categoría/)).toBeVisible();
 
     await page.goto('/promociones');
     await interruptor.click();
     await expect(promos.getByRole('button', { name: 'Semana del mate: pausada' })).toHaveAttribute('aria-pressed', 'false');
     await page.goto('/productos');
-    await probar.getByLabel('Consulta de prueba').fill('yerba orgánica');
-    await probar.getByRole('button', { name: 'Probar' }).click();
-    await expect(resultados.getByText(/\$ 6\.500/)).toBeVisible();
-    await expect(resultados.getByText(/10% off/)).toBeHidden();
+    await expect(tarjeta.getByText('$ 6.500', { exact: true })).toBeVisible();
+    await expect(tarjeta.getByText(/10% off/)).toBeHidden();
   });
 });

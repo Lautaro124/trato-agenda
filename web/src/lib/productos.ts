@@ -105,13 +105,33 @@ async function json<T>(res: Response): Promise<T> {
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
-export function listarProductos(filtros: { q?: string; categoria?: string; pagina?: number }) {
+/** Filtros de stock del catálogo (los mismos que acepta la API). */
+export type EstadoStock = "bajo" | "sin";
+/** Orden del catálogo; sin orden, por nombre. */
+export type OrdenProductos = "nombre" | "recientes" | "precio" | "stock";
+
+/** Los contadores del encabezado del catálogo. */
+export type ResumenCatalogo = { total: number; stockBajo: number; sinStock: number };
+
+export function listarProductos(filtros: {
+  q?: string;
+  categoria?: string;
+  pagina?: number;
+  estado?: EstadoStock | null;
+  orden?: OrdenProductos;
+}) {
   const params = new URLSearchParams();
   if (filtros.q) params.set("q", filtros.q);
   if (filtros.categoria) params.set("categoria", filtros.categoria);
   if (filtros.pagina && filtros.pagina > 1) params.set("pagina", String(filtros.pagina));
+  if (filtros.estado) params.set("estado", filtros.estado);
+  if (filtros.orden && filtros.orden !== "nombre") params.set("orden", filtros.orden);
   const query = params.toString();
   return apiFetch(`/productos${query ? `?${query}` : ""}`).then((res) => json<ListadoProductos>(res));
+}
+
+export function obtenerResumenCatalogo() {
+  return apiFetch("/productos/resumen").then((res) => json<ResumenCatalogo>(res));
 }
 
 /** Un producto para su pantalla de edición; 404 si no es de la cuenta. */

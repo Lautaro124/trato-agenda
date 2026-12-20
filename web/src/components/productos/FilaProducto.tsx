@@ -3,106 +3,156 @@
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { EditarPrecioStock } from "@/components/productos/EditarPrecioStock";
 import { cn } from "@/lib/cn";
 import { descripcionDescuento, origenDescuento } from "@/lib/descuentos";
 import { urlImagenProducto } from "@/lib/imagenes";
-import {
-  actualizarStock,
-  centavosParaInput,
-  etiquetaStock,
-  formatearMonto,
-  leerCentavos,
-  type Producto,
-} from "@/lib/productos";
-import { CampoNumero } from "@/components/ui/CampoNumero";
-import { leerEntero } from "@/lib/numeros";
-
-const ETIQUETA = "text-[11.5px] font-semibold text-muted";
-const INPUT_CHICO =
-  "w-full rounded-sm border bg-card px-2 py-1.5 text-[13.5px] text-ink outline-none focus:border-[var(--color-semantic-border-focus)] disabled:bg-sunken";
+import { etiquetaStock, formatearMonto, unidades, type Producto } from "@/lib/productos";
 
 /** Cuánto queda a la vista el "Guardado" después de guardar. */
 const MS_AVISO_GUARDADO = 3000;
 
-/** Lo que el dueño está tipeando, todavía sin guardar. */
-type Borrador = { precio: string; stock: string; disponible: boolean };
+/** Cómo se muestra el catálogo: tarjetas con foto o filas compactas. */
+export type VistaCatalogo = "tarjetas" | "lista";
 
-type CambiosDeStock = Parameters<typeof actualizarStock>[1];
+const ICONO = {
+  editar: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+    </svg>
+  ),
+  borrar: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+    </svg>
+  ),
+  caja: (
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M21 8 12 3 3 8v8l9 5 9-5z" />
+      <path d="m3 8 9 5 9-5" />
+      <path d="M12 13v8" />
+    </svg>
+  ),
+  reloj: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  ),
+  check: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  ),
+};
 
-function borradorDe(producto: Producto): Borrador {
-  return {
-    precio: centavosParaInput(producto.precioCentavos),
-    stock: producto.stock === null ? "" : String(producto.stock),
-    disponible: producto.disponible,
-  };
+const BOTON_ICONO =
+  "grid size-10 flex-none cursor-pointer place-items-center rounded-md border border-line bg-card text-ink-secondary hover:bg-sunken hover:text-ink";
+
+/** El estado de stock en una línea, con el color del badge de siempre. */
+function estadoDeStock(producto: Pick<Producto, "stock" | "disponible" | "stockMinimo" | "plazoEntregaDias">) {
+  const { tono } = etiquetaStock(producto);
+  if (producto.stock === null) {
+    if (!producto.disponible) return { tono, texto: "Sin stock", demanda: false };
+    const plazo = producto.plazoEntregaDias;
+    if (!plazo) return { tono, texto: "A demanda", demanda: true };
+    const dias = plazo === 1 ? "1 día" : `${plazo} días`;
+    const texto = "A demanda · se entrega en " + dias;
+    return { tono, texto, demanda: true };
+  }
+  if (producto.stock === 0) return { tono, texto: "Sin stock", demanda: false };
+  if (tono === "warning") return { tono, texto: `Stock bajo · quedan ${producto.stock}`, demanda: false };
+  return { tono, texto: unidades(producto.stock), demanda: false };
 }
 
-/** Cambia cuando cambia algo de lo que se edita en la tarjeta. */
-function firmaDe(producto: Producto): string {
-  return JSON.stringify([producto.updatedAt, producto.precioCentavos, producto.stock, producto.disponible]);
+const COLOR_ESTADO = {
+  success: { texto: "text-success-text", punto: "bg-success" },
+  warning: { texto: "text-warning-text", punto: "bg-warning" },
+  danger: { texto: "text-danger-text", punto: "bg-danger" },
+} as const;
+
+function LineaStock({ producto, compacta = false }: Readonly<{ producto: Producto; compacta?: boolean }>) {
+  const estado = estadoDeStock(producto);
+  const color = estado.demanda ? { texto: "text-[var(--color-semantic-info-text)]", punto: "" } : COLOR_ESTADO[estado.tono];
+  return (
+    <span className={cn("flex items-center gap-1.5 font-semibold", compacta ? "text-[12.5px]" : "text-[13px]", color.texto)}>
+      {estado.demanda ? ICONO.reloj : <span aria-hidden className={cn("size-2 flex-none rounded-full", color.punto)} />}
+      {estado.texto}
+    </span>
+  );
 }
 
-/** El stock tipeado: null = sin control, "invalido" si no es un entero. */
-const leerStock = (texto: string) => leerEntero(texto);
+/** "6 cuotas sin interés" / "Hasta 12 cuotas", o null si se paga en un pago. */
+function textoCuotas(cuotas: Producto["cuotas"]): string | null {
+  if (!cuotas || cuotas.planes.length === 0) return null;
+  const planes = cuotas.modo === "recargo" ? cuotas.planes : cuotas.planes.map((plan) => plan.cuotas);
+  const maximo = Math.max(...planes);
+  if (maximo <= 1) return null;
+  return cuotas.modo === "recargo" && cuotas.recargoPorcentaje === 0 ? `${maximo} cuotas sin interés` : `Hasta ${maximo} cuotas`;
+}
+
+/** Precio final grande; con descuento, el de lista tachado al lado. */
+function Precio({ producto, compacto = false }: Readonly<{ producto: Producto; compacto?: boolean }>) {
+  const conDescuento = producto.descuentoAplicado !== null && producto.precioFinalCentavos !== producto.precioCentavos;
+  return (
+    <span className={cn("flex flex-wrap items-baseline gap-x-2 gap-y-0.5", compacto && "flex-col gap-0")}>
+      <span
+        className={cn(
+          "font-display leading-none font-extrabold tracking-[-0.02em]",
+          compacto ? "text-[15px]" : "text-[21px]",
+          conDescuento ? "text-primary-active" : "text-ink",
+        )}
+      >
+        {formatearMonto(conDescuento ? producto.precioFinalCentavos : producto.precioCentavos, producto.moneda)}
+      </span>
+      {conDescuento && (
+        <span className="text-[12.5px] text-ink-secondary line-through">
+          {formatearMonto(producto.precioCentavos, producto.moneda)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function Foto({ producto, className }: Readonly<{ producto: Producto; className: string }>) {
+  if (!producto.imagenActualizada) {
+    return (
+      <span aria-hidden className={cn("grid place-items-center bg-sunken text-[var(--color-primitive-neutral-400)]", className)}>
+        {ICONO.caja}
+      </span>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- viene de la API con la cookie de sesión; el optimizador de Next no la tiene
+    <img
+      src={urlImagenProducto(producto.id, producto.imagenActualizada)}
+      alt={`Foto de ${producto.nombre}`}
+      loading="lazy"
+      className={cn("bg-sunken object-cover", className)}
+    />
+  );
+}
 
 /**
- * Qué cambió respecto de lo guardado. Un precio o stock mal tipeado cuenta
- * como cambio (hay algo por corregir antes de guardar).
- */
-function analizar(producto: Producto, borrador: Borrador) {
-  const centavos = leerCentavos(borrador.precio);
-  const stock = leerStock(borrador.stock);
-  const cambios: CambiosDeStock = {};
-  if (centavos !== null && centavos !== producto.precioCentavos) cambios.precioCentavos = centavos;
-  if (stock !== "invalido" && stock !== producto.stock) cambios.stock = stock;
-  // "Hay / Sin stock" sólo vale cuando no se controla cantidad.
-  if (stock === null && borrador.disponible !== producto.disponible) cambios.disponible = borrador.disponible;
-  const precioEditado = centavos === null || centavos !== producto.precioCentavos;
-  const stockEditado = stock === "invalido" || stock !== producto.stock;
-  const error = centavos === null ? "Precio inválido." : stock === "invalido" ? "El stock es un número entero." : null;
-  return {
-    cambios,
-    error,
-    precioEditado,
-    stockEditado,
-    editada: precioEditado || stockEditado || "disponible" in cambios,
-    // Lo que muestra el badge mientras se edita: lo tipeado si se entiende, si no lo guardado.
-    vista: {
-      stock: stock === "invalido" ? producto.stock : stock,
-      disponible: borrador.disponible,
-      stockMinimo: producto.stockMinimo,
-    },
-  };
-}
-
-/**
- * Una tarjeta del catálogo: datos del producto y edición rápida de precio y
- * stock. Lo que se tipea queda pendiente hasta "Guardar cambios".
+ * Un producto del catálogo, como tarjeta o como fila. "Precio y stock" abre
+ * un modal para cambiarlos sin entrar a la pantalla del producto.
  */
 export function FilaProducto({
   producto,
+  vista = "tarjetas",
   onCambio,
   onEditar,
   onBorrar,
 }: {
   producto: Producto;
+  vista?: VistaCatalogo;
   onCambio: (producto: Producto) => void;
   onEditar: () => void;
   onBorrar: () => void;
 }) {
-  const [borrador, setBorrador] = useState(() => borradorDe(producto));
-  const [firma, setFirma] = useState(() => firmaDe(producto));
-  const [guardando, setGuardando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [editando, setEditando] = useState(false);
   const [guardado, setGuardado] = useState(false);
-
-  // Si el producto cambió afuera (se guardó, se editó en su pantalla, se
-  // importó), el borrador vuelve a lo guardado.
-  const firmaActual = firmaDe(producto);
-  if (firmaActual !== firma) {
-    setFirma(firmaActual);
-    setBorrador(borradorDe(producto));
-  }
 
   useEffect(() => {
     if (!guardado) return;
@@ -110,233 +160,132 @@ export function FilaProducto({
     return () => clearTimeout(timer);
   }, [guardado]);
 
-  const analisis = analizar(producto, borrador);
-  const hayCambios = analisis.editada;
-
-  const cambiar = (cambios: Partial<Borrador>) => {
-    setGuardado(false);
-    setError(null);
-    setBorrador((actual) => ({ ...actual, ...cambios }));
-  };
-
-  const descartar = () => {
-    setBorrador(borradorDe(producto));
-    setError(null);
-  };
-
-  const guardar = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (guardando || !hayCambios) return;
-    if (analisis.error) {
-      setError(analisis.error);
-      return;
-    }
-    if (Object.keys(analisis.cambios).length === 0) {
-      // Sólo cambió el formato ("15000" en vez de "15.000"): nada que mandar.
-      descartar();
-      return;
-    }
-    setGuardando(true);
-    setError(null);
-    actualizarStock(producto.id, analisis.cambios)
-      .then((actualizado) => {
-        onCambio(actualizado);
-        setGuardado(true);
-      })
-      .catch(() => setError("No se pudo guardar. Probá de nuevo."))
-      .finally(() => setGuardando(false));
+  const alGuardar = (actualizado: Producto) => {
+    setEditando(false);
+    onCambio(actualizado);
+    setGuardado(true);
   };
 
   const aplicado = producto.descuentoAplicado;
   const propioInactivo = !aplicado && producto.descuento;
+  const cuotas = textoCuotas(producto.cuotas);
+  const sinStock = etiquetaStock(producto).tono === "danger";
+
+  const botonEdicion = (
+    <Button
+      variant="secondary"
+      size="sm"
+      aria-haspopup="dialog"
+      onClick={() => setEditando(true)}
+      aria-label={`Precio y stock de ${producto.nombre}`}
+      className={cn("min-h-10", vista === "tarjetas" && "min-w-0 flex-1")}
+    >
+      {sinStock && producto.stock !== null ? "Reponer stock" : "Precio y stock"}
+    </Button>
+  );
+
+  const acciones = (
+    <>
+      <button type="button" onClick={onEditar} aria-label={`Editar ${producto.nombre}`} title="Editar" className={BOTON_ICONO}>
+        {ICONO.editar}
+      </button>
+      <button type="button" onClick={onBorrar} aria-label={`Borrar ${producto.nombre}`} title="Borrar" className={BOTON_ICONO}>
+        {ICONO.borrar}
+      </button>
+    </>
+  );
+
+  const avisoGuardado = guardado && (
+    <output className="flex items-center gap-2 border-t border-line bg-success-subtle px-4 py-3 text-[13px] font-bold text-success-text">
+      {ICONO.check}
+      Guardado · vale desde el próximo mensaje
+    </output>
+  );
+
+  const edicion = editando && (
+    <EditarPrecioStock producto={producto} onGuardado={alGuardar} onCerrar={() => setEditando(false)} />
+  );
+
+  if (vista === "lista") {
+    return (
+      <li className="min-w-0 border-t border-line first:border-t-0">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+          <div className="flex min-w-0 flex-[999_1_240px] items-center gap-3">
+            <Foto producto={producto} className="size-12 flex-none rounded-sm [&>svg]:size-5" />
+            <div className="min-w-0">
+              <p className="truncate font-semibold text-ink">{producto.nombre}</p>
+              <p className="truncate text-[12.5px] text-ink-secondary">
+                {producto.codigo}
+                {producto.categoria ? ` · ${producto.categoria}` : ""}
+                {aplicado && <span className="font-bold text-primary-active"> · {aplicado.etiqueta}</span>}
+                {!producto.indexado && " · preparándolo para el asistente…"}
+              </p>
+            </div>
+          </div>
+          <div className="w-28 flex-none">
+            <Precio producto={producto} compacto />
+          </div>
+          <div className="w-52 flex-none">
+            <LineaStock producto={producto} compacta />
+          </div>
+          <div className="flex flex-none items-center gap-2">
+            {botonEdicion}
+            {acciones}
+          </div>
+        </div>
+        {edicion}
+        {avisoGuardado}
+      </li>
+    );
+  }
 
   return (
-    <li
-      className={cn(
-        "@container flex min-w-0 flex-col rounded-lg border bg-card p-4 transition-colors",
-        hayCambios ? "border-[var(--color-primitive-coral-200)]" : "border-line",
-      )}
-    >
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
-        {producto.imagenActualizada && (
-          // eslint-disable-next-line @next/next/no-img-element -- viene de la API con la cookie de sesión; el optimizador de Next no la tiene
-          <img
-            src={urlImagenProducto(producto.id, producto.imagenActualizada)}
-            alt={`Foto de ${producto.nombre}`}
-            loading="lazy"
-            className="size-12 shrink-0 rounded-md bg-sunken object-cover"
-          />
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold text-ink">{producto.nombre}</p>
-          <p className="text-[12.5px] text-muted">
-            {producto.codigo}
-            {producto.categoria ? ` · ${producto.categoria}` : ""}
-            {!producto.indexado && " · indexando para el asistente…"}
-          </p>
-          {producto.descripcion && (
-            <p className="mt-1 line-clamp-2 text-[13px] text-ink-secondary">{producto.descripcion}</p>
+    <li className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-card transition-shadow hover:shadow-lg">
+      <div className="relative">
+        <Foto producto={producto} className={cn("aspect-[4/3] w-full", sinStock && "opacity-60")} />
+        <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+          {aplicado && (
+            <span className="rounded-full bg-primary px-2 py-0.5 text-xs leading-[1.4] font-semibold text-primary-on">
+              {descripcionDescuento(aplicado)}
+            </span>
+          )}
+          {cuotas && (
+            <span className="rounded-full bg-card px-2 py-0.5 text-xs leading-[1.4] font-semibold text-ink shadow-sm">{cuotas}</span>
           )}
         </div>
-        <div className="flex gap-1">
-          <Button variant="ghost" size="sm" onClick={onEditar} aria-label={`Editar ${producto.nombre}`}>
-            Editar
-          </Button>
-          <Button variant="ghost" size="sm" onClick={onBorrar} aria-label={`Borrar ${producto.nombre}`}>
-            Borrar
-          </Button>
-        </div>
       </div>
 
-      {aplicado ? (
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge tone="primary">{descripcionDescuento(aplicado)}</Badge>
-          <span className="text-[12px] text-muted">{origenDescuento(aplicado)}</span>
-        </div>
-      ) : (
-        propioInactivo && (
-          <div className="mt-2">
-            <Badge tone="neutral">Descuento {producto.descuento?.activo ? "fuera de fecha" : "pausado"}</Badge>
-          </div>
-        )
-      )}
-
-      <form onSubmit={guardar} aria-label={`Precio y stock de ${producto.nombre}`}>
-        <PrecioYStock
-          producto={producto}
-          borrador={borrador}
-          editada={analisis.editada}
-          precioEditado={analisis.precioEditado}
-          stockEditado={analisis.stockEditado}
-          estado={etiquetaStock(analisis.vista)}
-          sinControl={analisis.vista.stock === null}
-          deshabilitada={guardando}
-          onCambio={cambiar}
-        />
-
-        {hayCambios ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            <p className="flex-1 text-[13px] font-semibold text-[var(--color-primitive-coral-700)]">
-              Cambios sin guardar
-            </p>
-            <Button variant="secondary" size="sm" disabled={guardando} onClick={descartar}>
-              Descartar
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={guardando}
-              aria-label={`Guardar cambios de ${producto.nombre}`}
-            >
-              {guardando ? "Guardando…" : "Guardar cambios"}
-            </Button>
-          </div>
-        ) : (
-          guardado && (
-            <p role="status" className="mt-3 text-[13px] font-semibold text-success-text">
-              ✓ Guardado
-            </p>
-          )
-        )}
-
-        {error && (
-          <p role="alert" className="mt-2 text-[12px] text-danger-text">
-            {error}
-          </p>
-        )}
-      </form>
-    </li>
-  );
-}
-
-function PrecioYStock({
-  producto,
-  borrador,
-  editada,
-  precioEditado,
-  stockEditado,
-  estado,
-  sinControl,
-  deshabilitada,
-  onCambio,
-}: {
-  producto: Producto;
-  borrador: Borrador;
-  editada: boolean;
-  precioEditado: boolean;
-  stockEditado: boolean;
-  estado: ReturnType<typeof etiquetaStock>;
-  sinControl: boolean;
-  deshabilitada: boolean;
-  onCambio: (cambios: Partial<Borrador>) => void;
-}) {
-  const { nombre, moneda } = producto;
-  // El final que muestra es el guardado: mientras se edita el precio no se sabe todavía.
-  const final = producto.descuentoAplicado && !precioEditado ? producto.precioFinalCentavos : null;
-  const borde = (editado: boolean) =>
-    editado ? "border-primary ring-1 ring-[var(--color-semantic-border-focus)]" : "border-line";
-
-  return (
-    <div
-      className={cn(
-        "mt-3 grid grid-cols-2 items-end gap-x-3 gap-y-2 rounded-md px-3 py-2 @md:grid-cols-[120px_120px_1fr]",
-        editada ? "bg-[var(--color-primitive-coral-50)]" : "bg-sunken",
-      )}
-    >
-      <label className="flex flex-col gap-1">
-        <span className={ETIQUETA}>
-          Precio
-          {editada && <span className="ml-1.5 text-[11px] font-bold text-[var(--color-primitive-coral-700)]">· Editado</span>}
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="text-[13px] text-muted">{moneda === "USD" ? "US$" : "$"}</span>
-          <CampoNumero
-            decimales
-            value={borrador.precio}
-            disabled={deshabilitada}
-            onValueChange={(precio) => onCambio({ precio })}
-            aria-label={`Precio de ${nombre}`}
-            className={cn(INPUT_CHICO, borde(precioEditado))}
-          />
-        </span>
-      </label>
-
-      <label className="flex flex-col gap-1">
-        <span className={ETIQUETA}>Stock (unidades)</span>
-        <CampoNumero
-          value={borrador.stock}
-          placeholder="Sin control"
-          disabled={deshabilitada}
-          onValueChange={(stock) => onCambio({ stock })}
-          aria-label={`Stock de ${nombre}`}
-          className={cn(INPUT_CHICO, borde(stockEditado))}
-        />
-      </label>
-
-      {/* La cantidad ya está en el campo: el badge sólo aparece cuando dice algo más (sin stock, stock bajo, o el "Hay" que se toca). */}
-      <div className="col-span-2 flex items-center justify-end gap-2 @md:col-span-1 @md:min-h-[34px]">
-        {sinControl ? (
-          <button
-            type="button"
-            disabled={deshabilitada}
-            onClick={() => onCambio({ disponible: !borrador.disponible })}
-            aria-pressed={borrador.disponible}
-            aria-label={`${nombre}: ${borrador.disponible ? "hay stock" : "sin stock"}`}
-            className="cursor-pointer"
-          >
-            <Badge tone={estado.tono}>{estado.texto}</Badge>
-          </button>
-        ) : (
-          estado.tono !== "success" && <Badge tone={estado.tono}>{estado.texto}</Badge>
-        )}
-      </div>
-
-      {final !== null && (
-        <p className="col-span-2 text-[12.5px] font-bold text-[var(--color-primitive-coral-700)] @md:col-span-3">
-          Final {formatearMonto(final, moneda)}{" "}
-          <span className="font-medium text-muted line-through">{formatearMonto(producto.precioCentavos, moneda)}</span>
+      <div className="flex flex-1 flex-col gap-2 px-4 pt-3.5 pb-4">
+        <p className="text-[12px] text-ink-secondary">
+          {producto.categoria ? `${producto.categoria} · ` : ""}
+          {producto.codigo}
         </p>
-      )}
-    </div>
+        <p className="font-display text-[16px] leading-[1.3] font-bold text-ink">{producto.nombre}</p>
+        {producto.descripcion && <p className="line-clamp-2 text-[13px] leading-[1.5] text-ink-secondary">{producto.descripcion}</p>}
+        <div className="mt-auto flex flex-col gap-2 pt-1">
+          <Precio producto={producto} />
+          {aplicado && <span className="text-[12px] text-ink-secondary">{origenDescuento(aplicado)}</span>}
+          {propioInactivo && (
+            <span className="self-start">
+              <Badge tone="neutral">Descuento {producto.descuento?.activo ? "fuera de fecha" : "pausado"}</Badge>
+            </span>
+          )}
+          <LineaStock producto={producto} />
+          {!producto.indexado && (
+            <span className="self-start">
+              <Badge tone="neutral">Preparándolo para el asistente…</Badge>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {edicion}
+      {avisoGuardado}
+
+      <div className="flex gap-2 border-t border-line px-4 py-3">
+        {botonEdicion}
+        {acciones}
+      </div>
+    </li>
   );
 }

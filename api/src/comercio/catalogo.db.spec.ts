@@ -99,6 +99,25 @@ describe.skipIf(!hayBaseDePrueba)('catálogo (Postgres real)', () => {
       expect(algodon.productos.map((producto) => producto.codigo)).toEqual(['REM-01-L', 'REM-01-M']);
     });
 
+    it('filtra por estado de stock, ordena y resume el catálogo', async () => {
+      // REM-01-L tiene 0 y BOMB-01 es a demanda sin stock; con mínimo 2, el buzo (2) queda bajo.
+      const [buzo] = (await productos.listar(dueno.id, { q: 'buzo' })).productos;
+      await productos.actualizarStock(dueno.id, buzo.id, { stockMinimo: 2 });
+
+      const sin = await productos.listar(dueno.id, { estado: 'sin' });
+      expect(sin.productos.map((producto) => producto.codigo)).toEqual(['BOMB-01', 'REM-01-L']);
+      const bajo = await productos.listar(dueno.id, { estado: 'bajo' });
+      expect(bajo.productos.map((producto) => producto.codigo)).toEqual(['BUZO-01']);
+      expect(await productos.resumen(dueno.id)).toEqual({ total: 5, stockBajo: 1, sinStock: 2 });
+
+      const porPrecio = await productos.listar(dueno.id, { orden: 'precio' });
+      expect(porPrecio.productos.map((producto) => producto.codigo)).toEqual(['BOMB-01', 'MATE-01', 'REM-01-L', 'REM-01-M', 'BUZO-01']);
+      const porStock = await productos.listar(dueno.id, { orden: 'stock' });
+      expect(porStock.productos.map((producto) => producto.codigo)).toEqual(['REM-01-L', 'BUZO-01', 'REM-01-M', 'BOMB-01', 'MATE-01']);
+
+      await productos.actualizarStock(dueno.id, buzo.id, { stockMinimo: null });
+    });
+
     it('agrupa categorías con su cantidad', async () => {
       expect(await productos.categorias(dueno.id)).toEqual([
         { nombre: 'Abrigo', cantidad: 1 },
