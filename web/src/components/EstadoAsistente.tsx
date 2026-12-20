@@ -56,6 +56,11 @@ export function useEstadoAsistente(): { estado: EstadoAsistente | null; recargar
 
 type Tono = "ok" | "espera" | "apagado" | "problema";
 
+/** "Asistente contestando, hasta las 18:00": el estado con su detalle, si lo tiene. */
+function conDetalle(base: string, detalle: string | null): string {
+  return detalle ? `${base}, ${detalle}` : base;
+}
+
 /** Lo visible, lo que lee el lector de pantalla y el color del punto. */
 function textos(estado: EstadoAsistente, pausado: boolean): { corto: string; detalle: string | null; nombre: string; tono: Tono } {
   if (estado.motivo === "suscripcion_vencida") {
@@ -67,12 +72,12 @@ function textos(estado: EstadoAsistente, pausado: boolean): { corto: string; det
     return {
       corto: "Fuera de horario",
       detalle,
-      nombre: `Asistente fuera de horario${detalle ? `, ${detalle}` : ""}`,
+      nombre: conDetalle("Asistente fuera de horario", detalle),
       tono: "espera",
     };
   }
   const detalle = estado.hasta ? `hasta las ${estado.hasta}` : null;
-  return { corto: "Contestando", detalle, nombre: `Asistente contestando${detalle ? `, ${detalle}` : ""}`, tono: "ok" };
+  return { corto: "Contestando", detalle, nombre: conDetalle("Asistente contestando", detalle), tono: "ok" };
 }
 
 const PUNTO: Record<Tono, string> = {
