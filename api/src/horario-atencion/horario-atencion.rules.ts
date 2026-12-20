@@ -167,12 +167,17 @@ export function resumenHorarioAtencion(horario: HorarioAtencion): string {
   return horario.activo ? resumenHorarios(horario.franjas) : 'Atiende siempre';
 }
 
-export type MotivoApagado = 'sin_whatsapp' | 'suscripcion_vencida' | 'fuera_de_horario';
+export type MotivoApagado = 'sin_whatsapp' | 'suscripcion_vencida' | 'pausado' | 'fuera_de_horario';
 
 /** Lo que muestra el header: si el asistente está contestando ahora y por qué no. */
 export type EstadoAsistente = {
   prendido: boolean;
   motivo: MotivoApagado | null;
+  /**
+   * El dueño pausó las respuestas automáticas (LAU-110). Va aparte del motivo
+   * porque el interruptor del header lo refleja aunque mande otro motivo.
+   */
+  pausado: boolean;
   /** Prendido por horario: hasta qué hora "HH:MM" de hoy. Ausente si atiende siempre. */
   hasta?: string;
   /** Fuera de horario: cuándo vuelve. `enDias`: 0 = hoy, 1 = mañana, 2 a 7 = ese día. */
@@ -183,25 +188,28 @@ export type EstadoAsistente = {
 /**
  * Combina lo que apaga al asistente, en el orden en que el dueño lo puede
  * arreglar: sin WhatsApp no hay nada que mirar; con la suscripción vencida el
- * horario no importa.
+ * horario no importa; en pausa tampoco, porque no contesta ni dentro de él.
  */
 export function estadoDelAsistente(entrada: {
   vinculado: boolean;
   suscripcionActiva: boolean;
+  pausado: boolean;
   horario: HorarioAtencion;
   ahora: Date;
 }): EstadoAsistente {
-  const { horario } = entrada;
+  const { horario, pausado } = entrada;
   const zona = horario.zona;
-  if (!entrada.vinculado) return { prendido: false, motivo: 'sin_whatsapp', zona };
-  if (!entrada.suscripcionActiva) return { prendido: false, motivo: 'suscripcion_vencida', zona };
-  if (!horario.activo) return { prendido: true, motivo: null, zona };
+  if (!entrada.vinculado) return { prendido: false, motivo: 'sin_whatsapp', pausado, zona };
+  if (!entrada.suscripcionActiva) return { prendido: false, motivo: 'suscripcion_vencida', pausado, zona };
+  if (pausado) return { prendido: false, motivo: 'pausado', pausado, zona };
+  if (!horario.activo) return { prendido: true, motivo: null, pausado, zona };
 
   const estado = estadoDelLocal(horario.franjas, entrada.ahora, zona);
-  if (estado.abierto) return { prendido: true, motivo: null, hasta: estado.hasta, zona };
+  if (estado.abierto) return { prendido: true, motivo: null, pausado, hasta: estado.hasta, zona };
   return {
     prendido: false,
     motivo: 'fuera_de_horario',
+    pausado,
     ...(estado.abre ? { vuelve: estado.abre } : {}),
     zona,
   };

@@ -77,7 +77,7 @@ function pasosInicio(user: Usuario): Paso[] {
     {
       objetivo: "estado-asistente",
       titulo: "Si está atendiendo",
-      texto: "Te muestra si tu asistente responde ahora y, si no, por qué: fuera de horario, plan vencido o WhatsApp sin vincular.",
+      texto: "Te muestra si tu asistente responde ahora y, si no, por qué: en pausa, fuera de horario, plan vencido o sin WhatsApp. Con el interruptor lo pausás o lo volvés a prender de un toque.",
     },
     {
       objetivo: "notificaciones",

@@ -5,20 +5,17 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CampanaNotificaciones } from "@/components/CampanaNotificaciones";
-import { BadgeEstadoAsistente, useEstadoAsistente } from "@/components/EstadoAsistente";
+import { PastillaEstadoAsistente, useEstadoAsistente } from "@/components/EstadoAsistente";
 import { IndicadorPrueba, PastillaPrueba } from "@/components/IndicadorPrueba";
 import { Navegacion, seccionesDe, ubicacionDe, type Pantalla } from "@/components/Navegacion";
 import { BotonSugerirMejora, Lamparita, PanelSugerencia } from "@/components/SugerirMejora";
 import { Badge } from "@/components/ui/Badge";
 import { Wordmark } from "@/components/Wordmark";
-import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { usePreferenciasNavegacion } from "@/lib/navegacion";
 import { nombreDeRol, seccionDeRuta, soloLectura } from "@/lib/equipo";
 import { identificador, iniciales, useSession, type Usuario } from "@/lib/session";
 import { useAbrirTutorial } from "@/lib/tutorial";
-
-type WhatsappStatus = { linked: boolean; phoneNumber: string | null };
 
 const FOCUSABLES = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -194,10 +191,7 @@ function MenuCuenta({ user, active, contraida, onSugerir, abrirTutorial, onNaveg
  */
 export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: Usuario }>) {
   const abrirTutorial = useAbrirTutorial(active);
-  const [whatsapp, setWhatsapp] = useState<WhatsappStatus | null>(null);
-  const estadoAsistente = useEstadoAsistente();
-  // Con el estado del asistente a la vista, "WhatsApp conectado" sobra en el celular, donde no entran los dos.
-  const conEstado = estadoAsistente !== null && estadoAsistente.motivo !== "sin_whatsapp";
+  const { estado: estadoAsistente, recargar: recargarEstado } = useEstadoAsistente();
   const [prefs, guardarPrefs] = usePreferenciasNavegacion();
   const [cajonAbierto, setCajonAbierto] = useState(false);
   const botonCajon = useRef<HTMLButtonElement>(null);
@@ -274,29 +268,6 @@ export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: U
       primero?.focus();
     }
   };
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-
-    const fetchStatus = () => {
-      apiFetch("/whatsapp/status", { signal: ctrl.signal })
-        .then((res) => (res.ok ? (res.json() as Promise<WhatsappStatus>) : null))
-        .then((data) => data && setWhatsapp(data))
-        .catch(() => {});
-    };
-
-    fetchStatus();
-
-    const onVisible = () => {
-      if (document.visibilityState === "visible") fetchStatus();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-
-    return () => {
-      ctrl.abort();
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
 
   const propsNavegacion = { secciones, active, gruposCerrados, onAlternarGrupo: alternarGrupo, onDesplegarEn: desplegarEn };
 
@@ -381,25 +352,15 @@ export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: U
           <span data-tutorial="notificaciones" className="inline-flex">
             <CampanaNotificaciones />
           </span>
+          {/* WhatsApp, si contesta ahora y el interruptor para pausarlo, en una sola pastilla. */}
           {estadoAsistente && (
             <span data-tutorial="estado-asistente" className="inline-flex">
-              <BadgeEstadoAsistente estado={estadoAsistente} />
-            </span>
-          )}
-          {/* Al admin no se le reclama WhatsApp: sólo se le muestra si lo conectó. */}
-          {whatsapp && (whatsapp.linked || !user.esAdmin) && (
-            <span className={cn("whitespace-nowrap", conEstado && whatsapp.linked && "hidden md:inline")}>
-              <Badge tone={whatsapp.linked ? "success" : "warning"}>
-                {whatsapp.linked ? (
-                  "WhatsApp conectado"
-                ) : (
-                  // En el celular la versión larga empujaba el header más allá de la pantalla.
-                  <>
-                    <span className="sm:hidden">Sin WhatsApp</span>
-                    <span className="max-sm:hidden">WhatsApp sin vincular</span>
-                  </>
-                )}
-              </Badge>
+              <PastillaEstadoAsistente
+                estado={estadoAsistente}
+                puedePausar={!user.miembro}
+                esAdmin={user.esAdmin}
+                onCambio={recargarEstado}
+              />
             </span>
           )}
         </div>

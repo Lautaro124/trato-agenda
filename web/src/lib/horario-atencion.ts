@@ -59,7 +59,9 @@ export type HorarioAtencion = {
 /** Lo que devuelve `GET /asistente/estado`, para el header. */
 export type EstadoAsistente = {
   prendido: boolean;
-  motivo: "sin_whatsapp" | "suscripcion_vencida" | "fuera_de_horario" | null;
+  motivo: "sin_whatsapp" | "suscripcion_vencida" | "pausado" | "fuera_de_horario" | null;
+  /** El dueño pausó las respuestas automáticas; el interruptor lo refleja aunque mande otro motivo. */
+  pausado: boolean;
   hasta?: string;
   vuelve?: { dia: DiaSemana; desde: string; enDias: number };
   zona: string;
