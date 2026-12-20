@@ -41,7 +41,9 @@ function analizar(producto: Producto, borrador: Borrador) {
   if (stock !== "invalido" && stock !== producto.stock) cambios.stock = stock;
   // "Hay / Sin stock" sólo vale cuando no se controla cantidad.
   if (stock === null && borrador.disponible !== producto.disponible) cambios.disponible = borrador.disponible;
-  const error = centavos === null ? "Revisá el precio." : stock === "invalido" ? "El stock es un número entero." : null;
+  let error: string | null = null;
+  if (centavos === null) error = "Revisá el precio.";
+  else if (stock === "invalido") error = "El stock es un número entero.";
   return {
     cambios,
     error,
@@ -62,7 +64,7 @@ const CAMPO =
 
 /**
  * Editar precio y stock de un producto sin abrir su pantalla. Nada se guarda
- * hasta "Guardar"; Cancelar, Escape o tocar afuera lo cierran sin cambios.
+ * hasta "Guardar"; Cancelar o Escape lo cierran sin cambios.
  */
 export function EditarPrecioStock({
   producto,
@@ -75,6 +77,8 @@ export function EditarPrecioStock({
 }>) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const titulo = useId();
+  const idPrecio = useId();
+  const idStock = useId();
   const [borrador, setBorrador] = useState(() => borradorDe(producto));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -131,10 +135,6 @@ export function EditarPrecioStock({
         e.preventDefault();
         cerrar();
       }}
-      onClick={(e) => {
-        // Tocar el fondo (el propio <dialog>, fuera del formulario) cierra sin guardar.
-        if (e.target === e.currentTarget) cerrar();
-      }}
       className={cn(
         "mt-auto mb-0 w-full max-w-none rounded-t-[20px] border-0 bg-card p-0 text-ink shadow-lg",
         "sm:m-auto sm:max-w-[440px] sm:rounded-lg",
@@ -153,13 +153,16 @@ export function EditarPrecioStock({
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-semibold text-ink-secondary">Precio</span>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={idPrecio} className="text-[13px] font-semibold text-ink-secondary">
+              Precio
+            </label>
             <span className="relative flex items-center">
               <span aria-hidden className="pointer-events-none absolute left-3 text-[15px] text-ink-secondary">
                 {moneda === "USD" ? "US$" : "$"}
               </span>
               <CampoNumero
+                id={idPrecio}
                 decimales
                 autoFocus
                 value={borrador.precio}
@@ -169,11 +172,14 @@ export function EditarPrecioStock({
                 className={cn(CAMPO, moneda === "USD" ? "pl-12" : "pl-7", analisis.precioEditado ? "border-primary" : "border-line-strong")}
               />
             </span>
-          </label>
+          </div>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-semibold text-ink-secondary">Stock (unidades)</span>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={idStock} className="text-[13px] font-semibold text-ink-secondary">
+              Stock (unidades)
+            </label>
             <CampoNumero
+              id={idStock}
               value={borrador.stock}
               placeholder="Sin control"
               disabled={guardando}
@@ -181,7 +187,7 @@ export function EditarPrecioStock({
               aria-label={`Stock de ${nombre}`}
               className={cn(CAMPO, analisis.stockEditado ? "border-primary" : "border-line-strong")}
             />
-          </label>
+          </div>
         </div>
 
         <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 rounded-md bg-sunken px-3 py-2">

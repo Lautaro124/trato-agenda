@@ -56,7 +56,9 @@ function estadoDeStock(producto: Pick<Producto, "stock" | "disponible" | "stockM
   if (producto.stock === null) {
     if (!producto.disponible) return { tono, texto: "Sin stock", demanda: false };
     const plazo = producto.plazoEntregaDias;
-    const texto = plazo ? `A demanda · se entrega en ${plazo === 1 ? "1 día" : `${plazo} días`}` : "A demanda";
+    if (!plazo) return { tono, texto: "A demanda", demanda: true };
+    const dias = plazo === 1 ? "1 día" : `${plazo} días`;
+    const texto = "A demanda · se entrega en " + dias;
     return { tono, texto, demanda: true };
   }
   if (producto.stock === 0) return { tono, texto: "Sin stock", demanda: false };
@@ -70,7 +72,7 @@ const COLOR_ESTADO = {
   danger: { texto: "text-danger-text", punto: "bg-danger" },
 } as const;
 
-function LineaStock({ producto, compacta = false }: { producto: Producto; compacta?: boolean }) {
+function LineaStock({ producto, compacta = false }: Readonly<{ producto: Producto; compacta?: boolean }>) {
   const estado = estadoDeStock(producto);
   const color = estado.demanda ? { texto: "text-[var(--color-semantic-info-text)]", punto: "" } : COLOR_ESTADO[estado.tono];
   return (
@@ -91,7 +93,7 @@ function textoCuotas(cuotas: Producto["cuotas"]): string | null {
 }
 
 /** Precio final grande; con descuento, el de lista tachado al lado. */
-function Precio({ producto, compacto = false }: { producto: Producto; compacto?: boolean }) {
+function Precio({ producto, compacto = false }: Readonly<{ producto: Producto; compacto?: boolean }>) {
   const conDescuento = producto.descuentoAplicado !== null && producto.precioFinalCentavos !== producto.precioCentavos;
   return (
     <span className={cn("flex flex-wrap items-baseline gap-x-2 gap-y-0.5", compacto && "flex-col gap-0")}>
@@ -113,7 +115,7 @@ function Precio({ producto, compacto = false }: { producto: Producto; compacto?:
   );
 }
 
-function Foto({ producto, className }: { producto: Producto; className: string }) {
+function Foto({ producto, className }: Readonly<{ producto: Producto; className: string }>) {
   if (!producto.imagenActualizada) {
     return (
       <span aria-hidden className={cn("grid place-items-center bg-sunken text-[var(--color-primitive-neutral-400)]", className)}>
@@ -194,13 +196,10 @@ export function FilaProducto({
   );
 
   const avisoGuardado = guardado && (
-    <p
-      role="status"
-      className="flex items-center gap-2 border-t border-line bg-success-subtle px-4 py-3 text-[13px] font-bold text-success-text"
-    >
+    <output className="flex items-center gap-2 border-t border-line bg-success-subtle px-4 py-3 text-[13px] font-bold text-success-text">
       {ICONO.check}
       Guardado · vale desde el próximo mensaje
-    </p>
+    </output>
   );
 
   const edicion = editando && (

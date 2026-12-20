@@ -214,7 +214,8 @@ function Catalogo() {
         </div>
 
         {!catalogoVacio && (
-          <div role="group" aria-label="Filtrar por estado del stock" className="grid grid-cols-3 gap-3">
+          <fieldset className="m-0 grid min-w-0 grid-cols-3 gap-3 border-0 p-0">
+            <legend className="sr-only">Filtrar por estado del stock</legend>
             {tarjetasEstado.map((t) => {
               const activa = estado === t.id;
               return (
@@ -238,7 +239,7 @@ function Catalogo() {
                 </button>
               );
             })}
-          </div>
+          </fieldset>
         )}
 
         <div className="flex min-w-0 flex-col gap-3">
@@ -293,7 +294,8 @@ function Catalogo() {
                       ))}
                     </select>
                   </label>
-                  <div role="group" aria-label="Vista" className="flex h-11 flex-none gap-0.5 rounded-md border border-line bg-card p-[3px]">
+                  <fieldset className="m-0 flex h-11 min-w-0 flex-none gap-0.5 rounded-md border border-line bg-card p-[3px]">
+                    <legend className="sr-only">Vista</legend>
                     {(["tarjetas", "lista"] as const).map((v) => (
                       <button
                         key={v}
@@ -321,11 +323,12 @@ function Catalogo() {
                         )}
                       </button>
                     ))}
-                  </div>
+                  </fieldset>
                 </div>
 
                 {categorias.length > 0 && (
-                  <div role="group" aria-label="Filtrar por categoría" className="flex flex-wrap gap-2">
+                  <fieldset className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0">
+                    <legend className="sr-only">Filtrar por categoría</legend>
                     {[{ nombre: "", cantidad: resumen?.total }, ...categorias].map((c) => {
                       const activa = categoria === c.nombre;
                       return (
@@ -344,7 +347,7 @@ function Catalogo() {
                         </button>
                       );
                     })}
-                  </div>
+                  </fieldset>
                 )}
               </div>
 
