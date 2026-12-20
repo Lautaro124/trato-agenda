@@ -16,7 +16,7 @@ test.describe('alta de productos', () => {
     await expect(page).toHaveURL(/\/productos$/);
 
     const tarjetas = page.getByRole('list', { name: 'Productos' }).getByRole('listitem');
-    await expect(tarjetas.filter({ hasText: 'Mate de calabaza' }).getByRole('form', { name: 'Precio y stock de Mate de calabaza' })).toBeVisible();
+    await expect(tarjetas.filter({ hasText: 'Mate de calabaza' }).getByRole('button', { name: 'Precio y stock de Mate de calabaza' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Editar Mate de calabaza' }).click();
     await expect(page.getByRole('form', { name: 'Editar producto' })).toBeVisible();
@@ -44,9 +44,11 @@ test.describe('alta de productos', () => {
     await formulario.getByRole('button', { name: 'Guardar producto' }).click();
     await expect(page).toHaveURL(/\/productos$/);
 
-    const tarjeta = page.getByRole('form', { name: 'Precio y stock de Sillón de pana' });
-    await expect(tarjeta.getByLabel('Precio de Sillón de pana')).toHaveValue('1.250.000,50');
-    await expect(tarjeta.getByLabel('Stock de Sillón de pana')).toHaveValue('1.000');
+    // La edición rápida del catálogo (un modal) muestra lo guardado con el mismo formato.
+    await page.getByRole('button', { name: 'Precio y stock de Sillón de pana' }).click();
+    const modal = page.getByRole('dialog', { name: 'Precio y stock' });
+    await expect(modal.getByLabel('Precio de Sillón de pana', { exact: true })).toHaveValue('1.250.000,50');
+    await expect(modal.getByLabel('Stock de Sillón de pana', { exact: true })).toHaveValue('1.000');
   });
 
   test('un producto a demanda pide el tiempo de entrega en vez del stock', async ({ page, context, usuarioDev }) => {
