@@ -174,7 +174,7 @@ function promocionEditada(base: DescuentoPublico, cambios: Partial<PromocionEntr
     nombre: cambios.nombre ?? base.nombre,
     tipo,
     valor: cambios.valor !== undefined ? valorGuardado(tipo, cambios.valor) : base.valor,
-    lleva: tipo === 'lleva_paga' ? (cambios.lleva !== undefined ? cambios.lleva : base.lleva) : null,
+    lleva: tipo === 'lleva_paga' ? (cambios.lleva ?? base.lleva) : null,
     categoria: cambios.categoria !== undefined ? cambios.categoria : base.categoria,
     desde: cambios.desde !== undefined ? cambios.desde : base.desde,
     hasta: cambios.hasta !== undefined ? cambios.hasta : base.hasta,

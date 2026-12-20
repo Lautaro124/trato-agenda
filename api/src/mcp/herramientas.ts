@@ -113,8 +113,9 @@ export function aDto(entrada: Partial<ProductoEntrada>, base?: ProductoPublico):
 
 /** "“Taza” (TZ-1) a $ 4.500,50, 3 unidades": lo que se le muestra al dueño antes de crear. */
 function describirAlta(entrada: ProductoEntrada): string {
-  const existencias =
-    entrada.stock === null ? 'a demanda' : entrada.stock === undefined ? 'sin stock cargado' : `${entrada.stock} unidades`;
+  let existencias = `${entrada.stock} unidades`;
+  if (entrada.stock === null) existencias = 'a demanda';
+  else if (entrada.stock === undefined) existencias = 'sin stock cargado';
   return `${citar(entrada.nombre)} (${entrada.codigo}) a ${formatearMonto(aCentavos(entrada.precio), entrada.moneda ?? 'ARS')}, ${existencias}`;
 }
 
@@ -122,7 +123,7 @@ function describirAlta(entrada: ProductoEntrada): string {
 function describirCambios(actual: ProductoPublico, cambios: Partial<ProductoEntrada>): string {
   const moneda = cambios.moneda ?? actual.moneda;
   const partes: string[] = [];
-  const valor = (v: unknown) => (v === null || v === undefined || v === '' ? 'nada' : String(v));
+  const valor = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? 'nada' : String(v));
   if (cambios.nombre !== undefined) partes.push(`nombre: ${citar(cambios.nombre)}`);
   if (cambios.codigo !== undefined) partes.push(`código: ${actual.codigo} → ${cambios.codigo}`);
   if (cambios.precio !== undefined) {
@@ -324,7 +325,9 @@ export function construirServidor(deps: DependenciasHerramientas, userId: string
           entrada,
           () => {
             const fotos = actual.imagenes.length;
-            const borra = fotos === 0 ? '' : fotos === 1 ? ' y se borra su foto' : ` y se borran sus ${fotos} fotos`;
+            let borra = ` y se borran sus ${fotos} fotos`;
+            if (fotos === 0) borra = '';
+            else if (fotos === 1) borra = ' y se borra su foto';
             return `¿Dar de baja ${citar(actual.nombre)} (${actual.codigo})? Deja de venderse${borra}. No se puede deshacer desde acá.`;
           },
           async () => {

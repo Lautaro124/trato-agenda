@@ -89,7 +89,8 @@ export async function conPermiso(
 /** Un nombre del dueño entre comillas, recortado, para el mensaje de confirmación. */
 export function citar(texto: string, largo = 80): string {
   const limpio = texto.replace(/\s+/g, ' ').trim();
-  return `“${limpio.length <= largo ? limpio : `${limpio.slice(0, largo - 1)}…`}”`;
+  const recortado = limpio.length <= largo ? limpio : limpio.slice(0, largo - 1) + '…';
+  return `“${recortado}”`;
 }
 
 /** Unidades de la moneda (lo que manda la IA) a centavos (lo que guarda la API). */

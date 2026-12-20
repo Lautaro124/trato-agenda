@@ -65,10 +65,22 @@ export function canonico(valor: unknown): string {
   if (valor === undefined) return 'null';
   if (valor === null || typeof valor !== 'object') return JSON.stringify(valor);
   if (Array.isArray(valor)) return `[${valor.map((v) => (v === undefined ? 'null' : canonico(v))).join(',')}]`;
-  const claves = Object.keys(valor)
-    .filter((clave) => (valor as Record<string, unknown>)[clave] !== undefined)
-    .sort();
-  return `{${claves.map((clave) => `${JSON.stringify(clave)}:${canonico((valor as Record<string, unknown>)[clave])}`).join(',')}}`;
+  const objeto = valor as Record<string, unknown>;
+  const pares = Object.keys(objeto)
+    .filter((clave) => objeto[clave] !== undefined)
+    .sort(compararPorCodigo)
+    .map((clave) => JSON.stringify(clave) + ':' + canonico(objeto[clave]));
+  return `{${pares.join(',')}}`;
+}
+
+/**
+ * Orden por código de unidad UTF-16, igual en cualquier máquina. No se usa
+ * `localeCompare`: depende del idioma del servidor y la firma tiene que dar
+ * siempre lo mismo.
+ */
+function compararPorCodigo(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
 }
 
 /** Si la app declaró que puede mostrarle un formulario al usuario en este pedido. */
