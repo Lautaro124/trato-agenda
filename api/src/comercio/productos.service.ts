@@ -20,7 +20,10 @@ import {
   type ActualizarStockDto,
   type GuardarProductoDto,
   type ListarProductosQuery,
+  type EstadoStock,
+  type OrdenProductos,
   type ProductoPublico,
+  type ResumenCatalogo,
   type ResumenImportacion,
 } from './productos.types.js';
 
@@ -80,6 +83,21 @@ export type ResultadoImportado =
 
 type Tx = Prisma.TransactionClient;
 
+/** El orden del listado; el código desempata para que la paginación sea estable. */
+function ordenDe(orden: OrdenProductos | undefined): Prisma.ProductoOrderByWithRelationInput[] {
+  switch (orden) {
+    case 'recientes':
+      return [{ updatedAt: 'desc' }, { codigo: 'asc' }];
+    case 'precio':
+      return [{ precioCentavos: 'asc' }, { codigo: 'asc' }];
+    // Primero lo que menos tiene; los a demanda (sin cantidad) al final.
+    case 'stock':
+      return [{ stock: { sort: 'asc', nulls: 'last' } }, { codigo: 'asc' }];
+    default:
+      return [{ nombre: 'asc' }, { codigo: 'asc' }];
+  }
+}
+
 export type ListadoProductos = {
   productos: ProductoPublico[];
   total: number;
@@ -109,6 +127,7 @@ export class ProductosService {
       // `textoBusqueda` ya está normalizado: un contains sobre él encuentra
       // "cafe" en "Café" y lo resuelve el índice de trigramas.
       ...(consulta ? { textoBusqueda: { contains: consulta } } : {}),
+      ...(query.estado ? this.filtroDeStock(query.estado) : {}),
     };
 
     const [total, productos, promociones] = await Promise.all([
@@ -116,7 +135,7 @@ export class ProductosService {
       this.prisma.producto.findMany({
         where,
         include: { descuento: true, imagenes: SIN_BYTES },
-        orderBy: [{ nombre: 'asc' }, { codigo: 'asc' }],
+        orderBy: ordenDe(query.orden),
         skip: (pagina - 1) * POR_PAGINA,
         take: POR_PAGINA,
       }),
@@ -130,6 +149,27 @@ export class ProductosService {
       pagina,
       porPagina: POR_PAGINA,
     };
+  }
+
+  /** Cuántos productos activos hay, y cuántos con stock bajo o sin stock. */
+  async resumen(userId: string): Promise<ResumenCatalogo> {
+    const base: Prisma.ProductoWhereInput = { userId, activo: true };
+    const [total, stockBajo, sinStock] = await Promise.all([
+      this.prisma.producto.count({ where: base }),
+      this.prisma.producto.count({ where: { ...base, ...this.filtroDeStock('bajo') } }),
+      this.prisma.producto.count({ where: { ...base, ...this.filtroDeStock('sin') } }),
+    ]);
+    return { total, stockBajo, sinStock };
+  }
+
+  /**
+   * El mismo criterio que la etiqueta de stock del panel: "sin" es cero
+   * unidades o, a demanda, marcado sin stock; "bajo" quedan unidades pero no
+   * más que el mínimo (sin mínimo cargado nunca es bajo).
+   */
+  private filtroDeStock(estado: EstadoStock): Prisma.ProductoWhereInput {
+    if (estado === 'sin') return { OR: [{ stock: 0 }, { stock: null, disponible: false }] };
+    return { stock: { gt: 0, lte: this.prisma.producto.fields.stockMinimo } };
   }
 
   async categorias(userId: string): Promise<Array<{ nombre: string; cantidad: number }>> {
