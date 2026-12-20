@@ -301,10 +301,12 @@ function Grupo({ titulo, children }: Readonly<{ titulo: string; children: ReactN
 
 /**
  * Dos tarjetas por fila en pantallas anchas, con la misma altura; una sola
- * (la otra no aplica a esta cuenta) ocupa todo el ancho.
+ * (la otra no aplica a esta cuenta) ocupa todo el ancho. En mobile la columna
+ * es explícita (`grid-cols-1` = minmax(0, 1fr)): la implícita crece con el
+ * contenido más ancho y empuja las tarjetas fuera de la pantalla.
  */
 function Fila({ children }: Readonly<{ children: ReactNode }>) {
-  return <div className="grid items-stretch gap-5 lg:grid-cols-2 lg:[&>*:only-child]:col-span-2">{children}</div>;
+  return <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2 lg:[&>*:only-child]:col-span-2">{children}</div>;
 }
 
 const INPUT_CUENTA =
