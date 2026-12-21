@@ -204,7 +204,7 @@ export function registrarPromociones(
       title: 'Ver promociones, descuentos y cuotas',
       description:
         'Todo lo que baja o financia precios: promociones de catálogo y de categoría, planes de cuotas, descuento en ' +
-        'efectivo, productos con descuento o cuotas propios (hasta 100) y zonas con envío gratis (se configuran en Envíos, en la web).',
+        'efectivo, productos con descuento o cuotas propios (hasta 100) y zonas con envío gratis (se cambian con editar_zona_envio).',
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     () =>

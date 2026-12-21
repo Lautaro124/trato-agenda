@@ -1,8 +1,8 @@
 # Seguridad: scan del 2026-09-26 y controles automáticos
 
 Qué se revisó, qué se encontró, qué se arregló y qué queda pendiente. Los
-controles que corren solos están en `.github/workflows/security.yml` y
-`.github/dependabot.yml`.
+controles que corren solos están en `scripts/verificar.mjs` (hooks de git),
+`.github/workflows/security.yml` y `.github/dependabot.yml`.
 
 ## Qué se revisó
 
@@ -417,7 +417,7 @@ teléfono" (`requestPairingCode` de Baileys). Superficie nueva:
 
 ## Apps de IA por MCP: ChatGPT y Claude (2026-12-18)
 
-- **Qué expone**: `POST /mcp` (Streamable HTTP sin estado, SDK `@modelcontextprotocol/server`) con herramientas del catálogo: productos (`api/src/mcp/herramientas.ts`), fotos (`herramientas-fotos.ts`) y promociones, planes de cuotas, descuento y cuotas propios de productos y descuento en efectivo (`herramientas-promociones.ts`). El servidor MCP se arma por request con el `userId` del token: ninguna herramienta recibe un id de cuenta. Precios y montos en unidades → centavos en código; todo pasa por los mismos DTO y servicios que la web (`GuardarProductoDto`, `PromocionDto`, `CuotasPromocionDto`, `AplicarAProductosDto`, `ImagenesService`, `CondicionesPagoService`). Las de lectura llevan `readOnlyHint`; las que pisan o borran datos, `destructiveHint`.
+- **Qué expone**: `POST /mcp` (Streamable HTTP sin estado, SDK `@modelcontextprotocol/server`) con herramientas del catálogo: productos (`api/src/mcp/herramientas.ts`), fotos (`herramientas-fotos.ts`) y promociones, planes de cuotas, descuento y cuotas propios de productos y descuento en efectivo (`herramientas-promociones.ts`), envíos: configuración y zonas (`herramientas-envios.ts`), preguntas del pedido (`herramientas-preguntas.ts`), recomendaciones y propiedades (`herramientas-recomendaciones.ts`) y anuncios (`herramientas-anuncios.ts`). Preguntas y recomendaciones guardan la lista entera por `PreguntasService`/`RecomendacionesService`, que la validan con `normalizarPreguntas`/`normalizarConfiguracion` como en la web; las zonas pasan por `validarZona` y el control de conflictos de `EnviosService`; los anuncios, por `AnunciosService` (producto del catálogo de la cuenta, sin borrar uno con chats). Los textos de anuncios que vienen de Meta van a la IA como datos. El servidor MCP se arma por request con el `userId` del token: ninguna herramienta recibe un id de cuenta. Precios y montos en unidades → centavos en código; todo pasa por los mismos DTO y servicios que la web (`GuardarProductoDto`, `PromocionDto`, `CuotasPromocionDto`, `AplicarAProductosDto`, `ImagenesService`, `CondicionesPagoService`). Las de lectura llevan `readOnlyHint`; las que pisan o borran datos, `destructiveHint`.
 - **Sin confirmación del servidor (2026-12-21)**: las herramientas de escritura hacen el cambio en una sola llamada. Pedirle permiso al usuario queda a cargo de la app de IA, que decide por el nombre y las anotaciones de cada herramienta (`readOnlyHint: false`, y `destructiveHint` en las que pisan o borran datos); el usuario lo ajusta en los permisos de su app. Se quitaron la elicitation firmada con HMAC, la confirmación por link (`/confirmar/<id>`) y la tabla `AprobacionMcp`. Siguen igual el aislamiento por `userId` del token, los mismos DTO y servicios que la web, la validación antes de escribir y los límites por IP y por conexión.
 - **Fotos por MCP**: entran por link (hasta 2 MB) o en base64 (hasta ~65 KB: `/mcp` conserva el límite JSON por defecto de 100 KB, que corre antes de verificar el token). El link se baja después de validar los argumentos, con la descarga de la importación (`descargar` en `importacion/fetch-seguro.ts`: https, DNS sólo a IPs públicas con lookup fijo, redirecciones revisadas, corte por tamaño descomprimido, tiempo y content-type). Los bytes pasan por `ImagenesService`, igual que la web: firma de formato, re-codificación a JPEG sin metadatos, topes de 4 por producto y 100 por cuenta con bloqueo.
 - **OAuth 2.1** (`oauth.service.ts`): sólo clientes públicos con PKCE S256 obligatorio, registro dinámico (RFC 7591) con `redirect_uris` https (o http a loopback), sin fragmento ni credenciales. CIMD apagado (`client_id_metadata_document_supported: false`) para no hacer fetch de URLs que manda el cliente (SSRF). Metadatos RFC 8414 y RFC 9728; `resource` (RFC 8707) debe ser `${API_PUBLIC_URL}/mcp`; la respuesta lleva `iss`.
@@ -426,7 +426,7 @@ teléfono" (`requestPairingCode` de Baileys). Superficie nueva:
 - **CSRF**: `/mcp`, `/oauth/token` y `/oauth/register` están fuera de `chequeoDeOrigen` (`RUTAS_SIN_COOKIE`): no leen la cookie, sólo Bearer o PKCE. Aprobar y rechazar siguen con el chequeo de origen.
 - **Límites**: registro 20/h, token 60/min y authorize 30/min por IP; `/mcp` 300/min por IP antes de verificar y 120/min por conexión. Cada request vuelve a chequear que la cuenta sea de ventas. Los logs del MCP sólo llevan el tipo de error, nunca argumentos ni contenido del catálogo.
 - **Revocar y limpiar**: `DELETE /conexiones-ia/:id` (sólo dueño) revoca la conexión e invalida sus tokens en la misma transacción. Un job horario borra solicitudes y tokens vencidos, conexiones revocadas hace más de 30 días y clientes registrados hace más de 24 h sin uso. Borrar la cuenta lo lleva todo por cascada.
-- **Pendiente**: sin pantalla de vuelta tras el login (si no hay sesión, `/conectar` pide entrar y volver a tocar Conectar). Si ChatGPT exige client ID pre-registrado, habrá que sumar un cliente fijo. Las demás secciones (preguntas, recomendaciones, envíos, anuncios) quedan para la fase 2; el envío gratis se ve en `ver_promociones` pero se configura en Envíos.
+- **Pendiente**: sin pantalla de vuelta tras el login (si no hay sesión, `/conectar` pide entrar y volver a tocar Conectar). Si ChatGPT exige client ID pre-registrado, habrá que sumar un cliente fijo. Las imágenes de preguntas y opciones siguen cargándose sólo desde la web; la IA conserva las existentes al editar.
 
 ## Code scanning (2026-09-29)
 
@@ -523,12 +523,40 @@ como una secuencia que el proveedor rechaza para siempre. Ahora:
 
 ## Controles automáticos
 
-**`ci.yml`** (PRs y `main`): lint, tipos, tests y build de `api/`; lint, tipos y
+**Verificación local (desde 2026-12-21).** El repo es privado y los minutos de
+Actions se pagan: lo que antes corría en cada PR ahora corre antes de subir el
+código, con los hooks de `.githooks/` (se activan con
+`git config core.hooksPath .githooks`):
+
+- `pre-commit`: lint de los paquetes con cambios en el commit y actionlint si
+  se tocaron workflows.
+- `pre-push`: `scripts/verificar.mjs completo` sobre lo que se sube. TruffleHog
+  sobre los commits nuevos; actionlint; por paquete tocado lint, tipos, tests
+  (la API con un Postgres+pgvector descartable en `127.0.0.1:5439`, así corren
+  los `*.db.spec.ts`) y build; `npm audit` y licencias de los tres paquetes;
+  Semgrep; build de las imágenes de producción (sin root, Grype desde *high*
+  con `--no-cache-filter prod`); y E2E de Playwright más ZAP baseline contra el
+  stack de E2E (puertos 3100/4100). Las herramientas corren en contenedores con
+  las mismas versiones que los workflows; sólo hace falta Node y Docker.
+  `npm audit signatures` no corre en local (pediría reinstalar `node_modules`).
+
+Sin protección de ramas (el plan Free no la tiene en repos privados), estos
+hooks se pueden saltear con `--no-verify` y no hay un control en el servidor
+que lo frene: es una decisión consciente para no pagar minutos. En los PRs sólo
+queda SonarCloud (app externa, no gasta Actions). Railway despliega `main` y
+`develop` sin esperar checks de GitHub (*Wait for CI* apagado), así que el
+deploy automático no depende de ningún workflow. Los PRs de Dependabot no pasan
+por los hooks: antes de mergear uno, bajarlo y correr
+`node scripts/verificar.mjs completo`.
+
+Los workflows siguen en el repo:
+
+**`ci.yml`** (sólo a mano, *Run workflow*): lint, tipos, tests y build de `api/`; lint, tipos y
 build de `web/`; tipos de `e2e/`; build de las imágenes de producción
 verificando que no corran como root; y los E2E de Playwright contra el stack
 de compose con un `api/.env` de mentira generado en el momento.
 
-**`security.yml`** (PRs, `main` y los lunes):
+**`security.yml`** (los lunes y a mano):
 
 - `npm audit` por paquete: falla desde *moderate* en producción y desde *high*
   en desarrollo; más `npm audit signatures` sobre lo instalado. El paso de
@@ -542,9 +570,9 @@ de compose con un `api/.env` de mentira generado en el momento.
   Con el repo privado y sin Code Security lo reemplaza Semgrep CE (ver
   *Repo privado* abajo).
 - TruffleHog sobre los commits nuevos (y todo el historial en el cron).
-- Dependency Review en PRs: frena dependencias nuevas vulnerables o con
-  licencias GPL/AGPL. Queda salteado hasta que se prenda el Dependency graph y
-  la variable `DEPENDENCY_REVIEW=on` (ver pasos manuales).
+- (Dependency Review se quitó: sólo corre en eventos de PR, que este workflow
+  ya no escucha. Licencias y vulnerabilidades de dependencias las cubren
+  `npm audit` y el script de licencias, acá y en el hook.)
 - Grype sobre las imágenes de producción, con los resultados en la pestaña
   *Security → Code scanning*.
 - OWASP ZAP baseline (escaneo pasivo, sin autenticar) contra el front y la API
@@ -565,10 +593,8 @@ variable de repo `CODE_SECURITY=on` (prenderla si se contrata Code Security):
   el artifact `semgrep-reporte`. La imagen no la actualiza Dependabot.
 - Grype sigue fallando desde *high*, pero el SARIF queda como artifact
   `grype-<servicio>` en vez de subirse a *Security → Code scanning*.
-- Dependency Review se saltea; las licencias las cubre `npm-audit` y las
-  vulnerabilidades, `npm audit`.
-- Grype y ZAP corren en PRs sólo si apuntan a `main` (más push a `main`, cron y
-  manual), para no agotar los 2000 minutos mensuales de Actions del plan Free.
+- Ningún workflow corre en PRs ni pushes (ver *Verificación local* arriba),
+  para no agotar los minutos mensuales de Actions incluidos en el plan Free.
 
 **`dependabot.yml`**: PRs semanales agrupados para npm (`api`, `web`,
 mensual para `e2e`), las imágenes base de Docker y las Actions.
@@ -580,14 +606,12 @@ de supply chain (tags reescritos) en 2026.
 
 ## Pasos manuales en GitHub
 
-1. *Settings → Branches*: proteger `main` exigiendo los checks de CI y
-   Seguridad antes de mergear.
+1. Activar los hooks en cada clon: `git config core.hooksPath .githooks`.
+   (Proteger `main` exigiendo checks no aplica: los workflows ya no corren en
+   PRs y el plan Free no tiene protección de ramas en repos privados.)
 2. *Settings → Code security*: prender Dependency graph, Dependabot alerts,
    secret scanning y push protection (gratis en repos públicos).
-3. *Settings → Secrets and variables → Actions → Variables*: crear
-   `DEPENDENCY_REVIEW` con valor `on`, que activa el job de Dependency Review
-   (sin el Dependency graph prendido ese job falla).
-4. Con el repo privado: los rulesets y la protección de ramas no se aplican en
+3. Con el repo privado: los rulesets y la protección de ramas no se aplican en
    el plan Free (hace falta Pro), y secret scanning/push protection necesitan
-   Secret Protection; TruffleHog sigue cubriendo los secretos en CI. Si se
+   Secret Protection; TruffleHog sigue cubriendo los secretos (hook pre-push y cron semanal). Si se
    contrata Code Security, crear la variable `CODE_SECURITY` con valor `on`.

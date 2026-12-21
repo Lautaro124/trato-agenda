@@ -54,6 +54,76 @@ const PROMO = {
 };
 const PLAN = { id: 'c1', categoria: null, recargoPorcentaje: 0, planes: [3, 6], activo: true };
 
+const ZONA = {
+  id: 'z1',
+  nombre: 'CABA',
+  activa: true,
+  estado: 'tarifa',
+  domicilio: true,
+  sucursal: false,
+  tarifaDomicilioCentavos: 350_000,
+  tarifaSucursalCentavos: null,
+  gratisDesdeCentavos: null,
+  preparacionDias: 1,
+  transporteDesdeDias: 1,
+  transporteHastaDias: 3,
+  diasDespacho: ['lun', 'mie'],
+  instrucciones: null,
+  coberturas: [{ nivel: 'provincia', provinciaId: '02', localidadId: null, cp: null, etiqueta: 'CABA' }],
+};
+const CONFIG_ENVIOS = { activo: true, pais: 'AR', moneda: 'ARS', sinTarifa: 'derivar', haceEnvios: true, retiroEnLocal: false, fechaCatalogo: '' };
+
+const TELA = {
+  id: 'q1',
+  texto: '¿Qué tela?',
+  tipo: 'opciones',
+  obligatoria: true,
+  alcance: 'global',
+  productos: [],
+  imagenId: null,
+  ayuda: null,
+  dependeDe: null,
+  opciones: [
+    { id: 'lino', texto: 'Lino', imagenId: 'img-lino', soloSi: [] },
+    { id: 'pana', texto: 'Pana', imagenId: null, soloSi: [] },
+  ],
+  otra: null,
+};
+const COLOR = {
+  ...TELA,
+  id: 'q2',
+  texto: '¿Qué color?',
+  dependeDe: { preguntaId: 'q1', siRespuestas: [] },
+  opciones: [{ id: 'verde', texto: 'Verde', imagenId: null, soloSi: ['lino'] }],
+};
+
+const REGLA = {
+  id: 'r1',
+  nombre: 'Mascotas',
+  activa: true,
+  disparador: { tipo: 'consulta', necesidad: 'Tiene mascotas', ejemplos: [] },
+  alcance: 'global',
+  productos: [],
+  accion: { tipo: 'responder', texto: 'Te conviene la pana.' },
+  requisito: null,
+  retomarPedido: true,
+  excepciones: [],
+};
+
+const ANUNCIO = {
+  id: 'a1',
+  sourceId: '120200000000',
+  sourceType: 'ad',
+  sourceUrl: null,
+  titulo: 'Tazas',
+  cuerpo: null,
+  tieneMiniatura: false,
+  asociacion: 'manual',
+  producto: { id: 'p1', nombre: 'Taza de cerámica', activo: true },
+  chats: 0,
+  ultimoChatAt: null,
+};
+
 function dependencias() {
   const productos = {
     crear: vi.fn(async () => PRODUCTO),
@@ -88,6 +158,30 @@ function dependencias() {
     obtener: vi.fn(async () => ({ descuentoEfectivoPorcentaje: null })),
     guardar: vi.fn(async () => ({ descuentoEfectivoPorcentaje: 10 })),
   };
+  const envios = {
+    configuracion: vi.fn(async () => CONFIG_ENVIOS),
+    guardarConfiguracion: vi.fn(async () => CONFIG_ENVIOS),
+    listarZonas: vi.fn(async () => [ZONA]),
+    conflictos: vi.fn(async () => []),
+    guardarZona: vi.fn(async () => ({ zona: ZONA, conflictos: [] as unknown[] })),
+    cambiarActiva: vi.fn(async () => ({ zona: ZONA, conflictos: [] })),
+    eliminarZona: vi.fn(async () => undefined),
+    ubicaciones: vi.fn(() => []),
+  };
+  const preguntas = {
+    obtener: vi.fn(async () => [TELA, COLOR]),
+    guardar: vi.fn(async (_userId: string, lista: unknown) => lista),
+  };
+  const recomendaciones = {
+    obtener: vi.fn(async () => ({ recomendaciones: [REGLA], propiedades: [], sinCoincidencia: 'catalogo' })),
+    guardar: vi.fn(async (_userId: string, configuracion: unknown) => configuracion),
+  };
+  const anuncios = {
+    listar: vi.fn(async () => [ANUNCIO]),
+    crear: vi.fn(async () => ANUNCIO),
+    asociar: vi.fn(async () => ANUNCIO),
+    eliminar: vi.fn(async () => undefined),
+  };
   const descargarFoto = vi.fn(async () => Buffer.from('foto'));
   const deps = {
     productos,
@@ -96,9 +190,26 @@ function dependencias() {
     cuotas,
     promociones,
     condiciones,
+    envios,
+    preguntas,
+    recomendaciones,
+    anuncios,
     descargarFoto,
   } as unknown as DependenciasHerramientas;
-  return { deps, productos, imagenes, descuentos, cuotas, promociones, condiciones, descargarFoto };
+  return {
+    deps,
+    productos,
+    imagenes,
+    descuentos,
+    cuotas,
+    promociones,
+    condiciones,
+    envios,
+    preguntas,
+    recomendaciones,
+    anuncios,
+    descargarFoto,
+  };
 }
 
 type Respuesta = {
@@ -227,6 +338,120 @@ describe('herramientas del MCP', () => {
   });
 });
 
+describe('envíos, preguntas, recomendaciones y anuncios', () => {
+  it('una zona se edita sobre la guardada y los montos pasan a centavos', async () => {
+    const { deps, envios } = dependencias();
+    await cliente(deps)('tools/call', { name: 'editar_zona_envio', arguments: { id: 'z1', gratis_desde: 50_000.5 } });
+    expect(envios.guardarZona).toHaveBeenCalledWith(
+      USUARIO,
+      'z1',
+      expect.objectContaining({
+        nombre: 'CABA',
+        tarifaDomicilioCentavos: 350_000,
+        gratisDesdeCentavos: 5_000_050,
+        coberturas: [{ nivel: 'provincia', provinciaId: '02', localidadId: null, cp: null }],
+      }),
+    );
+  });
+
+  it('una zona que choca con otra avisa que quedó pausada', async () => {
+    const { deps, envios } = dependencias();
+    envios.guardarZona.mockResolvedValueOnce({
+      zona: { ...ZONA, activa: false },
+      conflictos: [{ clave: 'x', lugar: 'CABA', modalidad: 'domicilio', zonas: [{ id: 'z2', nombre: 'Capital' }] }],
+    });
+    const respuesta = await cliente(deps)('tools/call', { name: 'editar_zona_envio', arguments: { id: 'z1', activa: true } });
+    expect(JSON.parse(respuesta.result!.content![0].text)).toMatchObject({ zona: { activa: false }, conflictos: [{ lugar: 'CABA' }] });
+  });
+
+  it('una zona de otra cuenta no se toca', async () => {
+    const { deps, envios } = dependencias();
+    const respuesta = await cliente(deps)('tools/call', { name: 'eliminar_zona_envio', arguments: { id: 'ajena' } });
+    expect(respuesta.result?.isError).toBe(true);
+    expect(envios.eliminarZona).not.toHaveBeenCalled();
+  });
+
+  it('editar una pregunta conserva el id y la imagen de las opciones que se mandan con id', async () => {
+    const { deps, preguntas } = dependencias();
+    await cliente(deps)('tools/call', {
+      name: 'editar_pregunta',
+      arguments: { id: 'q1', opciones: [{ id: 'lino', texto: 'Lino natural' }, { texto: 'Gabardina' }] },
+    });
+    const [, lista] = preguntas.guardar.mock.calls[0] as [string, Array<{ id: string; opciones: Array<Record<string, unknown>> }>];
+    expect(lista.map((p) => p.id)).toEqual(['q1', 'q2']);
+    expect(lista[0].opciones[0]).toMatchObject({ id: 'lino', texto: 'Lino natural', imagenId: 'img-lino' });
+    expect(lista[0].opciones[1]).toMatchObject({ texto: 'Gabardina', imagenId: null });
+    expect(lista[0].opciones[1].id).toEqual(expect.any(String));
+  });
+
+  it('una pregunta nueva va en la posición pedida', async () => {
+    const { deps, preguntas } = dependencias();
+    await cliente(deps)('tools/call', { name: 'crear_pregunta', arguments: { texto: '¿Talle?', tipo: 'texto', posicion: 1 } });
+    const [, lista] = preguntas.guardar.mock.calls[0] as [string, Array<{ texto: string }>];
+    expect(lista.map((p) => p.texto)).toEqual(['¿Talle?', '¿Qué tela?', '¿Qué color?']);
+  });
+
+  it('no se borra una pregunta de la que depende otra', async () => {
+    const { deps, preguntas } = dependencias();
+    const respuesta = await cliente(deps)('tools/call', { name: 'eliminar_pregunta', arguments: { id: 'q1' } });
+    expect(respuesta.result?.isError).toBe(true);
+    expect(respuesta.result?.content?.[0].text).toContain('¿Qué color?');
+    expect(preguntas.guardar).not.toHaveBeenCalled();
+  });
+
+  it('una recomendación se guarda en el formato de la API, junto con las demás', async () => {
+    const { deps, recomendaciones } = dependencias();
+    await cliente(deps)('tools/call', {
+      name: 'crear_recomendacion',
+      arguments: {
+        nombre: 'Tela para mascotas',
+        disparador: { tipo: 'pregunta', pregunta_id: 'q1', necesidad: 'Tiene mascotas' },
+        alcance: 'global',
+        accion: { tipo: 'recomendar', opciones: { pregunta_id: 'q1', opcion_ids: ['pana'] } },
+        requisito: { dato: 'Qué mascota', pregunta: '¿Perro o gato?' },
+      },
+    });
+    const [, configuracion] = recomendaciones.guardar.mock.calls[0] as [string, { recomendaciones: Array<Record<string, unknown>> }];
+    expect(configuracion.recomendaciones).toHaveLength(2);
+    expect(configuracion.recomendaciones[1]).toMatchObject({
+      activa: true,
+      disparador: { tipo: 'pregunta', preguntaId: 'q1', necesidad: 'Tiene mascotas', ejemplos: [] },
+      accion: { tipo: 'recomendar', productos: [], opciones: { preguntaId: 'q1', opcionIds: ['pana'] }, criterio: null },
+      requisito: { dato: 'Qué mascota', pregunta: '¿Perro o gato?', siNoCumple: 'explicar' },
+      retomarPedido: true,
+    });
+  });
+
+  it('las propiedades vacías se borran sin tocar las de otros elementos', async () => {
+    const { deps, recomendaciones } = dependencias();
+    recomendaciones.obtener.mockResolvedValueOnce({
+      recomendaciones: [REGLA],
+      propiedades: [
+        { elemento: { tipo: 'producto', productoId: 'p1' }, propiedades: [{ nombre: 'Material', valor: 'Cerámica' }] },
+        { elemento: { tipo: 'producto', productoId: 'p2' }, propiedades: [{ nombre: 'Material', valor: 'Vidrio' }] },
+      ],
+      sinCoincidencia: 'catalogo',
+    } as never);
+    await cliente(deps)('tools/call', {
+      name: 'guardar_propiedades',
+      arguments: { elemento: { tipo: 'producto', producto_id: 'p1' }, propiedades: [] },
+    });
+    const [, configuracion] = recomendaciones.guardar.mock.calls[0] as [string, { propiedades: unknown[] }];
+    expect(configuracion.propiedades).toEqual([
+      { elemento: { tipo: 'producto', productoId: 'p2' }, propiedades: [{ nombre: 'Material', valor: 'Vidrio' }] },
+    ]);
+  });
+
+  it('un anuncio se carga con su producto', async () => {
+    const { deps, anuncios } = dependencias();
+    await cliente(deps)('tools/call', {
+      name: 'crear_anuncio',
+      arguments: { anuncio: 'https://www.facebook.com/ads/library/?id=120200000001', producto_id: 'p1', nombre: 'Tazas' },
+    });
+    expect(anuncios.crear).toHaveBeenCalledWith(USUARIO, 'https://www.facebook.com/ads/library/?id=120200000001', 'p1', 'Tazas');
+  });
+});
+
 /** Cada herramienta que cambia algo, con argumentos válidos y el efecto que tiene que producir. */
 function escrituras(d: ReturnType<typeof dependencias>) {
   return [
@@ -252,6 +477,50 @@ function escrituras(d: ReturnType<typeof dependencias>) {
       efecto: d.promociones.aplicarAProductos,
     },
     { nombre: 'descuento_efectivo', args: { porcentaje: 10 }, efecto: d.condiciones.guardar },
+    { nombre: 'configurar_envios', args: { activo: false }, efecto: d.envios.guardarConfiguracion },
+    {
+      nombre: 'crear_zona_envio',
+      args: {
+        nombre: 'GBA',
+        estado: 'tarifa',
+        domicilio: true,
+        sucursal: false,
+        tarifa_domicilio: 4000,
+        coberturas: [{ nivel: 'provincia', provincia_id: '06' }],
+      },
+      efecto: d.envios.guardarZona,
+    },
+    { nombre: 'editar_zona_envio', args: { id: 'z1', tarifa_domicilio: 3800 }, efecto: d.envios.guardarZona },
+    { nombre: 'activar_zona_envio', args: { id: 'z1', activa: false }, efecto: d.envios.cambiarActiva },
+    { nombre: 'eliminar_zona_envio', args: { id: 'z1' }, efecto: d.envios.eliminarZona },
+    {
+      nombre: 'crear_pregunta',
+      args: { texto: '¿Querés dedicatoria?', tipo: 'texto', ayuda: 'Hasta 20 palabras' },
+      efecto: d.preguntas.guardar,
+    },
+    { nombre: 'editar_pregunta', args: { id: 'q1', obligatoria: false }, efecto: d.preguntas.guardar },
+    { nombre: 'eliminar_pregunta', args: { id: 'q2' }, efecto: d.preguntas.guardar },
+    {
+      nombre: 'crear_recomendacion',
+      args: {
+        nombre: 'Regalo',
+        disparador: { tipo: 'consulta', necesidad: 'Busca un regalo' },
+        alcance: 'global',
+        accion: { tipo: 'recomendar', productos: ['p1'] },
+      },
+      efecto: d.recomendaciones.guardar,
+    },
+    { nombre: 'editar_recomendacion', args: { id: 'r1', activa: false }, efecto: d.recomendaciones.guardar },
+    { nombre: 'eliminar_recomendacion', args: { id: 'r1' }, efecto: d.recomendaciones.guardar },
+    {
+      nombre: 'guardar_propiedades',
+      args: { elemento: { tipo: 'producto', producto_id: 'p1' }, propiedades: [{ nombre: 'Material', valor: 'Cerámica' }] },
+      efecto: d.recomendaciones.guardar,
+    },
+    { nombre: 'configurar_recomendaciones', args: { sin_coincidencia: 'derivar' }, efecto: d.recomendaciones.guardar },
+    { nombre: 'crear_anuncio', args: { anuncio: '120200000001', producto_id: 'p1' }, efecto: d.anuncios.crear },
+    { nombre: 'editar_anuncio', args: { id: 'a1', producto_id: null }, efecto: d.anuncios.asociar },
+    { nombre: 'eliminar_anuncio', args: { id: 'a1' }, efecto: d.anuncios.eliminar },
   ];
 }
 

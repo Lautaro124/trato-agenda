@@ -1,0 +1,4 @@
+#!/bin/sh
+# Rápido: lint de los paquetes que tienen cambios en el commit (y actionlint si
+# tocás workflows). Lo pesado va en pre-push. Saltear: git commit --no-verify.
+exec node "$(git rev-parse --show-toplevel)/scripts/verificar.mjs" rapido --hook

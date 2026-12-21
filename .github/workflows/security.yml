@@ -1,22 +1,20 @@
 # Seguridad: dependencias vulnerables, análisis estático (CodeQL), secretos
 # filtrados, vulnerabilidades de las imágenes, escaneo dinámico (OWASP ZAP) y
 # lint de los propios workflows.
-# Corre en cada PR, en cada push a main y una vez por semana, porque aparecen
-# CVEs nuevos sobre dependencias que no cambiaron.
+# Repo privado: los minutos de Actions se pagan, así que en los PRs y pushes
+# esto corre en local (hook pre-push, scripts/verificar.mjs). Acá queda una vez
+# por semana, porque aparecen CVEs nuevos sobre dependencias que no cambiaron,
+# y a mano desde Actions → Seguridad → Run workflow.
 #
-# Repo privado: Code scanning (CodeQL y la subida de SARIF) y Dependency Review
-# necesitan GitHub Code Security, que en un repo privado se paga. Los jobs
+# Repo privado: Code scanning (CodeQL y la subida de SARIF) necesita GitHub
+# Code Security, que en un repo privado se paga. Los jobs
 # miran si el repo es público o si la variable de repo CODE_SECURITY vale `on`
 # (Settings → Secrets and variables → Actions → Variables): si no, CodeQL se
 # reemplaza por Semgrep, los SARIF quedan como artifact y las licencias se
-# revisan sobre el lockfile. Además, para no gastar los minutos de Actions de
-# un repo privado, Grype y ZAP corren en PRs sólo cuando apuntan a main.
+# revisan sobre el lockfile.
 name: Seguridad
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   schedule:
     # Lunes 06:17 UTC (03:17 en Argentina). Minuto no redondo a propósito.
     - cron: '17 6 * * 1'
@@ -27,7 +25,7 @@ permissions:
 
 concurrency:
   group: security-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   npm-audit:
@@ -188,42 +186,8 @@ jobs:
         with:
           extra_args: --results=verified,unknown --exclude-paths=.trufflehog-ignore
 
-  dependency-review:
-    name: Dependencias nuevas del PR
-    # Necesita el Dependency graph del repo (Settings → Code security), que no
-    # viene prendido: sin él la action falla con "not supported". Se prende
-    # junto con la variable de repo DEPENDENCY_REVIEW=on (Settings → Secrets
-    # and variables → Actions → Variables); hasta entonces el job se saltea.
-    # En un repo privado además necesita Code Security (CODE_SECURITY=on); sin
-    # eso, las licencias las revisa el job npm-audit sobre el lockfile.
-    if: >-
-      github.event_name == 'pull_request' && vars.DEPENDENCY_REVIEW == 'on' &&
-      (github.event.repository.visibility == 'public' || vars.CODE_SECURITY == 'on')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Revisar dependencias que agrega el PR
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: moderate
-          # Licencias que obligarían a liberar el código del producto.
-          deny-licenses: AGPL-1.0-only, AGPL-1.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later
-          comment-summary-in-pr: on-failure
-
   imagenes:
     name: Vulnerabilidades de la imagen (${{ matrix.servicio }})
-    # Repo privado: en PRs sólo cuando apuntan a main, por los minutos.
-    if: >-
-      github.event.repository.visibility == 'public' ||
-      github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -289,10 +253,6 @@ jobs:
 
   zap:
     name: OWASP ZAP (baseline dinámico)
-    # Repo privado: en PRs sólo cuando apuntan a main, por los minutos.
-    if: >-
-      github.event.repository.visibility == 'public' ||
-      github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

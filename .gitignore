@@ -37,3 +37,6 @@ api/evals/resultados/
 .DS_Store
 Thumbs.db
 *.swp
+
+# Reportes de scripts/verificar.mjs (Semgrep, ZAP).
+.verificar/

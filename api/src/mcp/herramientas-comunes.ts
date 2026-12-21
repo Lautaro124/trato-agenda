@@ -2,6 +2,7 @@ import { HttpException } from '@nestjs/common';
 import { plainToInstance, type ClassConstructor } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CondicionesInvalidasError } from '../comercio/condiciones-pago.service.js';
+import { ZonaInvalidaError } from '../envios/envios.service.js';
 
 export type Resultado = {
   content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>;
@@ -25,7 +26,7 @@ export class ErrorParaIA extends Error {}
  * así se los puede explicar. Cualquier otro error sube y lo maneja el SDK.
  */
 export function mensajeDeError(e: unknown): string | null {
-  if (e instanceof ErrorParaIA || e instanceof CondicionesInvalidasError) return e.message;
+  if (e instanceof ErrorParaIA || e instanceof CondicionesInvalidasError || e instanceof ZonaInvalidaError) return e.message;
   if (!(e instanceof HttpException)) return null;
   const respuesta = e.getResponse();
   if (typeof respuesta === 'string') return respuesta;
