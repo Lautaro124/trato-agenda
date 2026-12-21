@@ -1,8 +1,8 @@
 # Seguridad: scan del 2026-09-26 y controles automáticos
 
 Qué se revisó, qué se encontró, qué se arregló y qué queda pendiente. Los
-controles que corren solos están en `.github/workflows/security.yml` y
-`.github/dependabot.yml`.
+controles que corren solos están en `scripts/verificar.mjs` (hooks de git),
+`.github/workflows/security.yml` y `.github/dependabot.yml`.
 
 ## Qué se revisó
 
@@ -523,12 +523,40 @@ como una secuencia que el proveedor rechaza para siempre. Ahora:
 
 ## Controles automáticos
 
-**`ci.yml`** (PRs y `main`): lint, tipos, tests y build de `api/`; lint, tipos y
+**Verificación local (desde 2026-12-21).** El repo es privado y los minutos de
+Actions se pagan: lo que antes corría en cada PR ahora corre antes de subir el
+código, con los hooks de `.githooks/` (se activan con
+`git config core.hooksPath .githooks`):
+
+- `pre-commit`: lint de los paquetes con cambios en el commit y actionlint si
+  se tocaron workflows.
+- `pre-push`: `scripts/verificar.mjs completo` sobre lo que se sube. TruffleHog
+  sobre los commits nuevos; actionlint; por paquete tocado lint, tipos, tests
+  (la API con un Postgres+pgvector descartable en `127.0.0.1:5439`, así corren
+  los `*.db.spec.ts`) y build; `npm audit` y licencias de los tres paquetes;
+  Semgrep; build de las imágenes de producción (sin root, Grype desde *high*
+  con `--no-cache-filter prod`); y E2E de Playwright más ZAP baseline contra el
+  stack de E2E (puertos 3100/4100). Las herramientas corren en contenedores con
+  las mismas versiones que los workflows; sólo hace falta Node y Docker.
+  `npm audit signatures` no corre en local (pediría reinstalar `node_modules`).
+
+Sin protección de ramas (el plan Free no la tiene en repos privados), estos
+hooks se pueden saltear con `--no-verify` y no hay un control en el servidor
+que lo frene: es una decisión consciente para no pagar minutos. En los PRs sólo
+queda SonarCloud (app externa, no gasta Actions). Railway despliega `main` y
+`develop` sin esperar checks de GitHub (*Wait for CI* apagado), así que el
+deploy automático no depende de ningún workflow. Los PRs de Dependabot no pasan
+por los hooks: antes de mergear uno, bajarlo y correr
+`node scripts/verificar.mjs completo`.
+
+Los workflows siguen en el repo:
+
+**`ci.yml`** (sólo a mano, *Run workflow*): lint, tipos, tests y build de `api/`; lint, tipos y
 build de `web/`; tipos de `e2e/`; build de las imágenes de producción
 verificando que no corran como root; y los E2E de Playwright contra el stack
 de compose con un `api/.env` de mentira generado en el momento.
 
-**`security.yml`** (PRs, `main` y los lunes):
+**`security.yml`** (los lunes y a mano):
 
 - `npm audit` por paquete: falla desde *moderate* en producción y desde *high*
   en desarrollo; más `npm audit signatures` sobre lo instalado. El paso de
@@ -542,9 +570,9 @@ de compose con un `api/.env` de mentira generado en el momento.
   Con el repo privado y sin Code Security lo reemplaza Semgrep CE (ver
   *Repo privado* abajo).
 - TruffleHog sobre los commits nuevos (y todo el historial en el cron).
-- Dependency Review en PRs: frena dependencias nuevas vulnerables o con
-  licencias GPL/AGPL. Queda salteado hasta que se prenda el Dependency graph y
-  la variable `DEPENDENCY_REVIEW=on` (ver pasos manuales).
+- (Dependency Review se quitó: sólo corre en eventos de PR, que este workflow
+  ya no escucha. Licencias y vulnerabilidades de dependencias las cubren
+  `npm audit` y el script de licencias, acá y en el hook.)
 - Grype sobre las imágenes de producción, con los resultados en la pestaña
   *Security → Code scanning*.
 - OWASP ZAP baseline (escaneo pasivo, sin autenticar) contra el front y la API
@@ -565,10 +593,8 @@ variable de repo `CODE_SECURITY=on` (prenderla si se contrata Code Security):
   el artifact `semgrep-reporte`. La imagen no la actualiza Dependabot.
 - Grype sigue fallando desde *high*, pero el SARIF queda como artifact
   `grype-<servicio>` en vez de subirse a *Security → Code scanning*.
-- Dependency Review se saltea; las licencias las cubre `npm-audit` y las
-  vulnerabilidades, `npm audit`.
-- Grype y ZAP corren en PRs sólo si apuntan a `main` (más push a `main`, cron y
-  manual), para no agotar los 2000 minutos mensuales de Actions del plan Free.
+- Ningún workflow corre en PRs ni pushes (ver *Verificación local* arriba),
+  para no agotar los minutos mensuales de Actions incluidos en el plan Free.
 
 **`dependabot.yml`**: PRs semanales agrupados para npm (`api`, `web`,
 mensual para `e2e`), las imágenes base de Docker y las Actions.
@@ -580,14 +606,12 @@ de supply chain (tags reescritos) en 2026.
 
 ## Pasos manuales en GitHub
 
-1. *Settings → Branches*: proteger `main` exigiendo los checks de CI y
-   Seguridad antes de mergear.
+1. Activar los hooks en cada clon: `git config core.hooksPath .githooks`.
+   (Proteger `main` exigiendo checks no aplica: los workflows ya no corren en
+   PRs y el plan Free no tiene protección de ramas en repos privados.)
 2. *Settings → Code security*: prender Dependency graph, Dependabot alerts,
    secret scanning y push protection (gratis en repos públicos).
-3. *Settings → Secrets and variables → Actions → Variables*: crear
-   `DEPENDENCY_REVIEW` con valor `on`, que activa el job de Dependency Review
-   (sin el Dependency graph prendido ese job falla).
-4. Con el repo privado: los rulesets y la protección de ramas no se aplican en
+3. Con el repo privado: los rulesets y la protección de ramas no se aplican en
    el plan Free (hace falta Pro), y secret scanning/push protection necesitan
-   Secret Protection; TruffleHog sigue cubriendo los secretos en CI. Si se
+   Secret Protection; TruffleHog sigue cubriendo los secretos (hook pre-push y cron semanal). Si se
    contrata Code Security, crear la variable `CODE_SECURITY` con valor `on`.
