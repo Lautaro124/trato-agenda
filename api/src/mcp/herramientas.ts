@@ -8,7 +8,8 @@ import type { ImagenesService } from '../comercio/imagenes.service.js';
 import type { ProductosService } from '../comercio/productos.service.js';
 import { GuardarProductoDto, type ProductoPublico } from '../comercio/productos.types.js';
 import type { PromocionesService } from '../comercio/promociones.service.js';
-import type { Confirmaciones } from './confirmacion.js';
+import type { Aprobaciones } from './aprobaciones.service.js';
+import { modoDeConfirmacion, type Confirmaciones } from './confirmacion.js';
 import {
   aCentavos,
   capturar,
@@ -149,6 +150,7 @@ export type DependenciasHerramientas = {
   promociones: PromocionesService;
   condiciones: CondicionesPagoService;
   confirmaciones: Confirmaciones;
+  aprobaciones: Aprobaciones;
   /** Baja una foto de una URL pública por la descarga segura de la importación (SSRF, tamaño, tipo). */
   descargarFoto: (url: string) => Promise<Buffer>;
 };
@@ -157,17 +159,36 @@ const INSTRUCCIONES =
   'Herramientas para administrar el catálogo de una tienda en Trato, el asistente de ventas por WhatsApp: productos, ' +
   'fotos, promociones, descuentos y cuotas. Los precios y montos van en unidades de la moneda (no centavos). ' +
   'Todo lo que crea, cambia o borra le pide confirmación al usuario desde Trato antes de hacerse: si el usuario no ' +
-  'confirma, no se hace nada. Lo que cambies lo usa el asistente desde el próximo mensaje de un cliente.';
+  'confirma, no se hace nada. Si una herramienta devuelve estado "confirmacion_pendiente", pasale el link al usuario y ' +
+  'volvé a llamarla con los mismos argumentos cuando te diga que confirmó. Lo que cambies lo usa el asistente desde el ' +
+  'próximo mensaje de un cliente.';
+
+/** De quién es el pedido: sale del token de acceso ya verificado, nunca de lo que manda la app. */
+export type AccesoMcp = {
+  userId: string;
+  conexionId: string;
+  scopes: readonly string[];
+  /** `client_name` que registró la app por OAuth: una de las señales para elegir cómo confirmar. */
+  nombreCliente: string | null;
+};
 
 /**
  * El servidor MCP de una cuenta: se arma por request con el usuario ya
  * verificado, así ninguna herramienta puede tocar otra cuenta.
  */
-export function construirServidor(deps: DependenciasHerramientas, userId: string, scopes: readonly string[]): McpServer {
-  const servidor = new McpServer({ name: 'trato', title: 'Trato', version: '1.1.0' }, { instructions: INSTRUCCIONES });
-  if (!scopes.includes('catalogo')) return servidor;
-  const { productos, confirmaciones } = deps;
-  const permiso = (ctx: Permiso['ctx']): Permiso => ({ confirmaciones, userId, ctx });
+export function construirServidor(deps: DependenciasHerramientas, acceso: AccesoMcp): McpServer {
+  const servidor = new McpServer({ name: 'trato', title: 'Trato', version: '1.2.0' }, { instructions: INSTRUCCIONES });
+  if (!acceso.scopes.includes('catalogo')) return servidor;
+  const { userId, conexionId } = acceso;
+  const { productos, confirmaciones, aprobaciones } = deps;
+  const permiso = (ctx: Permiso['ctx']): Permiso => ({
+    confirmaciones,
+    aprobaciones,
+    userId,
+    conexionId,
+    ctx,
+    modo: modoDeConfirmacion(ctx, acceso.nombreCliente),
+  });
 
   servidor.registerTool(
     'listar_productos',

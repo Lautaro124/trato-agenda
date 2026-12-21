@@ -16,7 +16,8 @@ import type { Env } from '../config/env.js';
 import { DescargaError, descargar, type CodigoDescarga } from '../importacion/fetch-seguro.js';
 import { hostsDePrueba } from '../importacion/hosts-de-prueba.js';
 import { Confirmaciones } from './confirmacion.js';
-import { construirServidor, type DependenciasHerramientas } from './herramientas.js';
+import { AprobacionesService } from './aprobaciones.service.js';
+import { construirServidor, type AccesoMcp, type DependenciasHerramientas } from './herramientas.js';
 import { ErrorParaIA } from './herramientas-comunes.js';
 import { OAuthService } from './oauth.service.js';
 
@@ -25,7 +26,7 @@ const limitePorConexion = new Limitador(120, 60 * 1000);
 /** Antes de verificar el token, por IP: frena a quien prueba tokens al azar. */
 const limitePorIp = new Limitador(300, 60 * 1000);
 
-type DatosDeAcceso = { userId: string; scopes: string[] };
+type DatosDeAcceso = AccesoMcp;
 
 const TIPOS_FOTO = ['image/jpeg', 'image/png', 'image/webp'];
 const TIMEOUT_FOTO_MS = 10_000;
@@ -71,6 +72,7 @@ export class McpController implements OnModuleDestroy {
     cuotas: CuotasPromocionesService,
     promociones: PromocionesService,
     condiciones: CondicionesPagoService,
+    aprobaciones: AprobacionesService,
   ) {
     const hosts = hostsDePrueba(config.get('IMPORTACION_HOSTS_DE_PRUEBA', { infer: true }) ?? '');
     const deps: DependenciasHerramientas = {
@@ -80,6 +82,7 @@ export class McpController implements OnModuleDestroy {
       cuotas,
       promociones,
       condiciones,
+      aprobaciones,
       // Una sola instancia: las confirmaciones usadas se recuerdan en memoria (la API corre con una réplica).
       confirmaciones: new Confirmaciones(config.get('TOKEN_ENCRYPTION_KEY', { infer: true })),
       descargarFoto: async (url) => {
@@ -97,7 +100,7 @@ export class McpController implements OnModuleDestroy {
         const datos = authInfo?.extra as DatosDeAcceso | undefined;
         // Sin acceso verificado el controlador ya cortó con 401: esto no debería pasar.
         if (!datos) throw new Error('MCP sin acceso verificado');
-        return construirServidor(deps, datos.userId, datos.scopes);
+        return construirServidor(deps, datos);
       },
       {
         // Sólo ids: ni el contenido de los pedidos ni los datos del catálogo van al log.
@@ -150,7 +153,12 @@ export class McpController implements OnModuleDestroy {
       scopes: acceso.scopes,
       expiresAt: Math.floor(acceso.expiraAt.getTime() / 1000),
       resource: new URL(this.oauth.urlMcp),
-      extra: { userId: acceso.userId, scopes: acceso.scopes } satisfies DatosDeAcceso,
+      extra: {
+        userId: acceso.userId,
+        conexionId: acceso.conexionId,
+        scopes: acceso.scopes,
+        nombreCliente: acceso.nombreCliente,
+      } satisfies DatosDeAcceso,
     };
     const peticion = new Request(`${this.oauth.emisor}${req.originalUrl}`, {
       method: req.method,

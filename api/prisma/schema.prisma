@@ -119,6 +119,7 @@ model User {
   permisosRolesEquipo   PermisosRolEquipo[]
   solicitudesOAuth      SolicitudOAuth[]
   conexionesIA          ConexionIA[]
+  aprobacionesMcp       AprobacionMcp[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1681,7 +1682,8 @@ model ConexionIA {
   revocadaAt  DateTime?
   createdAt   DateTime     @default(now())
 
-  tokens TokenConexionIA[]
+  tokens       TokenConexionIA[]
+  aprobaciones AprobacionMcp[]
 
   @@index([userId])
 }
@@ -1701,5 +1703,32 @@ model TokenConexionIA {
   createdAt  DateTime   @default(now())
 
   @@index([conexionId])
+  @@index([expiraAt])
+}
+
+/// Confirmación desde Trato de un cambio que pidió una app de IA que no sabe
+/// mostrar la confirmación nativa (elicitation), como Codex. La herramienta la
+/// crea y devuelve el link; el dueño la aprueba en la web con su sesión y la
+/// app reintenta con los mismos argumentos, que se consumen una sola vez.
+/// Vive minutos: la limpieza horaria de OAuth borra las vencidas.
+model AprobacionMcp {
+  /// Viaja en el link: 24 bytes al azar, no un cuid adivinable.
+  id          String     @id
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conexionId  String
+  conexion    ConexionIA @relation(fields: [conexionId], references: [id], onDelete: Cascade)
+  herramienta String
+  /// SHA-256 de los argumentos canónicos: la aprobación sirve sólo para esos.
+  argsHash    String
+  /// Lo que se le muestra al dueño, armado por la API.
+  mensaje     String
+  aprobadaAt  DateTime?
+  rechazadaAt DateTime?
+  usadaAt     DateTime?
+  expiraAt    DateTime
+  createdAt   DateTime   @default(now())
+
+  @@index([conexionId, herramienta, argsHash])
   @@index([expiraAt])
 }

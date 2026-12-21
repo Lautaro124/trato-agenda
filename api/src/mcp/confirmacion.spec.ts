@@ -1,6 +1,14 @@
-import { CLIENT_CAPABILITIES_META_KEY } from '@modelcontextprotocol/server';
+import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
-import { canonico, CLAVE_CONFIRMACION, Confirmaciones, puedePreguntar, VIGENCIA_CONFIRMACION_MS } from './confirmacion.js';
+import {
+  canonico,
+  CLAVE_CONFIRMACION,
+  Confirmaciones,
+  esCodex,
+  modoDeConfirmacion,
+  puedePreguntar,
+  VIGENCIA_CONFIRMACION_MS,
+} from './confirmacion.js';
 
 const CLAVE = 'ab'.repeat(32);
 const USUARIO = 'usuario-1';
@@ -105,5 +113,33 @@ describe('Confirmaciones', () => {
     expect(pedido.inputRequests[CLAVE_CONFIRMACION].method).toBe('elicitation/create');
     expect(pedido.inputRequests[CLAVE_CONFIRMACION].params.message).toBe('Trato: ¿Crear el producto?');
     expect(confirmaciones.valida(pedido.requestState, USUARIO, 'crear_producto', { codigo: 'A' })).toBe(true);
+  });
+});
+
+describe('esCodex y modoDeConfirmacion', () => {
+  it('reconoce los nombres con que se presenta Codex, sin confundir otros', () => {
+    for (const nombre of ['codex-mcp-client', 'Codex', 'codex-cli/0.179.0', 'OpenAI Codex']) {
+      expect(esCodex({ clientInfo: nombre }), nombre).toBe(true);
+    }
+    for (const nombre of ['ChatGPT', 'Claude', 'claude-ai', 'openai-mcp', 'codexia', 'mycodex', null, undefined]) {
+      expect(esCodex({ clientInfo: nombre, nombreOAuth: nombre, userAgent: nombre }), String(nombre)).toBe(false);
+    }
+  });
+
+  it('nativo sólo si la app declara elicitation y no es Codex; si no, link', () => {
+    const conInfo = (name: string, elicitation?: unknown) =>
+      ({
+        mcpReq: {
+          envelope: {
+            [CLIENT_INFO_META_KEY]: { name, version: '1' },
+            ...(elicitation === undefined ? {} : { [CLIENT_CAPABILITIES_META_KEY]: { elicitation } }),
+          },
+        },
+      }) as never;
+    expect(modoDeConfirmacion(conInfo('claude-ai', {}), 'Claude')).toBe('nativo');
+    expect(modoDeConfirmacion(conInfo('claude-ai'), 'Claude')).toBe('enlace');
+    expect(modoDeConfirmacion(conInfo('codex-mcp-client', {}), 'Mi app')).toBe('enlace');
+    expect(modoDeConfirmacion(conInfo('cualquiera', {}), 'Codex')).toBe('enlace');
+    expect(modoDeConfirmacion(ctx(), null)).toBe('enlace');
   });
 });
