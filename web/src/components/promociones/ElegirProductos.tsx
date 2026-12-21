@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { INPUT, LABEL } from "@/components/promociones/FormularioPromocion";
+import { BotonVerMas, usePlegado } from "@/components/ui/VerMas";
 import {
   formatearMonto,
   listarProductos,
@@ -14,6 +15,8 @@ export type ProductoElegido = Pick<
   Producto,
   "id" | "nombre" | "moneda" | "categoria"
 >;
+
+const PRODUCTOS_A_LA_VISTA = 6;
 
 /**
  * «Para», en dos selectores: Categoría (todo el catálogo o una) y Productos,
@@ -43,6 +46,8 @@ export function SelectorAlcance({
   soloPesos?: boolean;
 }>) {
   const id = useId();
+  // El último que se marca se ve primero.
+  const plegado = usePlegado([...elegidos].reverse(), PRODUCTOS_A_LA_VISTA);
   // Una categoría que ya no tiene productos sigue apareciendo si se usa.
   const opciones =
     categoria && !categorias.includes(categoria)
@@ -90,7 +95,7 @@ export function SelectorAlcance({
           className="m-0 min-w-0 border-0 p-0 flex flex-wrap items-center gap-1.5"
         >
           <span className="text-[12.5px] text-ink-secondary">Sólo para:</span>
-          {elegidos.map((p) => (
+          {plegado.visibles.map((p) => (
             <span
               key={p.id}
               className="inline-flex items-center gap-1 rounded-full bg-primary-subtle py-0.5 pl-2.5 pr-1 text-[12.5px] text-ink"
@@ -108,6 +113,7 @@ export function SelectorAlcance({
               </button>
             </span>
           ))}
+          <BotonVerMas plegado={plegado} que="productos" />
           <button
             type="button"
             onClick={() => onElegidos([])}

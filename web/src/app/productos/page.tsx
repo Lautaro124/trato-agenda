@@ -8,6 +8,7 @@ import { FilaProducto, type VistaCatalogo } from "@/components/productos/FilaPro
 import { ImportarProductos } from "@/components/productos/ImportarProductos";
 import { useAvisos } from "@/components/ui/Avisos";
 import { Button } from "@/components/ui/Button";
+import { BotonVerMas, usePlegado } from "@/components/ui/VerMas";
 import { cn } from "@/lib/cn";
 import {
   eliminarProducto,
@@ -26,6 +27,7 @@ import { useTutorial } from "@/lib/tutorial";
 
 /** Cuánto espera la búsqueda del panel a que se deje de tipear. */
 const ESPERA_BUSQUEDA_MS = 300;
+const CATEGORIAS_A_LA_VISTA = 8;
 
 /** Dónde se recuerda si el dueño prefiere tarjetas o lista. */
 const CLAVE_VISTA = "trato:productos:vista";
@@ -91,6 +93,7 @@ function Catalogo() {
   const [listado, setListado] = useState<ListadoProductos | null>(null);
   useTutorial("productos", listado !== null);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
+  const categoriasPlegadas = usePlegado(categorias, CATEGORIAS_A_LA_VISTA, (c) => c.nombre === categoria);
   const [error, setError] = useState(false);
   const [recargas, setRecargas] = useState(0);
   const [importando, setImportando] = useState(importarPedido);
@@ -329,7 +332,7 @@ function Catalogo() {
                 {categorias.length > 0 && (
                   <fieldset className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0">
                     <legend className="sr-only">Filtrar por categoría</legend>
-                    {[{ nombre: "", cantidad: resumen?.total }, ...categorias].map((c) => {
+                    {[{ nombre: "", cantidad: resumen?.total }, ...categoriasPlegadas.visibles].map((c) => {
                       const activa = categoria === c.nombre;
                       return (
                         <button
@@ -347,6 +350,7 @@ function Catalogo() {
                         </button>
                       );
                     })}
+                    <BotonVerMas plegado={categoriasPlegadas} que="categorías" />
                   </fieldset>
                 )}
               </div>
