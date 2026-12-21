@@ -14,6 +14,10 @@ import { DescuentosService } from '../comercio/descuentos.service.js';
 import type { EmbeddingsClient } from '../comercio/embeddings.client.js';
 import { ImagenesService } from '../comercio/imagenes.service.js';
 import { PromocionesService } from '../comercio/promociones.service.js';
+import { AnunciosService } from '../comercio/anuncios.service.js';
+import { PreguntasService } from '../comercio/preguntas.service.js';
+import { RecomendacionesService } from '../comercio/recomendaciones.service.js';
+import { EnviosService } from '../envios/envios.service.js';
 import { IndexadorService } from '../comercio/indexador.service.js';
 import { ProductosService } from '../comercio/productos.service.js';
 import type { Env } from '../config/env.js';
@@ -149,6 +153,11 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
       cuotas: new CuotasPromocionesService(prisma),
       promociones: new PromocionesService(prisma),
       condiciones: new CondicionesPagoService(prisma),
+      envios: new EnviosService(prisma),
+      preguntas: new PreguntasService(prisma),
+      recomendaciones: new RecomendacionesService(prisma, new PreguntasService(prisma)),
+      // Cargar, asociar y borrar sólo usan la base: búsqueda y visión son para reconocer anuncios de chats.
+      anuncios: new AnunciosService(prisma, {} as never, {} as never, {} as never),
       descargarFoto: () => Promise.reject(new Error('sin red en los tests')),
     };
     const handler = createMcpHandler(() => construirServidor(deps, acceso!));

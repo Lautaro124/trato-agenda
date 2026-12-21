@@ -12,6 +12,10 @@ import { MAX_BYTES_SUBIDA } from '../comercio/imagenes.rules.js';
 import { ImagenesService } from '../comercio/imagenes.service.js';
 import { ProductosService } from '../comercio/productos.service.js';
 import { PromocionesService } from '../comercio/promociones.service.js';
+import { AnunciosService } from '../comercio/anuncios.service.js';
+import { PreguntasService } from '../comercio/preguntas.service.js';
+import { RecomendacionesService } from '../comercio/recomendaciones.service.js';
+import { EnviosService } from '../envios/envios.service.js';
 import type { Env } from '../config/env.js';
 import { DescargaError, descargar, type CodigoDescarga } from '../importacion/fetch-seguro.js';
 import { hostsDePrueba } from '../importacion/hosts-de-prueba.js';
@@ -70,6 +74,10 @@ export class McpController implements OnModuleDestroy {
     cuotas: CuotasPromocionesService,
     promociones: PromocionesService,
     condiciones: CondicionesPagoService,
+    envios: EnviosService,
+    preguntas: PreguntasService,
+    recomendaciones: RecomendacionesService,
+    anuncios: AnunciosService,
   ) {
     const hosts = hostsDePrueba(config.get('IMPORTACION_HOSTS_DE_PRUEBA', { infer: true }) ?? '');
     const deps: DependenciasHerramientas = {
@@ -79,6 +87,10 @@ export class McpController implements OnModuleDestroy {
       cuotas,
       promociones,
       condiciones,
+      envios,
+      preguntas,
+      recomendaciones,
+      anuncios,
       descargarFoto: async (url) => {
         try {
           const descarga = await descargar(url, { maxBytes: MAX_BYTES_SUBIDA, tipos: TIPOS_FOTO, timeoutMs: TIMEOUT_FOTO_MS, hostsDePrueba: hosts });
