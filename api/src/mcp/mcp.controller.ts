@@ -15,8 +15,6 @@ import { PromocionesService } from '../comercio/promociones.service.js';
 import type { Env } from '../config/env.js';
 import { DescargaError, descargar, type CodigoDescarga } from '../importacion/fetch-seguro.js';
 import { hostsDePrueba } from '../importacion/hosts-de-prueba.js';
-import { Confirmaciones } from './confirmacion.js';
-import { AprobacionesService } from './aprobaciones.service.js';
 import { construirServidor, type AccesoMcp, type DependenciasHerramientas } from './herramientas.js';
 import { ErrorParaIA } from './herramientas-comunes.js';
 import { OAuthService } from './oauth.service.js';
@@ -72,7 +70,6 @@ export class McpController implements OnModuleDestroy {
     cuotas: CuotasPromocionesService,
     promociones: PromocionesService,
     condiciones: CondicionesPagoService,
-    aprobaciones: AprobacionesService,
   ) {
     const hosts = hostsDePrueba(config.get('IMPORTACION_HOSTS_DE_PRUEBA', { infer: true }) ?? '');
     const deps: DependenciasHerramientas = {
@@ -82,9 +79,6 @@ export class McpController implements OnModuleDestroy {
       cuotas,
       promociones,
       condiciones,
-      aprobaciones,
-      // Una sola instancia: las confirmaciones usadas se recuerdan en memoria (la API corre con una réplica).
-      confirmaciones: new Confirmaciones(config.get('TOKEN_ENCRYPTION_KEY', { infer: true })),
       descargarFoto: async (url) => {
         try {
           const descarga = await descargar(url, { maxBytes: MAX_BYTES_SUBIDA, tipos: TIPOS_FOTO, timeoutMs: TIMEOUT_FOTO_MS, hostsDePrueba: hosts });
@@ -157,7 +151,6 @@ export class McpController implements OnModuleDestroy {
         userId: acceso.userId,
         conexionId: acceso.conexionId,
         scopes: acceso.scopes,
-        nombreCliente: acceso.nombreCliente,
       } satisfies DatosDeAcceso,
     };
     const peticion = new Request(`${this.oauth.emisor}${req.originalUrl}`, {
