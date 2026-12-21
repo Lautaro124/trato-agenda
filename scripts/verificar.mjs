@@ -20,12 +20,19 @@
 //     y Grype (sólo lo que tiene arreglo, desde high).
 //   - E2E de Playwright y OWASP ZAP baseline contra el stack de docker compose.
 //
+// En `completo` los pasos van en tres carriles en paralelo (ver
+// verificacionCompleta): cada carril corta en su primera falla, los otros
+// siguen, y al final se listan todas las fallas. La salida de cada paso se
+// muestra entera cuando termina, para que no se mezcle con la de los otros.
+//
 // Las herramientas corren en contenedores con versión fija: no hay que
 // instalar nada más que Node y Docker. Se salta todo con `git push --no-verify`.
-import { spawnSync } from 'node:child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
+import { setTimeout as esperar } from 'node:timers/promises';
 
 const RAIZ = resolve(import.meta.dirname, '..');
 const SALIDA = join(RAIZ, '.verificar');
@@ -79,28 +86,6 @@ if (ES_WINDOWS) {
 
 // ---------------------------------------------------------------- utilidades
 
-function titulo(texto) {
-  console.log(`\n\x1b[1;36m▶ ${texto}\x1b[0m`);
-}
-
-/**
- * Lanza un comando por su ruta absoluta. npm y npx son .cmd en Windows y sólo
- * arrancan por la shell: van como una línea (los argumentos son fijos de este
- * script, sin datos de afuera). El resto corre directo, sin shell.
- */
-function lanzar(comando, args, opciones) {
-  const ruta = ejecutable(comando);
-  if (/\.(cmd|bat)$/i.test(ruta)) {
-    return spawnSync([`"${ruta}"`, ...args].join(' '), { ...opciones, shell: true });
-  }
-  return spawnSync(ruta, args, opciones);
-}
-
-/** Corre un comando sin mostrar nada y devuelve si terminó bien. */
-function anda(comando, args, opciones = {}) {
-  return lanzar(comando, args, { stdio: 'ignore', ...opciones }).status === 0;
-}
-
 const RUTAS = new Map();
 
 /**
@@ -125,33 +110,124 @@ function ejecutable(nombre) {
   throw new FallaDeVerificacion(`No encontré ${nombre} en el PATH.`);
 }
 
-/** Corre un comando mostrando su salida; si falla, corta la verificación. */
-function correr(comando, args, { cwd = RAIZ, env, input, permitirFalla = false } = {}) {
-  const r = lanzar(comando, args, {
-    cwd,
-    env: { ...process.env, ...env },
-    stdio: [input === undefined ? 'inherit' : 'pipe', 'inherit', 'inherit'],
-    input,
+/**
+ * npm y npx son .cmd en Windows y sólo arrancan por la shell: van como una
+ * línea (los argumentos son fijos de este script, sin datos de afuera). El
+ * resto corre directo, sin shell.
+ */
+function comoSeLanza(comando, args) {
+  const ruta = ejecutable(comando);
+  if (/\.(cmd|bat)$/i.test(ruta)) return { archivo: [`"${ruta}"`, ...args].join(' '), argumentos: [], shell: true };
+  return { archivo: ruta, argumentos: args, shell: false };
+}
+
+/** Sincrónico, para git antes de arrancar los carriles. Devuelve stdout. */
+function leerSync(comando, args, { permitirFalla = false } = {}) {
+  const { archivo, argumentos, shell } = comoSeLanza(comando, args);
+  const r = spawnSync(archivo, argumentos, { cwd: RAIZ, shell, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.error) throw new FallaDeVerificacion(`No se pudo correr ${comando}: ${r.error.message}`);
+  if (r.status !== 0 && !permitirFalla) throw new FallaDeVerificacion(`Falló: ${comando} ${args.join(' ')}\n${r.stderr}`);
+  return { status: r.status, stdout: r.stdout ?? '' };
+}
+
+function git(...args) {
+  return leerSync('git', args).stdout.trim();
+}
+
+function refExiste(ref) {
+  return leerSync('git', ['rev-parse', '--verify', '--quiet', ref], { permitirFalla: true }).status === 0;
+}
+
+/**
+ * Salida del paso que está corriendo: un buffer que se muestra entero cuando
+ * el paso termina, o null para escribir en vivo (cuando hay un solo carril).
+ */
+const salidaDelPaso = new AsyncLocalStorage();
+let enVivo = true;
+const resumen = [];
+
+function escribir(texto) {
+  const buffer = salidaDelPaso.getStore();
+  if (buffer) buffer.push(texto);
+  else process.stdout.write(texto);
+}
+
+function log(texto) {
+  escribir(`${texto}\n`);
+}
+
+const minutos = (ms) => `${(ms / 60000).toFixed(1)} min`;
+
+/**
+ * Un paso con nombre: mide cuánto tarda y, si corre en paralelo con otros,
+ * junta su salida y la muestra en un bloque al terminar.
+ */
+async function paso(nombre, accion) {
+  const inicio = Date.now();
+  const buffer = enVivo ? null : [];
+  if (enVivo) console.log(`\n\x1b[1;36m▶ ${nombre}\x1b[0m`);
+  else console.log(`\x1b[2m… ${nombre}\x1b[0m`);
+  let error = null;
+  try {
+    return await salidaDelPaso.run(buffer, accion);
+  } catch (e) {
+    error = e;
+    throw e;
+  } finally {
+    const ms = Date.now() - inicio;
+    resumen.push({ nombre, ms, ok: !error });
+    if (buffer) {
+      process.stdout.write(`\n\x1b[1;36m▶ ${nombre}\x1b[0m\n${buffer.join('')}`);
+      if (error) process.stdout.write(`\x1b[31m${error.message}\x1b[0m\n`);
+    }
+    console.log(error ? `\x1b[1;31m✖ ${nombre} (${minutos(ms)})\x1b[0m` : `\x1b[32m✔ ${nombre} (${minutos(ms)})\x1b[0m`);
+  }
+}
+
+/**
+ * Corre un comando sin bloquear. salida: 'mostrar' (al paso), 'capturar'
+ * (devuelve stdout) o 'ignorar'.
+ */
+function lanzar(comando, args, { cwd = RAIZ, env, input, salida = 'mostrar' } = {}) {
+  const { archivo, argumentos, shell } = comoSeLanza(comando, args);
+  return new Promise((listo) => {
+    const hijo = spawn(archivo, argumentos, { cwd, env: { ...process.env, ...env }, shell, windowsHide: true });
+    let stdout = '';
+    let stderr = '';
+    hijo.stdout.on('data', (d) => {
+      if (salida === 'mostrar') escribir(d.toString());
+      else if (salida === 'capturar') stdout += d.toString();
+    });
+    hijo.stderr.on('data', (d) => {
+      if (salida === 'mostrar') escribir(d.toString());
+      else if (salida === 'capturar') stderr += d.toString();
+    });
+    hijo.stdin.on('error', () => {}); // un proceso que no lee stdin lo cierra antes
+    hijo.stdin.end(input);
+    hijo.on('error', (error) => listo({ status: 1, stdout, stderr, error }));
+    hijo.on('close', (status) => listo({ status: status ?? 1, stdout, stderr }));
   });
+}
+
+/** Corre un comando mostrando su salida; si falla, corta el carril. */
+async function correr(comando, args, { cwd, env, input, permitirFalla = false } = {}) {
+  const r = await lanzar(comando, args, { cwd, env, input });
   if (r.error) throw new FallaDeVerificacion(`No se pudo correr ${comando}: ${r.error.message}`);
   if (r.status !== 0 && !permitirFalla) throw new FallaDeVerificacion(`Falló: ${comando} ${args.join(' ')}`);
   return r.status;
 }
 
 /** Corre un comando y devuelve su stdout (sin mostrarlo). */
-function leer(comando, args, { cwd = RAIZ, permitirFalla = false } = {}) {
-  const r = lanzar(comando, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+async function leer(comando, args, { cwd, permitirFalla = false } = {}) {
+  const r = await lanzar(comando, args, { cwd, salida: 'capturar' });
   if (r.error) throw new FallaDeVerificacion(`No se pudo correr ${comando}: ${r.error.message}`);
   if (r.status !== 0 && !permitirFalla) throw new FallaDeVerificacion(`Falló: ${comando} ${args.join(' ')}\n${r.stderr}`);
-  return r.stdout ?? '';
+  return r.stdout;
 }
 
-function git(...args) {
-  return leer('git', args).trim();
-}
-
-function refExiste(ref) {
-  return anda('git', ['rev-parse', '--verify', '--quiet', ref], { cwd: RAIZ });
+/** Corre un comando sin mostrar nada y devuelve si terminó bien. */
+async function anda(comando, args, opciones = {}) {
+  return (await lanzar(comando, args, { ...opciones, salida: 'ignorar' })).status === 0;
 }
 
 /** La base contra la que se compara una rama nueva: develop de GitHub, o main si no está. */
@@ -210,49 +286,42 @@ function areas(archivos) {
 
 // ----------------------------------------------------------------- los pasos
 
-function lintRapido(a) {
-  if (a.api) {
-    titulo('API: lint (oxlint)');
-    correr('npm', ['run', 'lint'], { cwd: join(RAIZ, 'api') });
-  }
-  if (a.web) {
-    titulo('Web: lint (eslint)');
-    correr('npm', ['run', 'lint'], { cwd: join(RAIZ, 'web') });
-  }
-  if (a.e2e) {
-    titulo('E2E: tipos');
-    correr('npm', ['run', 'typecheck'], { cwd: join(RAIZ, 'e2e') });
-  }
-  if (a.workflows) actionlint();
+async function lintRapido(a) {
+  if (a.api) await paso('API: lint (oxlint)', () => correr('npm', ['run', 'lint'], { cwd: join(RAIZ, 'api') }));
+  if (a.web) await paso('Web: lint (eslint)', () => correr('npm', ['run', 'lint'], { cwd: join(RAIZ, 'web') }));
+  if (a.e2e) await tiposE2e();
+  if (a.workflows) await actionlint();
 }
 
 function actionlint() {
-  titulo('Workflows: actionlint');
-  correr('docker', ['run', '--rm', '-v', `${RAIZ}:/repo`, '-w', '/repo', IMAGENES.actionlint, '-color']);
+  return paso('Workflows: actionlint', () =>
+    correr('docker', ['run', '--rm', '-v', `${RAIZ}:/repo`, '-w', '/repo', IMAGENES.actionlint, '-color']),
+  );
 }
 
-function secretos(rangos) {
+async function secretos(rangos) {
   for (const { desde, hasta, rama } of rangos) {
-    titulo(`Secretos: TruffleHog sobre ${rama} (${desde.slice(0, 7)}..${hasta.slice(0, 7)})`);
-    if (desde === hasta) {
-      console.log('Sin commits nuevos.');
-      continue;
-    }
-    correr('docker', [
-      'run', '--rm',
-      '-v', `${RAIZ}:/repo:ro`,
-      // El repo es de otro usuario que el del contenedor: git lo rechaza sin esto.
-      '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', 'GIT_CONFIG_VALUE_0=*',
-      IMAGENES.trufflehog,
-      'git', 'file:///repo', `--since-commit=${desde}`, `--branch=${hasta}`,
-      '--results=verified,unknown', '--exclude-paths=/repo/.trufflehog-ignore', '--fail', '--no-update',
-    ]);
+    await paso(`Secretos: TruffleHog sobre ${rama} (${desde.slice(0, 7)}..${hasta.slice(0, 7)})`, async () => {
+      if (desde === hasta) {
+        log('Sin commits nuevos.');
+        return;
+      }
+      await correr('docker', [
+        'run', '--rm',
+        '-v', `${RAIZ}:/repo:ro`,
+        // El repo es de otro usuario que el del contenedor: git lo rechaza sin esto.
+        '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', 'GIT_CONFIG_VALUE_0=*',
+        IMAGENES.trufflehog,
+        'git', 'file:///repo', `--since-commit=${desde}`, `--branch=${hasta}`,
+        '--results=verified,unknown', '--exclude-paths=/repo/.trufflehog-ignore', '--fail', '--no-update',
+      ]);
+    });
   }
 }
 
-function conPostgres(accion) {
-  anda('docker', ['rm', '-f', CONTENEDOR_DB]);
-  correr('docker', [
+async function conPostgres(accion) {
+  await anda('docker', ['rm', '-f', CONTENEDOR_DB]);
+  await correr('docker', [
     'run', '-d', '--rm', '--name', CONTENEDOR_DB, '-p', `127.0.0.1:${PUERTO_DB}:5432`,
     // Base descartable, sólo en 127.0.0.1: sin contraseña, como en el CI.
     '-e', 'POSTGRES_USER=postgres', '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', '-e', 'POSTGRES_DB=trato_test',
@@ -261,58 +330,67 @@ function conPostgres(accion) {
   try {
     let lista = false;
     for (let i = 0; i < 60 && !lista; i++) {
-      lista = anda('docker', ['exec', CONTENEDOR_DB, 'pg_isready', '-U', 'postgres', '-d', 'trato_test']);
-      if (!lista) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},1000)']);
+      lista = await anda('docker', ['exec', CONTENEDOR_DB, 'pg_isready', '-U', 'postgres', '-d', 'trato_test']);
+      if (!lista) await esperar(1000);
     }
     if (!lista) throw new FallaDeVerificacion('El Postgres de prueba no arrancó.');
-    accion(`postgresql://postgres@127.0.0.1:${PUERTO_DB}/trato_test`);
+    await accion(`postgresql://postgres@127.0.0.1:${PUERTO_DB}/trato_test`);
   } finally {
-    anda('docker', ['rm', '-f', CONTENEDOR_DB]);
+    await anda('docker', ['rm', '-f', CONTENEDOR_DB]);
   }
 }
 
-function paquetes(a) {
-  if (a.api) {
-    const cwd = join(RAIZ, 'api');
-    titulo('API: Prisma, lint, tipos, tests y build');
-    correr('npx', ['prisma', 'generate'], { cwd });
-    correr('npx', ['prisma', 'validate'], { cwd });
-    correr('npm', ['run', 'lint'], { cwd });
-    // tsconfig.build.json: el código que va a producción; los specs los chequea vitest.
-    correr('npx', ['tsc', '--noEmit', '-p', 'tsconfig.build.json'], { cwd });
-    conPostgres((url) => {
-      correr('npx', ['prisma', 'migrate', 'deploy'], { cwd, env: { DATABASE_URL: url } });
-      correr('npm', ['test'], { cwd, env: { TEST_DATABASE_URL: url } });
-    });
-    correr('npm', ['run', 'build'], { cwd, env: { NODE_OPTIONS: '--max-old-space-size=4096' } });
-  }
-  if (a.web) {
-    // El `next build` corre en el build de la imagen de producción (más abajo):
-    // acá no, para no pisar el .next del servidor de desarrollo.
-    const cwd = join(RAIZ, 'web');
-    titulo('Web: lint y tipos');
-    correr('npm', ['run', 'lint'], { cwd });
+/**
+ * La API en el host. Escribe api/src/generated y api/dist, que el stack de E2E
+ * monta y reescribe (prisma generate y nest start --watch con deleteOutDir):
+ * por eso el stack arranca recién cuando esto termina.
+ */
+async function pasosDeApi() {
+  const cwd = join(RAIZ, 'api');
+  await paso('API: Prisma (generate y validate)', async () => {
+    await correr('npx', ['prisma', 'generate'], { cwd });
+    await correr('npx', ['prisma', 'validate'], { cwd });
+  });
+  await paso('API: lint (oxlint)', () => correr('npm', ['run', 'lint'], { cwd }));
+  // tsconfig.build.json: el código que va a producción; los specs los chequea vitest.
+  await paso('API: tipos', () => correr('npx', ['tsc', '--noEmit', '-p', 'tsconfig.build.json'], { cwd }));
+  await paso('API: tests (con Postgres descartable)', () =>
+    conPostgres(async (url) => {
+      await correr('npx', ['prisma', 'migrate', 'deploy'], { cwd, env: { DATABASE_URL: url } });
+      await correr('npm', ['test'], { cwd, env: { TEST_DATABASE_URL: url } });
+    }),
+  );
+  await paso('API: build', () => correr('npm', ['run', 'build'], { cwd, env: { NODE_OPTIONS: '--max-old-space-size=4096' } }));
+}
+
+async function pasosDeWeb() {
+  // El `next build` corre en el build de la imagen de producción (más abajo):
+  // acá no, para no pisar el .next del servidor de desarrollo.
+  const cwd = join(RAIZ, 'web');
+  await paso('Web: lint', () => correr('npm', ['run', 'lint'], { cwd }));
+  await paso('Web: tipos', async () => {
     // Los tipos de rutas de .next/types pueden ser de otra rama (los dejó next dev):
     // se regeneran antes, como en un checkout limpio del CI.
-    correr('npx', ['next', 'typegen'], { cwd });
-    correr('npx', ['tsc', '--noEmit'], { cwd });
-  }
-  if (a.e2e) {
-    titulo('E2E: tipos');
-    correr('npm', ['run', 'typecheck'], { cwd: join(RAIZ, 'e2e') });
-  }
+    await correr('npx', ['next', 'typegen'], { cwd });
+    await correr('npx', ['tsc', '--noEmit'], { cwd });
+  });
 }
 
-function auditoria() {
+function tiposE2e() {
+  return paso('E2E: tipos', () => correr('npm', ['run', 'typecheck'], { cwd: join(RAIZ, 'e2e') }));
+}
+
+async function auditoria() {
   for (const paquete of ['api', 'web', 'e2e']) {
     const cwd = join(RAIZ, paquete);
-    titulo(`npm audit y licencias (${paquete})`);
-    // Lo que viaja en la imagen: falla desde moderate.
-    correr('npm', ['audit', '--package-lock-only', '--omit=dev', '--audit-level=moderate'], { cwd });
-    // Todo, desde high, con las excepciones vigentes (npm audit sale con error si encuentra algo: decide el script).
-    const reporte = leer('npm', ['audit', '--package-lock-only', '--json'], { cwd, permitirFalla: true });
-    correr('node', [join(RAIZ, '.github/scripts/npm-audit-con-excepciones.mjs'), 'high'], { cwd, input: reporte });
-    correr('node', [join(RAIZ, '.github/scripts/licencias-prohibidas.mjs')], { cwd });
+    await paso(`npm audit y licencias (${paquete})`, async () => {
+      // Lo que viaja en la imagen: falla desde moderate.
+      await correr('npm', ['audit', '--package-lock-only', '--omit=dev', '--audit-level=moderate'], { cwd });
+      // Todo, desde high, con las excepciones vigentes (npm audit sale con error si encuentra algo: decide el script).
+      const reporte = await leer('npm', ['audit', '--package-lock-only', '--json'], { cwd, permitirFalla: true });
+      await correr('node', [join(RAIZ, '.github/scripts/npm-audit-con-excepciones.mjs'), 'high'], { cwd, input: reporte });
+      await correr('node', [join(RAIZ, '.github/scripts/licencias-prohibidas.mjs')], { cwd });
+    });
   }
 }
 
@@ -329,49 +407,51 @@ function objetivosDeSemgrep(archivos) {
   return objetivos.length > 200 ? null : objetivos;
 }
 
-function semgrep(archivos) {
+async function semgrep(archivos) {
   const objetivos = objetivosDeSemgrep(archivos);
   if (objetivos?.length === 0) return;
-  titulo(`Análisis estático: Semgrep (${objetivos ? `${objetivos.length} archivo(s) cambiados` : 'todo el repo'})`);
-  const salida = join(SALIDA, 'semgrep');
-  mkdirSync(salida, { recursive: true });
-  correr('docker', [
-    // safe.directory: el repo montado es de otro usuario y, sin git, Semgrep no
-    // lee el .gitignore y termina escaneando node_modules y .next.
-    'run', '--rm', '-v', `${RAIZ}:/src`, '-w', '/src',
-    '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', 'GIT_CONFIG_VALUE_0=*',
-    IMAGENES.semgrep, 'semgrep', 'scan',
-    '--config', 'p/javascript', '--config', 'p/typescript', '--config', 'p/nodejs',
-    '--config', 'p/react', '--config', 'p/github-actions',
-    '--exclude', 'api/src/generated', '--exclude', 'docs/agentes-whatsapp.html', '--exclude', '.verificar',
-    '--exclude', 'node_modules', '--exclude', '.next', '--exclude', 'dist', '--exclude', 'output',
-    '--metrics=off', '--disable-version-check', '--quiet',
-    '--json-output=.verificar/semgrep/semgrep.json',
-    ...(objetivos ?? []),
-  ]);
-  const { results = [] } = JSON.parse(readFileSync(join(salida, 'semgrep.json'), 'utf8'));
-  for (const r of results) console.log(`  ${r.extra.severity.padEnd(7)} ${r.path}:${r.start.line}  ${r.check_id}`);
-  // Igual que en el CI: WARNING/INFO quedan en el reporte; sólo ERROR frena.
-  const errores = results.filter((r) => r.extra.severity === 'ERROR').length;
-  if (errores > 0) throw new FallaDeVerificacion(`Semgrep: ${errores} hallazgo(s) ERROR (reporte en .verificar/semgrep/).`);
-  console.log('Semgrep sin hallazgos bloqueantes.');
+  await paso(`Análisis estático: Semgrep (${objetivos ? `${objetivos.length} archivo(s) cambiados` : 'todo el repo'})`, async () => {
+    const salida = join(SALIDA, 'semgrep');
+    mkdirSync(salida, { recursive: true });
+    await correr('docker', [
+      // safe.directory: el repo montado es de otro usuario y, sin git, Semgrep no
+      // lee el .gitignore y termina escaneando node_modules y .next.
+      'run', '--rm', '-v', `${RAIZ}:/src`, '-w', '/src',
+      '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', 'GIT_CONFIG_VALUE_0=*',
+      IMAGENES.semgrep, 'semgrep', 'scan',
+      '--config', 'p/javascript', '--config', 'p/typescript', '--config', 'p/nodejs',
+      '--config', 'p/react', '--config', 'p/github-actions',
+      '--exclude', 'api/src/generated', '--exclude', 'docs/agentes-whatsapp.html', '--exclude', '.verificar',
+      '--exclude', 'node_modules', '--exclude', '.next', '--exclude', 'dist', '--exclude', 'output',
+      '--metrics=off', '--disable-version-check', '--quiet',
+      '--json-output=.verificar/semgrep/semgrep.json',
+      ...(objetivos ?? []),
+    ]);
+    const { results = [] } = JSON.parse(readFileSync(join(salida, 'semgrep.json'), 'utf8'));
+    for (const r of results) log(`  ${r.extra.severity.padEnd(7)} ${r.path}:${r.start.line}  ${r.check_id}`);
+    // Igual que en el CI: WARNING/INFO quedan en el reporte; sólo ERROR frena.
+    const errores = results.filter((r) => r.extra.severity === 'ERROR').length;
+    if (errores > 0) throw new FallaDeVerificacion(`Semgrep: ${errores} hallazgo(s) ERROR (reporte en .verificar/semgrep/).`);
+    log('Semgrep sin hallazgos bloqueantes.');
+  });
 }
 
-function imagenes(a) {
+async function imagenes(a) {
   for (const servicio of ['api', 'web']) {
     if (!a[servicio]) continue;
     const imagen = `trato-${servicio}:verificar`;
-    titulo(`Imagen de producción (${servicio}): build, usuario y Grype`);
-    // --no-cache-filter prod: `apk upgrade` corre siempre (ver docs/seguridad.md, hallazgo 16).
-    correr('docker', ['build', '--target', 'prod', '--no-cache-filter', 'prod', '-t', imagen, servicio]);
-    const usuario = leer('docker', ['run', '--rm', '--entrypoint', 'id', imagen, '-un']).trim();
-    console.log(`Usuario de la imagen: ${usuario}`);
-    if (usuario === 'root') throw new FallaDeVerificacion(`La imagen de ${servicio} corre como root.`);
-    correr('docker', [
-      'run', '--rm', '-v', '/var/run/docker.sock:/var/run/docker.sock',
-      '-v', 'trato-verificar-grype:/root/.cache/grype',
-      IMAGENES.grype, `docker:${imagen}`, '--only-fixed', '--fail-on', 'high',
-    ]);
+    await paso(`Imagen de producción (${servicio}): build, usuario y Grype`, async () => {
+      // --no-cache-filter prod: `apk upgrade` corre siempre (ver docs/seguridad.md, hallazgo 16).
+      await correr('docker', ['build', '--target', 'prod', '--no-cache-filter', 'prod', '-t', imagen, servicio]);
+      const usuario = (await leer('docker', ['run', '--rm', '--entrypoint', 'id', imagen, '-un'])).trim();
+      log(`Usuario de la imagen: ${usuario}`);
+      if (usuario === 'root') throw new FallaDeVerificacion(`La imagen de ${servicio} corre como root.`);
+      await correr('docker', [
+        'run', '--rm', '-v', '/var/run/docker.sock:/var/run/docker.sock',
+        '-v', 'trato-verificar-grype:/root/.cache/grype',
+        IMAGENES.grype, `docker:${imagen}`, '--only-fixed', '--fail-on', 'high',
+      ]);
+    });
   }
 }
 
@@ -396,87 +476,141 @@ function asegurarEnvDeApi() {
   return () => rmSync(ruta, { force: true });
 }
 
+/** Devuelve si ZAP no encontró alertas nuevas. */
 function zap(destino, nombre) {
-  const salida = join(SALIDA, 'zap');
-  mkdirSync(salida, { recursive: true });
-  // En Linux ZAP (uid 1000) tiene que poder escribir la carpeta montada.
-  if (ES_LINUX) chmodSync(salida, 0o777);
-  // En Linux el contenedor ve los puertos del host con --network host; en
-  // Docker Desktop (Windows/Mac) se llega por host.docker.internal.
-  const red = ES_LINUX ? ['--network', 'host'] : ['--add-host', 'host.docker.internal:host-gateway'];
-  const host = ES_LINUX ? 'localhost' : 'host.docker.internal';
-  titulo(`OWASP ZAP baseline: ${nombre}`);
-  // Escaneo pasivo: araña y mira respuestas, no ataca. Sin -I, un WARN o FAIL que no esté en rules.tsv falla.
-  return correr(
-    'docker',
-    [
-      'run', '--rm', ...red,
-      '-v', `${join(RAIZ, '.zap')}:/zap/wrk/.zap:ro`,
-      '-v', `${salida}:/zap/wrk/out:rw`,
-      IMAGENES.zap, 'zap-baseline.py',
-      '-t', `http://${host}:${destino}`,
-      '-c', '.zap/rules.tsv', '-a', '-m', '3',
-      '-r', `out/${nombre}.html`, '-J', `out/${nombre}.json`,
-    ],
-    { permitirFalla: true },
-  );
+  return paso(`OWASP ZAP baseline: ${nombre}`, async () => {
+    const salida = join(SALIDA, 'zap');
+    mkdirSync(salida, { recursive: true });
+    // En Linux ZAP (uid 1000) tiene que poder escribir la carpeta montada.
+    if (ES_LINUX) chmodSync(salida, 0o777);
+    // En Linux el contenedor ve los puertos del host con --network host; en
+    // Docker Desktop (Windows/Mac) se llega por host.docker.internal.
+    const red = ES_LINUX ? ['--network', 'host'] : ['--add-host', 'host.docker.internal:host-gateway'];
+    const host = ES_LINUX ? 'localhost' : 'host.docker.internal';
+    // Escaneo pasivo: araña y mira respuestas, no ataca. Sin -I, un WARN o FAIL que no esté en rules.tsv falla.
+    const estado = await correr(
+      'docker',
+      [
+        'run', '--rm', ...red,
+        '-v', `${join(RAIZ, '.zap')}:/zap/wrk/.zap:ro`,
+        '-v', `${salida}:/zap/wrk/out:rw`,
+        IMAGENES.zap, 'zap-baseline.py',
+        '-t', `http://${host}:${destino}`,
+        '-c', '.zap/rules.tsv', '-a', '-m', '3',
+        '-r', `out/${nombre}.html`, '-J', `out/${nombre}.json`,
+      ],
+      { permitirFalla: true },
+    );
+    if (estado !== 0) throw new FallaDeVerificacion(`ZAP (${nombre}) encontró alertas nuevas (reportes en .verificar/zap/).`);
+  });
 }
 
-function e2eYZap({ sinE2e }) {
-  if (sinE2e) {
-    console.log('\nE2E y ZAP salteados (--sin-e2e).');
-    return;
-  }
+/**
+ * El stack de compose, los E2E y ZAP. Las imágenes se construyen apenas
+ * arranca la verificación; el stack se levanta cuando `puedeArrancar` se
+ * cumple (la API del host ya terminó de escribir src/generated y dist).
+ */
+async function e2eYZap(puedeArrancar) {
+  const e2e = join(RAIZ, 'e2e');
   const limpiarEnv = asegurarEnvDeApi();
   try {
-    titulo('Stack de E2E (docker compose)');
+    await paso('Stack de E2E: build de imágenes', async () => {
+      await correr('docker', [...COMPOSE_E2E, 'build']);
+      await correr('npx', ['playwright', 'install', 'chromium'], { cwd: e2e });
+    });
+    await puedeArrancar;
     // Sin --wait: la API de este stack corre en modo dev (generate + migrate +
     // start:dev) y su healthcheck la da por caída antes de que termine de
     // arrancar. global-setup.ts de los E2E espera a la API, el front y los stubs.
-    correr('docker', [...COMPOSE_E2E, 'up', '--build', '-d']);
-    titulo('E2E: Playwright');
-    const e2e = join(RAIZ, 'e2e');
-    if (!existsSync(join(e2e, 'node_modules'))) correr('npm', ['ci'], { cwd: e2e });
-    correr('npx', ['playwright', 'install', 'chromium'], { cwd: e2e });
+    await paso('Stack de E2E: up', () => correr('docker', [...COMPOSE_E2E, 'up', '-d']));
+    // E2E y ZAP a la vez contra el mismo stack; cada uno termina aunque el otro falle.
     // Con CI=true y sin --workers, Playwright usa la mitad de los núcleos: en una
     // máquina de 16 son 8 workers contra un front en modo dev, que compila cada
     // ruta la primera vez y deja páginas en "Cargando…" hasta el timeout.
-    const estadoE2e = correr('npm', ['run', 'e2e', '--', '--workers=4'], { cwd: e2e, env: { CI: 'true' }, permitirFalla: true });
-    // ZAP corre igual aunque falle algún E2E, para tener los dos resultados de una vez.
-    const estadoFront = zap('3100', 'front');
-    const estadoApi = zap('4100', 'api');
-    if (estadoE2e !== 0) {
-      lanzar('docker', [...COMPOSE_E2E, 'logs', '--no-color', '--tail=100', 'api'], { cwd: RAIZ, stdio: 'inherit' });
-      throw new FallaDeVerificacion('Fallaron los E2E (reporte: cd e2e && npm run e2e:reporte).');
-    }
-    if (estadoFront !== 0 || estadoApi !== 0) throw new FallaDeVerificacion('ZAP encontró alertas nuevas (reportes en .verificar/zap/).');
+    const resultados = await Promise.allSettled([
+      paso('E2E: Playwright', async () => {
+        const estado = await correr('npm', ['run', 'e2e', '--', '--workers=4'], { cwd: e2e, env: { CI: 'true' }, permitirFalla: true });
+        if (estado === 0) return;
+        log((await leer('docker', [...COMPOSE_E2E, 'logs', '--no-color', '--tail=100', 'api'], { permitirFalla: true })).trimEnd());
+        throw new FallaDeVerificacion('Fallaron los E2E (reporte: cd e2e && npm run e2e:reporte).');
+      }),
+      zap('3100', 'front'),
+      zap('4100', 'api'),
+    ]);
+    const fallas = resultados.filter((r) => r.status === 'rejected').map((r) => r.reason);
+    if (fallas.length > 0) throw new FallaDeVerificacion(fallas.map((f) => f.message).join('\n'));
   } finally {
-    titulo('Bajando el stack de E2E');
-    lanzar('docker', [...COMPOSE_E2E, 'down', '-v'], { cwd: RAIZ, stdio: 'inherit' });
+    await paso('Stack de E2E: down', () => correr('docker', [...COMPOSE_E2E, 'down', '-v'], { permitirFalla: true }));
     limpiarEnv();
   }
 }
 
 function dockerDisponible() {
-  if (!anda('docker', ['info'])) {
+  if (leerSync('docker', ['info'], { permitirFalla: true }).status !== 0) {
     throw new FallaDeVerificacion('Docker no responde: abrí Docker Desktop (o salteá con git push --no-verify).');
   }
 }
 
 // ---------------------------------------------------------------- principal
 
-function verificacionCompleta({ a, rangos, archivos, sinE2e }) {
+/**
+ * Tres carriles en paralelo; dentro de cada uno, en orden:
+ *   API:   Prisma → lint → tipos → tests → build   (después arranca el stack)
+ *   Stack: build de imágenes → (espera a la API) → up → E2E ‖ ZAP front ‖ ZAP api → down
+ *   Resto: secretos → actionlint → web → tipos de e2e → audit → Semgrep → imágenes de prod
+ * Si falla la API, el stack no se levanta: los E2E correrían contra otro código.
+ */
+async function verificacionCompleta({ a, rangos, archivos, sinE2e }) {
   dockerDisponible();
-  secretos(rangos);
-  if (a.workflows) actionlint();
-  paquetes(a);
-  auditoria();
-  if (a.codigo) semgrep(archivos);
-  imagenes(a);
-  if (a.stack) e2eYZap({ sinE2e });
+  // Antes de arrancar: el carril de tipos de e2e y Playwright usan el mismo node_modules.
+  if ((a.e2e || a.stack) && !existsSync(join(RAIZ, 'e2e', 'node_modules'))) {
+    await paso('E2E: dependencias', () => correr('npm', ['ci'], { cwd: join(RAIZ, 'e2e') }));
+  }
+  enVivo = false;
+
+  const carrilApi = a.api ? pasosDeApi() : Promise.resolve();
+  // El stack sólo espera a la API; su falla ya se cuenta en el carril de la API.
+  const apiLista = carrilApi.then(
+    () => {},
+    () => {
+      throw new FallaDeVerificacion('Stack de E2E no levantado: falló la verificación de la API.');
+    },
+  );
+  apiLista.catch(() => {});
+
+  let carrilStack = Promise.resolve();
+  if (a.stack && !sinE2e) carrilStack = e2eYZap(apiLista);
+  else if (a.stack) console.log('\nE2E y ZAP salteados (--sin-e2e).');
+
+  const carrilResto = (async () => {
+    await secretos(rangos);
+    if (a.workflows) await actionlint();
+    if (a.web) await pasosDeWeb();
+    if (a.e2e) await tiposE2e();
+    await auditoria();
+    if (a.codigo) await semgrep(archivos);
+    await imagenes(a);
+  })();
+
+  const resultados = await Promise.allSettled([carrilApi, carrilStack, carrilResto]);
+  const fallas = resultados.filter((r) => r.status === 'rejected').map((r) => r.reason);
+  for (const falla of fallas) if (!(falla instanceof FallaDeVerificacion)) throw falla;
+  if (fallas.length > 0) throw new FallaDeVerificacion(fallas.map((f) => f.message).join('\n'));
 }
 
-function main() {
+function imprimirResumen(inicio) {
+  if (resumen.length < 2) return;
+  const total = Date.now() - inicio;
+  const enCola = resumen.reduce((suma, p) => suma + p.ms, 0);
+  console.log('\nTiempos por paso:');
+  for (const { nombre, ms, ok } of [...resumen].sort((x, y) => y.ms - x.ms)) {
+    console.log(`  ${ok ? '✔' : '✖'} ${minutos(ms).padStart(8)}  ${nombre}`);
+  }
+  // Los pasos E2E y ZAP se solapan entre sí, así que la suma es una cota de lo que tardaría en cola.
+  console.log(`  Suma de los pasos: ${minutos(enCola)} · tiempo real: ${minutos(total)}`);
+}
+
+async function main() {
   const args = process.argv.slice(2);
   const modo = args[0] === 'rapido' ? 'rapido' : 'completo';
   const esHook = args.includes('--hook');
@@ -493,18 +627,21 @@ function main() {
     return;
   }
 
-  if (modo === 'rapido') {
-    if (a.workflows) dockerDisponible();
-    lintRapido(a);
-  } else {
-    verificacionCompleta({ a, rangos, archivos, sinE2e });
+  try {
+    if (modo === 'rapido') {
+      if (a.workflows) dockerDisponible();
+      await lintRapido(a);
+    } else {
+      await verificacionCompleta({ a, rangos, archivos, sinE2e });
+    }
+  } finally {
+    if (modo === 'completo') imprimirResumen(inicio);
   }
-  const minutos = ((Date.now() - inicio) / 60000).toFixed(1);
-  console.log(`\n\x1b[1;32m✔ Verificación ${modo} OK (${minutos} min)\x1b[0m`);
+  console.log(`\n\x1b[1;32m✔ Verificación ${modo} OK (${minutos(Date.now() - inicio)})\x1b[0m`);
 }
 
 try {
-  main();
+  await main();
 } catch (e) {
   if (!(e instanceof FallaDeVerificacion)) throw e;
   console.error(`\n\x1b[1;31m✖ ${e.message}\x1b[0m`);
