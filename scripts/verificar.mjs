@@ -23,9 +23,9 @@
 // Las herramientas corren en contenedores con versión fija: no hay que
 // instalar nada más que Node y Docker. Se salta todo con `git push --no-verify`.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
 
 const RAIZ = resolve(import.meta.dirname, '..');
 const SALIDA = join(RAIZ, '.verificar');
@@ -84,15 +84,45 @@ function titulo(texto) {
 }
 
 /**
- * npm y npx son .cmd en Windows y sólo arrancan por la shell: van como una
- * línea (los argumentos son fijos de este script, sin datos de afuera). El
- * resto (docker, git, node) corre directo, sin shell.
+ * Lanza un comando por su ruta absoluta. npm y npx son .cmd en Windows y sólo
+ * arrancan por la shell: van como una línea (los argumentos son fijos de este
+ * script, sin datos de afuera). El resto corre directo, sin shell.
  */
 function lanzar(comando, args, opciones) {
-  if (ES_WINDOWS && (comando === 'npm' || comando === 'npx')) {
-    return spawnSync([comando, ...args].join(' '), { ...opciones, shell: true });
+  const ruta = ejecutable(comando);
+  if (/\.(cmd|bat)$/i.test(ruta)) {
+    return spawnSync([`"${ruta}"`, ...args].join(' '), { ...opciones, shell: true });
   }
-  return spawnSync(comando, args, opciones);
+  return spawnSync(ruta, args, opciones);
+}
+
+/** Corre un comando sin mostrar nada y devuelve si terminó bien. */
+function anda(comando, args, opciones = {}) {
+  return lanzar(comando, args, { stdio: 'ignore', ...opciones }).status === 0;
+}
+
+const RUTAS = new Map();
+
+/**
+ * Ruta absoluta de un ejecutable, buscada sólo en las entradas absolutas del
+ * PATH (nunca en el directorio actual ni en rutas relativas), para no correr
+ * un `git` o `docker` plantado en el repo.
+ */
+function ejecutable(nombre) {
+  if (RUTAS.has(nombre)) return RUTAS.get(nombre);
+  const clave = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  const extensiones = ES_WINDOWS ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean) : [''];
+  for (const carpeta of (process.env[clave] ?? '').split(delimiter)) {
+    if (!isAbsolute(carpeta)) continue;
+    for (const extension of extensiones) {
+      const ruta = join(carpeta, `${nombre}${extension.toLowerCase()}`);
+      if (resuelve(ruta)) {
+        RUTAS.set(nombre, ruta);
+        return ruta;
+      }
+    }
+  }
+  throw new FallaDeVerificacion(`No encontré ${nombre} en el PATH.`);
 }
 
 /** Corre un comando mostrando su salida; si falla, corta la verificación. */
@@ -121,7 +151,7 @@ function git(...args) {
 }
 
 function refExiste(ref) {
-  return spawnSync('git', ['rev-parse', '--verify', '--quiet', ref], { cwd: RAIZ }).status === 0;
+  return anda('git', ['rev-parse', '--verify', '--quiet', ref], { cwd: RAIZ });
 }
 
 /** La base contra la que se compara una rama nueva: develop de GitHub, o main si no está. */
@@ -221,7 +251,7 @@ function secretos(rangos) {
 }
 
 function conPostgres(accion) {
-  spawnSync('docker', ['rm', '-f', CONTENEDOR_DB], { stdio: 'ignore' });
+  anda('docker', ['rm', '-f', CONTENEDOR_DB]);
   correr('docker', [
     'run', '-d', '--rm', '--name', CONTENEDOR_DB, '-p', `127.0.0.1:${PUERTO_DB}:5432`,
     // Base descartable, sólo en 127.0.0.1: sin contraseña, como en el CI.
@@ -231,13 +261,13 @@ function conPostgres(accion) {
   try {
     let lista = false;
     for (let i = 0; i < 60 && !lista; i++) {
-      lista = spawnSync('docker', ['exec', CONTENEDOR_DB, 'pg_isready', '-U', 'postgres', '-d', 'trato_test'], { stdio: 'ignore' }).status === 0;
+      lista = anda('docker', ['exec', CONTENEDOR_DB, 'pg_isready', '-U', 'postgres', '-d', 'trato_test']);
       if (!lista) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},1000)']);
     }
     if (!lista) throw new FallaDeVerificacion('El Postgres de prueba no arrancó.');
     accion(`postgresql://postgres@127.0.0.1:${PUERTO_DB}/trato_test`);
   } finally {
-    spawnSync('docker', ['rm', '-f', CONTENEDOR_DB], { stdio: 'ignore' });
+    anda('docker', ['rm', '-f', CONTENEDOR_DB]);
   }
 }
 
@@ -370,7 +400,7 @@ function zap(destino, nombre) {
   const salida = join(SALIDA, 'zap');
   mkdirSync(salida, { recursive: true });
   // En Linux ZAP (uid 1000) tiene que poder escribir la carpeta montada.
-  if (ES_LINUX) spawnSync('chmod', ['777', salida]);
+  if (ES_LINUX) chmodSync(salida, 0o777);
   // En Linux el contenedor ve los puertos del host con --network host; en
   // Docker Desktop (Windows/Mac) se llega por host.docker.internal.
   const red = ES_LINUX ? ['--network', 'host'] : ['--add-host', 'host.docker.internal:host-gateway'];
@@ -416,24 +446,35 @@ function e2eYZap({ sinE2e }) {
     const estadoFront = zap('3100', 'front');
     const estadoApi = zap('4100', 'api');
     if (estadoE2e !== 0) {
-      spawnSync('docker', [...COMPOSE_E2E, 'logs', '--no-color', '--tail=100', 'api'], { cwd: RAIZ, stdio: 'inherit' });
+      lanzar('docker', [...COMPOSE_E2E, 'logs', '--no-color', '--tail=100', 'api'], { cwd: RAIZ, stdio: 'inherit' });
       throw new FallaDeVerificacion('Fallaron los E2E (reporte: cd e2e && npm run e2e:reporte).');
     }
     if (estadoFront !== 0 || estadoApi !== 0) throw new FallaDeVerificacion('ZAP encontró alertas nuevas (reportes en .verificar/zap/).');
   } finally {
     titulo('Bajando el stack de E2E');
-    spawnSync('docker', [...COMPOSE_E2E, 'down', '-v'], { cwd: RAIZ, stdio: 'inherit' });
+    lanzar('docker', [...COMPOSE_E2E, 'down', '-v'], { cwd: RAIZ, stdio: 'inherit' });
     limpiarEnv();
   }
 }
 
 function dockerDisponible() {
-  if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) {
+  if (!anda('docker', ['info'])) {
     throw new FallaDeVerificacion('Docker no responde: abrí Docker Desktop (o salteá con git push --no-verify).');
   }
 }
 
 // ---------------------------------------------------------------- principal
+
+function verificacionCompleta({ a, rangos, archivos, sinE2e }) {
+  dockerDisponible();
+  secretos(rangos);
+  if (a.workflows) actionlint();
+  paquetes(a);
+  auditoria();
+  if (a.codigo) semgrep(archivos);
+  imagenes(a);
+  if (a.stack) e2eYZap({ sinE2e });
+}
 
 function main() {
   const args = process.argv.slice(2);
@@ -456,14 +497,7 @@ function main() {
     if (a.workflows) dockerDisponible();
     lintRapido(a);
   } else {
-    dockerDisponible();
-    secretos(rangos);
-    if (a.workflows) actionlint();
-    paquetes(a);
-    auditoria();
-    if (a.codigo) semgrep(archivos);
-    imagenes(a);
-    if (a.stack) e2eYZap({ sinE2e });
+    verificacionCompleta({ a, rangos, archivos, sinE2e });
   }
   const minutos = ((Date.now() - inicio) / 60000).toFixed(1);
   console.log(`\n\x1b[1;32m✔ Verificación ${modo} OK (${minutos} min)\x1b[0m`);
