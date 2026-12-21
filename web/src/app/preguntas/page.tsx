@@ -74,7 +74,10 @@ function etiquetaCorta(texto: string): string {
   const corte = texto.slice(0, MAX_CARACTERES_ALCANCE);
   const ultimoEspacio = corte.lastIndexOf(" ");
   const base = ultimoEspacio > MAX_CARACTERES_ALCANCE / 2 ? corte.slice(0, ultimoEspacio) : corte;
-  return `${base.replace(/[\s,]+$/, "")}…`;
+  // Saca comas y espacios del final para que no quede "Sillón, …".
+  let fin = base.length;
+  while (fin > 0 && (base[fin - 1] === "," || base[fin - 1].trim() === "")) fin--;
+  return `${base.slice(0, fin)}…`;
 }
 
 function Preguntas() {
