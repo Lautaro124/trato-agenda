@@ -676,7 +676,9 @@ export default function PrivacidadPage() {
               <Fuerte>Apps de IA conectadas:</Fuerte> la conexión queda hasta que la desconectás desde
               Configuración, y se borra 30 días después. Las claves de acceso vencen a la hora y las de
               renovación a los 30 días sin uso; un pedido de conexión que no aprobaste se borra a los
-              10 minutos.
+              10 minutos. Cuando una app sin confirmación propia te pide confirmar un cambio por un link de
+              Trato, guardamos la descripción de ese cambio hasta una hora después de que vence el link (a los
+              10 minutos).
             </Punto>
             <Punto>
               <Fuerte>Tu cuenta:</Fuerte> mientras la tengas abierta.

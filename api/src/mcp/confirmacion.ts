@@ -4,8 +4,9 @@
  * elicitation (`inputRequired`, protocolo MCP 2026-07-28) y la app de IA le
  * muestra al usuario un formulario que el modelo no puede contestar por él.
  *
- * - Si la app no declara que sabe preguntar (`elicitation`), la herramienta no
- *   hace nada y lo explica. Nunca se cambia algo sin confirmación.
+ * - Si la app no sabe preguntar (no declara `elicitation`, o es Codex), se pide
+ *   por un link de Trato (aprobaciones.service.ts). Nunca se cambia algo sin
+ *   confirmación.
  * - La confirmación vale sólo para la misma cuenta, la misma herramienta y los
  *   mismos argumentos: `requestState` lleva un HMAC de eso (con una subclave de
  *   TOKEN_ENCRYPTION_KEY) y vuelve por la app, así que se trata como dato del
@@ -18,6 +19,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import {
   acceptedContent,
   CLIENT_CAPABILITIES_META_KEY,
+  CLIENT_INFO_META_KEY,
   inputRequired,
   inputResponse,
   type ClientCapabilities,
@@ -36,10 +38,6 @@ export const CLAVE_CONFIRMACION = 'confirmar';
 
 /** Largo máximo del texto que ve el usuario en el formulario de confirmación. */
 export const LARGO_MAX_MENSAJE = 900;
-
-export const SIN_SOPORTE =
-  'No hice ningún cambio: esta app de IA no le puede pedir confirmación al usuario desde Trato, y Trato no cambia nada sin ' +
-  'esa confirmación. Contale al usuario que puede hacer el cambio desde tratoagenda.com o usar una app que soporte confirmaciones (elicitation).';
 
 export const RECHAZADA = 'El usuario no lo confirmó: no hice ningún cambio. No lo vuelvas a intentar salvo que te lo pida.';
 
@@ -93,7 +91,55 @@ export function puedePreguntar(ctx: Pick<ServerContext, 'mcpReq'>): boolean {
   return Object.keys(elicitation).length === 0 || elicitation.form !== undefined;
 }
 
-function recortar(texto: string): string {
+/**
+ * Cómo se le pide la confirmación al usuario:
+ * - `nativo`: formulario de la app (elicitation, protocolo 2026-07-28).
+ * - `enlace`: un link de aprobación en Trato, con la sesión del dueño. Para
+ *   las apps que no declaran elicitation y para Codex, que aunque la declare
+ *   no la muestra en todas sus políticas de aprobación.
+ *
+ * Esto sólo elige el camino: los dos exigen que el usuario confirme. Una app
+ * que dice ser Codex sin serlo sólo consigue el camino del link, que también
+ * pide confirmación; nunca se saltea.
+ */
+export type ModoConfirmacion = 'nativo' | 'enlace';
+
+/** "codex-mcp-client", "Codex", "codex-cli/0.179"…: así se presenta Codex. */
+const PATRON_CODEX = /(^|[^a-z0-9])codex([^a-z0-9]|$)/i;
+
+export type SenalesCliente = {
+  /** `client_name` que registró la app por OAuth (RFC 7591). */
+  nombreOAuth?: string | null;
+  /** `clientInfo.name` del pedido MCP, si lo trae. */
+  clientInfo?: string | null;
+  userAgent?: string | null;
+};
+
+export function esCodex(senales: SenalesCliente): boolean {
+  return [senales.nombreOAuth, senales.clientInfo, senales.userAgent].some(
+    (valor) => typeof valor === 'string' && PATRON_CODEX.test(valor.slice(0, 200)),
+  );
+}
+
+/** Las señales que trae un pedido MCP: `clientInfo` del envelope (2026-07-28) y el User-Agent. */
+export function senalesDelPedido(ctx: Pick<ServerContext, 'mcpReq'> & { http?: { req?: Request } }): SenalesCliente {
+  const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined;
+  const info = envelope?.[CLIENT_INFO_META_KEY] as { name?: unknown } | undefined;
+  return {
+    clientInfo: typeof info?.name === 'string' ? info.name : null,
+    userAgent: ctx.http?.req?.headers.get('user-agent') ?? null,
+  };
+}
+
+export function modoDeConfirmacion(
+  ctx: Pick<ServerContext, 'mcpReq'> & { http?: { req?: Request } },
+  nombreOAuth: string | null | undefined,
+): ModoConfirmacion {
+  if (esCodex({ ...senalesDelPedido(ctx), nombreOAuth })) return 'enlace';
+  return puedePreguntar(ctx) ? 'nativo' : 'enlace';
+}
+
+export function recortar(texto: string): string {
   return texto.length <= LARGO_MAX_MENSAJE ? texto : `${texto.slice(0, LARGO_MAX_MENSAJE - 1)}…`;
 }
 

@@ -19,6 +19,7 @@ import { ProductosService } from '../comercio/productos.service.js';
 import type { Env } from '../config/env.js';
 import type { User } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { AprobacionesService } from './aprobaciones.service.js';
 import { CLAVE_CONFIRMACION, Confirmaciones } from './confirmacion.js';
 import { construirServidor, type DependenciasHerramientas } from './herramientas.js';
 import { ErrorAutorizacion, ErrorOAuth, OAuthService } from './oauth.service.js';
@@ -41,11 +42,14 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
   let dueno: User;
   let deAgenda: User;
   let clientId: string;
+  let config: ConfigService<Env, true>;
 
   beforeAll(async () => {
     prisma = crearPrismaDePrueba();
     await prisma.$connect();
-    const config = { get: (clave: string) => (clave === 'API_PUBLIC_URL' ? API : '') } as unknown as ConfigService<Env, true>;
+    config = {
+      get: (clave: string) => ({ API_PUBLIC_URL: API, FRONTEND_URL: 'https://web.trato.test' })[clave] ?? '',
+    } as unknown as ConfigService<Env, true>;
     oauth = new OAuthService(prisma, config);
     productos = new ProductosService(prisma, new IndexadorService(prisma, embeddingsApagados));
     dueno = await crearUsuarioDePrueba(prisma);
@@ -148,9 +152,10 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
       promociones: new PromocionesService(prisma),
       condiciones: new CondicionesPagoService(prisma),
       confirmaciones: new Confirmaciones('ab'.repeat(32)),
+      aprobaciones: new AprobacionesService(prisma, config),
       descargarFoto: () => Promise.reject(new Error('sin red en los tests')),
     };
-    const handler = createMcpHandler(() => construirServidor(deps, acceso!.userId, acceso!.scopes));
+    const handler = createMcpHandler(() => construirServidor(deps, acceso!));
     type Respuesta = {
       result?: { tools?: Array<{ name: string }>; content?: Array<{ text: string }>; isError?: boolean; requestState?: string };
     };
@@ -250,6 +255,46 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
     expect(JSON.parse(resumen.result!.content![0].text).promociones).toEqual([expect.objectContaining({ id: creada.id })]);
     // Otra cuenta no la ve.
     expect(await new DescuentosService(prisma).listar(deAgenda.id)).toEqual([]);
+  });
+
+  it('la confirmación por link: sólo el dueño la aprueba, una vez, y para esos argumentos', async () => {
+    const tokens = await conectar();
+    const acceso = (await oauth.verificarAcceso(tokens.access_token))!;
+    const aprobaciones = new AprobacionesService(prisma, config);
+    const producto = await productos.crear(dueno.id, { codigo: 'LINK-1', nombre: 'Mate de calabaza', precioCentavos: 1000, stock: 2 } as never);
+    const pedido = {
+      userId: dueno.id,
+      conexionId: acceso.conexionId,
+      herramienta: 'eliminar_producto',
+      args: { id: producto.id },
+      mensaje: () => '¿Dar de baja “Mate de calabaza”?',
+    };
+
+    const primera = await aprobaciones.revisar(pedido);
+    expect(primera.estado).toBe('pendiente');
+    const url = (primera as { url: string }).url;
+    expect(url).toMatch(/^https:\/\/web\.trato\.test\/confirmar\/[A-Za-z0-9_-]{32}$/);
+    const id = url.split('/').pop()!;
+    // Pedirla de nuevo devuelve el mismo link, no otro.
+    expect(await aprobaciones.revisar(pedido)).toMatchObject({ estado: 'pendiente', url });
+
+    // Otra cuenta y los miembros no la ven ni la aprueban.
+    await expect(aprobaciones.detalle(deAgenda.id, false, id)).rejects.toMatchObject({ status: 404 });
+    await expect(aprobaciones.aprobar(dueno.id, true, id)).rejects.toMatchObject({ status: 403 });
+    expect(await aprobaciones.detalle(dueno.id, false, id)).toMatchObject({ app: 'Claude', estado: 'pendiente' });
+
+    expect(await aprobaciones.aprobar(dueno.id, false, id)).toMatchObject({ estado: 'aprobada' });
+    await expect(aprobaciones.rechazar(dueno.id, false, id)).rejects.toMatchObject({ status: 410 });
+
+    // Otros argumentos no la usan; los mismos, una sola vez.
+    expect((await aprobaciones.revisar({ ...pedido, args: { id: 'otro' } })).estado).toBe('pendiente');
+    expect(await aprobaciones.revisar(pedido)).toEqual({ estado: 'confirmada' });
+    expect((await aprobaciones.revisar(pedido)).estado).toBe('pendiente');
+
+    // Con la conexión cortada ya no se puede aprobar lo que quedó pendiente.
+    const otra = (await aprobaciones.revisar({ ...pedido, herramienta: 'editar_producto' })) as { url: string };
+    await oauth.desconectar(dueno.id, acceso.conexionId);
+    await expect(aprobaciones.aprobar(dueno.id, false, otra.url.split('/').pop()!)).rejects.toMatchObject({ status: 410 });
   });
 
   it('el refresco rota y reusar uno viejo corta la conexión', async () => {

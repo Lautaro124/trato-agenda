@@ -66,7 +66,15 @@ export type RespuestaTokens = {
   scope: string;
 };
 
-export type AccesoVerificado = { conexionId: string; userId: string; clientId: string; scopes: string[]; expiraAt: Date };
+export type AccesoVerificado = {
+  conexionId: string;
+  userId: string;
+  clientId: string;
+  /** El `client_name` que registró la app (lo pone ella: sirve para elegir cómo confirmar, no para autorizar). */
+  nombreCliente: string;
+  scopes: string[];
+  expiraAt: Date;
+};
 
 export type DetalleSolicitud = { app: string; dominio: string; scopes: string[] };
 
@@ -345,6 +353,7 @@ export class OAuthService implements OnModuleInit, OnModuleDestroy {
       conexionId: conexion.id,
       userId: conexion.userId,
       clientId: conexion.cliente.clientId,
+      nombreCliente: conexion.cliente.nombre,
       scopes: conexion.scopes,
       expiraAt: fila.expiraAt,
     };
@@ -414,6 +423,7 @@ export class OAuthService implements OnModuleInit, OnModuleDestroy {
       const ahora = new Date();
       const haceUnDia = new Date(ahora.getTime() - 24 * 60 * 60 * 1000);
       await this.prisma.solicitudOAuth.deleteMany({ where: { expiraAt: { lt: sumarMinutos(ahora, -60) } } });
+      await this.prisma.aprobacionMcp.deleteMany({ where: { expiraAt: { lt: sumarMinutos(ahora, -60) } } });
       await this.prisma.tokenConexionIA.deleteMany({ where: { expiraAt: { lt: haceUnDia } } });
       await this.prisma.tokenConexionIA.deleteMany({ where: { usadoAt: { lt: haceUnDia } } });
       await this.prisma.conexionIA.deleteMany({ where: { revocadaAt: { lt: sumarMinutos(ahora, -30 * 24 * 60) } } });
