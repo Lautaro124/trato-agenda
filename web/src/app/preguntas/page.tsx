@@ -62,8 +62,19 @@ async function todosLosProductos(): Promise<ProductoElegible[]> {
 
 function etiquetaDeAlcance(pregunta: PreguntaPedido, porId: Map<string, ProductoElegible>): string {
   if (pregunta.alcance === "global") return "Todos los pedidos";
-  const nombres = pregunta.productos.map((id) => porId.get(id)?.nombre ?? "Producto que ya no está");
-  return nombres.length <= 2 ? nombres.join(", ") : `${nombres.slice(0, 2).join(", ")} y ${nombres.length - 2} más`;
+  return pregunta.productos.map((id) => porId.get(id)?.nombre ?? "Producto que ya no está").join(", ");
+}
+
+// Tope de la etiqueta de productos en la lista: más allá se corta con "…" y el
+// detalle completo queda en el tooltip.
+const MAX_CARACTERES_ALCANCE = 40;
+
+function etiquetaCorta(texto: string): string {
+  if (texto.length <= MAX_CARACTERES_ALCANCE) return texto;
+  const corte = texto.slice(0, MAX_CARACTERES_ALCANCE);
+  const ultimoEspacio = corte.lastIndexOf(" ");
+  const base = ultimoEspacio > MAX_CARACTERES_ALCANCE / 2 ? corte.slice(0, ultimoEspacio) : corte;
+  return `${base.replace(/[\s,]+$/, "")}…`;
 }
 
 function Preguntas() {
@@ -277,12 +288,13 @@ function Preguntas() {
                         </span>
                         <span className="flex flex-wrap gap-1.5">
                           <span
+                            title={pregunta.alcance === "global" ? undefined : etiquetaDeAlcance(pregunta, porId)}
                             className={cn(
-                              "rounded-full px-2 py-0.5 text-[12px] font-semibold",
+                              "max-w-full truncate rounded-full px-2 py-0.5 text-[12px] font-semibold",
                               pregunta.alcance === "global" ? "bg-accent-subtle text-success-text" : "bg-sunken text-ink-secondary",
                             )}
                           >
-                            {etiquetaDeAlcance(pregunta, porId)}
+                            {etiquetaCorta(etiquetaDeAlcance(pregunta, porId))}
                           </span>
                           {pregunta.tipo === "texto" && (
                             <span className="rounded-full bg-sunken px-2 py-0.5 text-[12px] font-semibold text-ink-secondary">
