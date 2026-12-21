@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { EditorPregunta, type ProductoElegible } from "@/components/preguntas/EditorPregunta";
-import { VistaPrevia } from "@/components/preguntas/VistaPrevia";
 import { Button } from "@/components/ui/Button";
+import { PaginadoLista, usePaginado } from "@/components/ui/PaginadoLista";
 import { useAvisos } from "@/components/ui/Avisos";
 import { cn } from "@/lib/cn";
 import {
@@ -60,24 +60,14 @@ async function todosLosProductos(): Promise<ProductoElegible[]> {
   return productos;
 }
 
-function etiquetaDeAlcance(pregunta: PreguntaPedido, porId: Map<string, ProductoElegible>): string {
-  if (pregunta.alcance === "global") return "Todos los pedidos";
-  return pregunta.productos.map((id) => porId.get(id)?.nombre ?? "Producto que ya no está").join(", ");
-}
-
-// Tope de la etiqueta de productos en la lista: más allá se corta con "…" y el
-// detalle completo queda en el tooltip.
-const MAX_CARACTERES_ALCANCE = 40;
-
-function etiquetaCorta(texto: string): string {
-  if (texto.length <= MAX_CARACTERES_ALCANCE) return texto;
-  const corte = texto.slice(0, MAX_CARACTERES_ALCANCE);
-  const ultimoEspacio = corte.lastIndexOf(" ");
-  const base = ultimoEspacio > MAX_CARACTERES_ALCANCE / 2 ? corte.slice(0, ultimoEspacio) : corte;
-  // Saca comas y espacios del final para que no quede "Sillón, …".
-  let fin = base.length;
-  while (fin > 0 && (base[fin - 1] === "," || base[fin - 1].trim() === "")) fin--;
-  return `${base.slice(0, fin)}…`;
+function etiquetaDeAlcance(pregunta: PreguntaPedido, porId: Map<string, ProductoElegible>): { corta: string; completa?: string } {
+  if (pregunta.alcance === "global") return { corta: "Todos los pedidos" };
+  const nombres = pregunta.productos.map((id) => porId.get(id)?.nombre ?? "Producto que ya no está");
+  if (nombres.length === 0) return { corta: "Sin productos" };
+  return {
+    corta: nombres.length === 1 ? nombres[0] : `${nombres[0]} y ${nombres.length - 1} más`,
+    completa: nombres.join(", "),
+  };
 }
 
 function Preguntas() {
@@ -89,12 +79,10 @@ function Preguntas() {
   const [rama, setRama] = useState<string | null>(null);
   // En el celular se ve la lista o el editor de a uno.
   const [editandoEnCelular, setEditandoEnCelular] = useState(false);
-  // Con menos de 1440px la vista previa es una pestaña del editor.
-  const [vista, setVista] = useState<"editar" | "previa">("editar");
-  const conColumnaPrevia = useMediaQuery("(min-width: 1440px)");
   // Guardar va arriba desde md; en el celular, en una barra fija abajo. Uno solo, para no repetir el aviso.
   const guardarArriba = useMediaQuery("(min-width: 768px)");
   const [guardando, setGuardando] = useState(false);
+  const paginado = usePaginado(preguntas?.length ?? 0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -149,8 +137,8 @@ function Preguntas() {
     const nueva = preguntaNueva();
     cambiarTodas([...preguntas, nueva]);
     setElegida(nueva.id);
+    paginado.mostrar(preguntas.length);
     setRama(null);
-    setVista("editar");
     setEditandoEnCelular(true);
   };
 
@@ -169,6 +157,7 @@ function Preguntas() {
       return;
     }
     cambiarTodas(copia);
+    paginado.mostrar(hasta);
   };
 
   const eliminar = async (pregunta: PreguntaPedido) => {
@@ -186,6 +175,7 @@ function Preguntas() {
     const restantes = preguntas.filter((otra) => otra.id !== pregunta.id);
     cambiarTodas(restantes);
     setElegida(restantes[Math.max(0, indice - 1)]?.id ?? null);
+    paginado.mostrar(indice - 1);
     setEditandoEnCelular(false);
   };
 
@@ -247,7 +237,7 @@ function Preguntas() {
           </Button>
         </section>
       ) : (
-        <div className="grid items-start gap-5 md:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] min-[1440px]:grid-cols-[minmax(280px,340px)_minmax(0,1fr)_minmax(300px,400px)] min-[1440px]:gap-6">
+        <div className="grid items-start gap-5 md:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
           <section
             aria-labelledby="orden"
             className={cn("flex min-w-0 flex-col gap-2.5 md:sticky md:top-4", editandoEnCelular && "max-md:hidden")}
@@ -261,7 +251,9 @@ function Preguntas() {
               </p>
             </div>
             <ol className="flex flex-col gap-2">
-              {preguntas.map((pregunta, posicion) => {
+              {preguntas.slice(paginado.desde, paginado.hasta).map((pregunta, enPagina) => {
+                const posicion = paginado.desde + enPagina;
+                const alcance = etiquetaDeAlcance(pregunta, porId);
                 const seleccionada = pregunta.id === elegida;
                 const padre = pregunta.dependeDe ? preguntas.find((otra) => otra.id === pregunta.dependeDe?.preguntaId) : undefined;
                 return (
@@ -286,18 +278,18 @@ function Preguntas() {
                         {posicion + 1}
                       </span>
                       <span className="flex min-w-0 flex-col gap-1.5">
-                        <span className="text-[14.5px] font-semibold break-words text-ink">
+                        <span className="line-clamp-2 text-[14.5px] font-semibold break-words text-ink">
                           {pregunta.texto.trim() || "Pregunta sin texto"}
                         </span>
                         <span className="flex flex-wrap gap-1.5">
                           <span
-                            title={pregunta.alcance === "global" ? undefined : etiquetaDeAlcance(pregunta, porId)}
+                            title={alcance.completa}
                             className={cn(
                               "max-w-full truncate rounded-full px-2 py-0.5 text-[12px] font-semibold",
                               pregunta.alcance === "global" ? "bg-accent-subtle text-success-text" : "bg-sunken text-ink-secondary",
                             )}
                           >
-                            {etiquetaCorta(etiquetaDeAlcance(pregunta, porId))}
+                            {alcance.corta}
                           </span>
                           {pregunta.tipo === "texto" && (
                             <span className="rounded-full bg-sunken px-2 py-0.5 text-[12px] font-semibold text-ink-secondary">
@@ -311,7 +303,7 @@ function Preguntas() {
                           )}
                         </span>
                         {padre && (
-                          <span className="text-[12.5px] text-ink-secondary">
+                          <span className="line-clamp-1 text-[12.5px] text-ink-secondary">
                             Según: {padre.texto.trim() || "pregunta sin texto"}
                           </span>
                         )}
@@ -345,64 +337,32 @@ function Preguntas() {
                 );
               })}
             </ol>
+            <PaginadoLista paginado={paginado} elegido={indice} etiqueta="Páginas de preguntas" />
           </section>
 
           {actual && (
             <div className={cn("flex min-w-0 flex-col gap-3", !editandoEnCelular && "max-md:hidden")}>
-              <div className="flex flex-wrap items-center justify-between gap-2 min-[1440px]:hidden">
-                <button
-                  type="button"
-                  onClick={() => setEditandoEnCelular(false)}
-                  className="inline-flex min-h-11 items-center gap-1 text-[14px] font-bold text-link md:hidden"
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m15 18-6-6 6-6" />
-                  </svg>
-                  Preguntas ({preguntas.length})
-                </button>
-                <div role="tablist" aria-label="Vista de la pregunta" className="ml-auto flex gap-1 rounded-md bg-sunken p-1">
-                  {(
-                    [
-                      ["editar", "Editar"],
-                      ["previa", "Así lo ve el cliente"],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="tab"
-                      aria-selected={vista === id}
-                      onClick={() => setVista(id)}
-                      className={cn(
-                        "min-h-9 rounded-sm px-3 text-[13.5px]",
-                        vista === id ? "bg-card font-bold text-ink shadow-sm" : "font-semibold text-ink-secondary",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {vista === "previa" && !conColumnaPrevia && <VistaPrevia pregunta={actual} todas={preguntas} rama={rama} />}
-              <div className={cn(vista === "previa" && "max-[1439px]:hidden")}>
-                <EditorPregunta
-                  key={actual.id}
-                  pregunta={actual}
-                  numero={indice + 1}
-                  anteriores={preguntas.slice(0, indice)}
-                  productos={productos}
-                  rama={rama}
-                  onRama={setRama}
-                  onCambio={(cambiada) => cambiarTodas(preguntas.map((otra) => (otra.id === cambiada.id ? cambiada : otra)))}
-                  onEliminar={() => void eliminar(actual)}
-                />
-              </div>
-            </div>
-          )}
-
-          {actual && conColumnaPrevia && (
-            <div className="sticky top-4 min-w-0">
-              <VistaPrevia pregunta={actual} todas={preguntas} rama={rama} />
+              <button
+                type="button"
+                onClick={() => setEditandoEnCelular(false)}
+                className="inline-flex min-h-11 items-center gap-1 self-start text-[14px] font-bold text-link md:hidden"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m15 18-6-6 6-6" />
+                </svg>
+                Preguntas ({preguntas.length})
+              </button>
+              <EditorPregunta
+                key={actual.id}
+                pregunta={actual}
+                numero={indice + 1}
+                anteriores={preguntas.slice(0, indice)}
+                productos={productos}
+                rama={rama}
+                onRama={setRama}
+                onCambio={(cambiada) => cambiarTodas(preguntas.map((otra) => (otra.id === cambiada.id ? cambiada : otra)))}
+                onEliminar={() => void eliminar(actual)}
+              />
             </div>
           )}
         </div>

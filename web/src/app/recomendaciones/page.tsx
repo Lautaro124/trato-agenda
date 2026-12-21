@@ -3,13 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
-import type { ProductoElegible } from "@/components/preguntas/EditorPregunta";
-import { INPUT } from "@/components/productos/EditorProducto";
+import { SEGMENTO, type ProductoElegible } from "@/components/preguntas/EditorPregunta";
 import { EditorRecomendacion } from "@/components/recomendaciones/EditorRecomendacion";
 import { ProbadorRecomendaciones } from "@/components/recomendaciones/ProbadorRecomendaciones";
 import { SugerenciasAprendidas } from "@/components/recomendaciones/SugerenciasAprendidas";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { PaginadoLista, usePaginado } from "@/components/ui/PaginadoLista";
 import { useAvisos } from "@/components/ui/Avisos";
 import { cn } from "@/lib/cn";
 import { useMediaQuery } from "@/lib/pantalla";
@@ -98,6 +98,11 @@ function cuandoDe(regla: Recomendacion, preguntas: PreguntaPedido[]): { etiqueta
   return { etiqueta: "Paso del pedido", detalle: `«${pregunta.texto}»${respuestas.length > 0 ? ` → ${respuestas.join(", ")}` : ""}` };
 }
 
+const SIN_COINCIDENCIA = [
+  ["catalogo", "Responde con el catálogo, como siempre"],
+  ["derivar", "Si no puede responder, te pasa la conversación"],
+] as const;
+
 function Recomendaciones() {
   const { avisar, confirmar } = useAvisos();
   const [configuracion, setConfiguracion] = useState<ConfiguracionRecomendaciones | null>(null);
@@ -109,6 +114,7 @@ function Recomendaciones() {
   const [editandoEnCelular, setEditandoEnCelular] = useState(false);
   const guardarArriba = useMediaQuery("(min-width: 768px)");
   const [guardando, setGuardando] = useState(false);
+  const paginado = usePaginado(configuracion?.recomendaciones.length ?? 0);
   const [error, setError] = useState<string | null>(null);
   const [aprendizaje, setAprendizaje] = useState<Aprendizaje>(APRENDIZAJE_VACIO);
   const [pestana, setPestana] = useState<"reglas" | "sugeridas">("reglas");
@@ -170,6 +176,7 @@ function Recomendaciones() {
     const nueva = recomendacionNueva();
     cambiarReglas([...reglas, nueva]);
     setElegida(nueva.id);
+    paginado.mostrar(reglas.length);
     setEditandoEnCelular(true);
   };
 
@@ -179,6 +186,7 @@ function Recomendaciones() {
     const copia = [...reglas];
     [copia[desde], copia[hasta]] = [copia[hasta], copia[desde]];
     cambiarReglas(copia);
+    paginado.mostrar(hasta);
   };
 
   const eliminar = async (regla: Recomendacion) => {
@@ -192,6 +200,7 @@ function Recomendaciones() {
     const restantes = reglas.filter((otra) => otra.id !== regla.id);
     cambiarReglas(restantes);
     setElegida(restantes[Math.max(0, indice - 1)]?.id ?? null);
+    paginado.mostrar(indice - 1);
     setEditandoEnCelular(false);
   };
 
@@ -215,8 +224,6 @@ function Recomendaciones() {
     }
   };
 
-  const probador = <ProbadorRecomendaciones hayCambios={hayCambios} />;
-
   const crearDesde = (necesidad: string) => {
     if (reglas.length >= MAX_RECOMENDACIONES) {
       avisar(`Podés tener hasta ${MAX_RECOMENDACIONES} recomendaciones.`, "error");
@@ -226,6 +233,7 @@ function Recomendaciones() {
     nueva.disparador = { tipo: "consulta", necesidad: necesidad.slice(0, LARGOS.necesidad), ejemplos: [] };
     cambiarReglas([...reglas, nueva]);
     setElegida(nueva.id);
+    paginado.mostrar(reglas.length);
     setPestana("reglas");
     setEditandoEnCelular(true);
   };
@@ -240,6 +248,7 @@ function Recomendaciones() {
         setConfiguracion(guardadaAhora);
         setGuardada(JSON.stringify(guardadaAhora));
         setElegida(reglaId);
+        paginado.mostrar(guardadaAhora.recomendaciones.findIndex((regla) => regla.id === reglaId));
         setPestana("reglas");
         setAprendizaje((actual) => {
           const sugerida = actual.sugeridas.find((s) => s.id === sugerenciaId);
@@ -298,7 +307,7 @@ function Recomendaciones() {
   return (
     <main className="@container flex w-full flex-1 flex-col gap-5 px-4 pt-6 pb-28 md:px-6 md:pt-8 md:pb-16 xl:px-8">
       <div className={cn("flex flex-wrap items-end justify-between gap-4", editandoEnCelular && "max-md:hidden")}>
-        <div className="flex max-w-[640px] flex-col gap-1.5">
+        <div className="flex max-w-[640px] flex-[1_1_360px] flex-col gap-1.5">
           <h1 className="font-display text-[30px] leading-tight font-extrabold text-ink">Recomendaciones</h1>
           <p className="text-[15px] leading-[1.5] text-ink-secondary">
             Enseñale al asistente qué ofrecer cuando un cliente cuenta lo que necesita. Se arman en tres pasos y las probás
@@ -387,8 +396,8 @@ function Recomendaciones() {
               </div>
             </section>
           ) : (
-            <div className="grid items-start gap-5 @3xl:grid-cols-[minmax(240px,300px)_minmax(0,1fr)] @6xl:grid-cols-[minmax(260px,320px)_minmax(0,1fr)_minmax(280px,340px)] @6xl:gap-6">
-              <div className={cn("flex min-w-0 flex-col gap-3 @3xl:sticky @3xl:top-4", editandoEnCelular && "max-md:hidden")}>
+            <div className="grid items-start gap-5 @3xl:grid-cols-[minmax(240px,300px)_minmax(0,1fr)] @5xl:grid-cols-[250px_minmax(0,1fr)_280px] @6xl:grid-cols-[300px_minmax(0,1fr)_320px]">
+              <div className={cn("flex min-w-0 flex-col gap-3 @3xl:sticky @3xl:top-4 @3xl:row-span-3 @5xl:row-span-1", editandoEnCelular && "max-md:hidden")}>
                 <section aria-labelledby="orden" className="flex flex-col gap-2">
                   <div className="flex flex-col gap-0.5">
                     <h2 id="orden" className="font-display text-[15px] font-bold text-ink">
@@ -397,7 +406,8 @@ function Recomendaciones() {
                     <p className="text-[13px] text-ink-secondary">Si coinciden varias, gana la de más arriba.</p>
                   </div>
                   <ol className="flex flex-col gap-2">
-                    {reglas.map((regla, posicion) => {
+                    {reglas.slice(paginado.desde, paginado.hasta).map((regla, enPagina) => {
+                      const posicion = paginado.desde + enPagina;
                       const seleccionada = regla.id === elegida;
                       const cuando = cuandoDe(regla, preguntas);
                       const aprendida = aprendidas.get(regla.id);
@@ -427,13 +437,13 @@ function Recomendaciones() {
                             className="flex min-w-0 flex-1 flex-col gap-1 py-3 pr-2 pl-3.5 text-left"
                           >
                             <span className="flex items-start justify-between gap-2">
-                              <span className="text-[15px] font-bold break-words text-ink">
+                              <span className="line-clamp-2 text-[15px] font-bold break-words text-ink">
                                 <span className="text-ink-secondary">{posicion + 1}.</span>{" "}
                                 {regla.nombre.trim() || "Recomendación sin nombre"}
                               </span>
                               <Badge tone={regla.activa ? "success" : "neutral"}>{regla.activa ? "Activa" : "Pausada"}</Badge>
                             </span>
-                            <span className="line-clamp-2 text-[13px] leading-[1.45] text-ink-secondary">
+                            <span title={cuando.detalle} className="line-clamp-1 text-[13px] leading-[1.45] text-ink-secondary">
                               {cuando.detalle} → {ETIQUETA_ACCION[regla.accion.tipo]}
                             </span>
                             {origen && (
@@ -473,24 +483,8 @@ function Recomendaciones() {
                       );
                     })}
                   </ol>
+                  <PaginadoLista paginado={paginado} elegido={indice} etiqueta="Páginas de recomendaciones" />
                 </section>
-
-                <div className="flex flex-col gap-2 rounded-lg border border-dashed border-line-strong p-4">
-                  <label htmlFor="sin-coincidencia" className="text-[14px] font-bold text-ink">
-                    Si ninguna aplica
-                  </label>
-                  <select
-                    id="sin-coincidencia"
-                    value={configuracion.sinCoincidencia}
-                    onChange={(e) =>
-                      setConfiguracion({ ...configuracion, sinCoincidencia: e.target.value === "derivar" ? "derivar" : "catalogo" })
-                    }
-                    className={INPUT}
-                  >
-                    <option value="catalogo">Responde con el catálogo, como siempre</option>
-                    <option value="derivar">Si no puede responder, te pasa la conversación</option>
-                  </select>
-                </div>
 
                 {porId.size === 0 && (
                   <p className="text-[13.5px] text-ink-secondary">Todavía no tenés productos en el catálogo para vincular.</p>
@@ -498,7 +492,7 @@ function Recomendaciones() {
               </div>
 
               {actual && (
-                <div className={cn("flex min-w-0 flex-col gap-3", !editandoEnCelular && "max-md:hidden")}>
+                <div className={cn("flex min-w-0 flex-col gap-3 @3xl:col-start-2 @3xl:row-start-2 @5xl:row-start-1", !editandoEnCelular && "max-md:hidden")}>
                   <button
                     type="button"
                     onClick={() => setEditandoEnCelular(false)}
@@ -519,11 +513,40 @@ function Recomendaciones() {
                     onPropiedades={(elemento, propiedades) => setConfiguracion(conPropiedades(configuracion, elemento, propiedades))}
                     onEliminar={() => void eliminar(actual)}
                   />
-                  <div className="@6xl:hidden">{probador}</div>
                 </div>
               )}
 
-              <div className="sticky top-4 hidden min-w-0 @6xl:block">{probador}</div>
+              {/* Con lugar, una tercera columna; si no, «Si ninguna aplica» va arriba del editor y el probador abajo. */}
+              <div className="contents @5xl:sticky @5xl:top-4 @5xl:col-start-3 @5xl:row-start-1 @5xl:flex @5xl:min-w-0 @5xl:flex-col @5xl:gap-4">
+                <fieldset
+                  className={cn(
+                    "m-0 flex min-w-0 flex-col gap-3 rounded-lg border border-line bg-card p-4 @3xl:col-start-2 @3xl:row-start-1",
+                    editandoEnCelular && "max-md:hidden",
+                  )}
+                >
+                  <legend className="float-left w-full font-display text-[15px] font-bold text-ink">
+                    Si ninguna aplica
+                    <span className="block font-body text-[13px] font-normal text-ink-secondary">Vale para todas las recomendaciones.</span>
+                  </legend>
+                  <div className="grid gap-2 @3xl:grid-cols-2 @5xl:grid-cols-1">
+                    {SIN_COINCIDENCIA.map(([valor, texto]) => (
+                      <label key={valor} className={cn(SEGMENTO, "py-2")}>
+                        <input
+                          type="radio"
+                          name="sin-coincidencia"
+                          className="sr-only"
+                          checked={configuracion.sinCoincidencia === valor}
+                          onChange={() => setConfiguracion({ ...configuracion, sinCoincidencia: valor })}
+                        />
+                        {texto}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <div className={cn("min-w-0 @3xl:col-start-2 @3xl:row-start-3", !editandoEnCelular && "max-md:hidden")}>
+                  <ProbadorRecomendaciones hayCambios={hayCambios} />
+                </div>
+              </div>
             </div>
           )}
         </div>

@@ -513,7 +513,7 @@ export function EditorRecomendacion({
         </div>
 
         <Paso id={`${id}-cuando`} numero={1} titulo="Cuándo se activa">
-          <div role="radiogroup" aria-labelledby={`${id}-cuando`} className="grid gap-2.5 @xl:grid-cols-3">
+          <div role="radiogroup" aria-labelledby={`${id}-cuando`} className="grid gap-2.5 @lg:grid-cols-3">
             {disparadores.map(([tipo, titulo, detalle]) => {
               const bloqueada = tipo !== "consulta" && conOpciones.length === 0;
               return (
