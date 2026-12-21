@@ -286,17 +286,38 @@ function auditoria() {
   }
 }
 
-function semgrep() {
-  titulo('Análisis estático: Semgrep');
+/**
+ * Archivos para Semgrep: en el pre-push sólo el código que cambió (escanear el
+ * repo entero montado desde Windows tarda más de 10 minutos). null = todo el
+ * repo: con --todo, o si son tantos que no entran en la línea de comandos.
+ */
+function objetivosDeSemgrep(archivos) {
+  if (archivos === null) return null;
+  const objetivos = archivos.filter(
+    (a) => /\.(c|m)?[jt]sx?$|\.ya?ml$/.test(a) && !a.startsWith('api/src/generated/') && existsSync(join(RAIZ, a)),
+  );
+  return objetivos.length > 200 ? null : objetivos;
+}
+
+function semgrep(archivos) {
+  const objetivos = objetivosDeSemgrep(archivos);
+  if (objetivos?.length === 0) return;
+  titulo(`Análisis estático: Semgrep (${objetivos ? `${objetivos.length} archivo(s) cambiados` : 'todo el repo'})`);
   const salida = join(SALIDA, 'semgrep');
   mkdirSync(salida, { recursive: true });
   correr('docker', [
-    'run', '--rm', '-v', `${RAIZ}:/src`, '-w', '/src', IMAGENES.semgrep, 'semgrep', 'scan',
+    // safe.directory: el repo montado es de otro usuario y, sin git, Semgrep no
+    // lee el .gitignore y termina escaneando node_modules y .next.
+    'run', '--rm', '-v', `${RAIZ}:/src`, '-w', '/src',
+    '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', 'GIT_CONFIG_VALUE_0=*',
+    IMAGENES.semgrep, 'semgrep', 'scan',
     '--config', 'p/javascript', '--config', 'p/typescript', '--config', 'p/nodejs',
     '--config', 'p/react', '--config', 'p/github-actions',
     '--exclude', 'api/src/generated', '--exclude', 'docs/agentes-whatsapp.html', '--exclude', '.verificar',
+    '--exclude', 'node_modules', '--exclude', '.next', '--exclude', 'dist', '--exclude', 'output',
     '--metrics=off', '--disable-version-check', '--quiet',
     '--json-output=.verificar/semgrep/semgrep.json',
+    ...(objetivos ?? []),
   ]);
   const { results = [] } = JSON.parse(readFileSync(join(salida, 'semgrep.json'), 'utf8'));
   for (const r of results) console.log(`  ${r.extra.severity.padEnd(7)} ${r.path}:${r.start.line}  ${r.check_id}`);
@@ -379,12 +400,18 @@ function e2eYZap({ sinE2e }) {
   const limpiarEnv = asegurarEnvDeApi();
   try {
     titulo('Stack de E2E (docker compose)');
-    correr('docker', [...COMPOSE_E2E, 'up', '--build', '-d', '--wait']);
+    // Sin --wait: la API de este stack corre en modo dev (generate + migrate +
+    // start:dev) y su healthcheck la da por caída antes de que termine de
+    // arrancar. global-setup.ts de los E2E espera a la API, el front y los stubs.
+    correr('docker', [...COMPOSE_E2E, 'up', '--build', '-d']);
     titulo('E2E: Playwright');
     const e2e = join(RAIZ, 'e2e');
     if (!existsSync(join(e2e, 'node_modules'))) correr('npm', ['ci'], { cwd: e2e });
     correr('npx', ['playwright', 'install', 'chromium'], { cwd: e2e });
-    const estadoE2e = correr('npm', ['run', 'e2e'], { cwd: e2e, env: { CI: 'true' }, permitirFalla: true });
+    // Con CI=true y sin --workers, Playwright usa la mitad de los núcleos: en una
+    // máquina de 16 son 8 workers contra un front en modo dev, que compila cada
+    // ruta la primera vez y deja páginas en "Cargando…" hasta el timeout.
+    const estadoE2e = correr('npm', ['run', 'e2e', '--', '--workers=4'], { cwd: e2e, env: { CI: 'true' }, permitirFalla: true });
     // ZAP corre igual aunque falle algún E2E, para tener los dos resultados de una vez.
     const estadoFront = zap('3100', 'front');
     const estadoApi = zap('4100', 'api');
@@ -434,7 +461,7 @@ function main() {
     if (a.workflows) actionlint();
     paquetes(a);
     auditoria();
-    if (a.codigo) semgrep();
+    if (a.codigo) semgrep(archivos);
     imagenes(a);
     if (a.stack) e2eYZap({ sinE2e });
   }
