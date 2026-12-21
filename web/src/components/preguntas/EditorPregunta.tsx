@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 import { INPUT, LABEL } from "@/components/productos/EditorProducto";
 import { Button } from "@/components/ui/Button";
 import { FilaInterruptor } from "@/components/ui/FilaInterruptor";
+import { BotonVerMas, usePlegado } from "@/components/ui/VerMas";
 import { useAvisos } from "@/components/ui/Avisos";
 import { cn } from "@/lib/cn";
 import { FORMATOS_FOTO } from "@/lib/imagenes";
@@ -122,7 +123,9 @@ function SlotImagen({
   );
 }
 
-/** Elige productos del catálogo por nombre. */
+const PRODUCTOS_A_LA_VISTA = 6;
+
+/** Elige productos del catálogo por nombre. El último que se agrega se ve primero. */
 export function ElegirProductos({
   elegidos,
   productos,
@@ -130,6 +133,7 @@ export function ElegirProductos({
 }: Readonly<{ elegidos: string[]; productos: ProductoElegible[]; onCambio: (ids: string[]) => void }>) {
   const id = useId();
   const [busqueda, setBusqueda] = useState("");
+  const plegado = usePlegado([...elegidos].reverse(), PRODUCTOS_A_LA_VISTA);
   const porId = new Map(productos.map((producto) => [producto.id, producto]));
   const termino = busqueda.trim().toLocaleLowerCase("es");
   const sugeridos = termino
@@ -140,7 +144,7 @@ export function ElegirProductos({
     <div className="flex flex-col gap-2.5">
       {elegidos.length > 0 && (
         <ul className="flex flex-wrap gap-2" aria-label="Productos elegidos">
-          {elegidos.map((productoId) => {
+          {plegado.visibles.map((productoId) => {
             const nombre = porId.get(productoId)?.nombre ?? "Producto que ya no está";
             return (
               <li
@@ -161,6 +165,11 @@ export function ElegirProductos({
               </li>
             );
           })}
+          {plegado.ocultos > 0 && (
+            <li>
+              <BotonVerMas plegado={plegado} que="productos" />
+            </li>
+          )}
         </ul>
       )}
       <div>
