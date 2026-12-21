@@ -4,7 +4,7 @@ import { MAX_BYTES_SUBIDA, MAX_IMAGENES_POR_PRODUCTO } from '../comercio/imagene
 import type { FotoDeProducto } from '../comercio/imagenes.service.js';
 import type { ProductoPublico } from '../comercio/productos.types.js';
 import type { DependenciasHerramientas } from './herramientas.js';
-import { capturar, citar, conPermiso, error, ErrorParaIA, ok, type Permiso } from './herramientas-comunes.js';
+import { capturar, error, ErrorParaIA, ok } from './herramientas-comunes.js';
 
 /**
  * Largo máximo del base64 de una foto (unos 65 KB de imagen). `/mcp` usa el
@@ -24,7 +24,7 @@ const origen = {
     .string()
     .max(2000)
     .optional()
-    .describe('Link público (https) a la foto: JPEG, PNG o WebP de hasta 2 MB. Se baja recién después de que el usuario confirme.'),
+    .describe('Link público (https) a la foto: JPEG, PNG o WebP de hasta 2 MB.'),
   imagen_base64: z
     .string()
     .max(LARGO_MAX_BASE64)
@@ -34,28 +34,24 @@ const origen = {
 
 type Origen = { url?: string; imagen_base64?: string };
 
-/** Revisa que venga una sola fuente y la describe para el dueño, sin bajar ni decodificar nada todavía. */
-function revisarOrigen(entrada: Origen): { descripcion: string } | { error: string } {
+/** Revisa que venga una sola fuente y que tenga forma válida, sin bajar ni decodificar nada todavía. */
+function problemaDeOrigen(entrada: Origen): string | null {
   const { url, imagen_base64: base64 } = entrada;
-  if ((url === undefined) === (base64 === undefined)) return { error: 'Mandá la foto por url o por imagen_base64 (una de las dos).' };
+  if ((url === undefined) === (base64 === undefined)) return 'Mandá la foto por url o por imagen_base64 (una de las dos).';
   if (url !== undefined) {
-    let host: string;
     try {
       const parseada = new URL(url);
-      if (parseada.protocol !== 'https:' && parseada.protocol !== 'http:') return { error: 'El link de la foto tiene que ser https.' };
-      host = parseada.hostname;
+      if (parseada.protocol !== 'https:' && parseada.protocol !== 'http:') return 'El link de la foto tiene que ser https.';
     } catch {
-      return { error: 'El link de la foto no es válido.' };
+      return 'El link de la foto no es válido.';
     }
-    return { descripcion: `bajada de ${host}` };
+    return null;
   }
   const limpio = (base64 as string).replace(PREFIJO_DATA, '').replace(/\s+/g, '');
-  if (!BASE64.test(limpio)) return { error: 'imagen_base64 no es base64 válido.' };
-  const kb = Math.max(1, Math.round((limpio.length * 3) / 4 / 1024));
-  return { descripcion: `que mandó la app de IA (${kb} KB)` };
+  return BASE64.test(limpio) ? null : 'imagen_base64 no es base64 válido.';
 }
 
-/** Los bytes de la foto, recién después de la confirmación. La validación de la imagen la hace ImagenesService. */
+/** Los bytes de la foto, recién después de las validaciones propias. La validación de la imagen la hace ImagenesService. */
 async function bytesDe(entrada: Origen, deps: DependenciasHerramientas): Promise<Buffer> {
   if (entrada.url !== undefined) return deps.descargarFoto(entrada.url);
   const bytes = Buffer.from((entrada.imagen_base64 as string).replace(PREFIJO_DATA, '').replace(/\s+/g, ''), 'base64');
@@ -68,11 +64,8 @@ function fotosParaIA(productoId: string, fotos: FotoDeProducto[]) {
   return { producto_id: productoId, fotos: fotos.map((foto, indice) => ({ id: foto.id, principal: indice === 0 })) };
 }
 
-/** El lugar de una foto, dicho para el dueño: "la principal", "la foto 2". */
-function lugarDe(producto: ProductoPublico, fotoId: string): string | null {
-  const indice = producto.imagenes.findIndex((foto) => foto.id === fotoId);
-  if (indice === -1) return null;
-  return indice === 0 ? 'la foto principal' : `la foto ${indice + 1}`;
+function tieneFoto(producto: ProductoPublico, fotoId: string): boolean {
+  return producto.imagenes.some((foto) => foto.id === fotoId);
 }
 
 /** Fotos de los productos: ver, agregar, reemplazar, elegir la principal y quitar. */
@@ -80,7 +73,6 @@ export function registrarFotos(
   servidor: McpServer,
   deps: DependenciasHerramientas,
   userId: string,
-  permiso: (ctx: Permiso['ctx']) => Permiso,
 ): void {
   const { productos, imagenes } = deps;
 
@@ -112,25 +104,19 @@ export function registrarFotos(
       title: 'Agregar una foto a un producto',
       description:
         `Suma una foto al final (si el producto no tenía, queda como la principal). Hasta ${MAX_IMAGENES_POR_PRODUCTO} por ` +
-        'producto y 100 por cuenta. Se re-codifica como JPEG sin metadatos. Le pide confirmación al usuario antes.',
+        'producto y 100 por cuenta. Se re-codifica como JPEG sin metadatos.',
       inputSchema: z.object({ producto_id: id, ...origen }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    (entrada, ctx) =>
+    (entrada) =>
       capturar(async () => {
-        const revision = revisarOrigen(entrada);
-        if ('error' in revision) return error(revision.error);
+        const problema = problemaDeOrigen(entrada);
+        if (problema) return error(problema);
         const producto = await productoActivo(entrada.producto_id);
         if (producto.imagenes.length >= MAX_IMAGENES_POR_PRODUCTO) {
           return error(`${producto.nombre} ya tiene ${MAX_IMAGENES_POR_PRODUCTO} fotos: quitá una antes de agregar otra.`);
         }
-        return conPermiso(
-          permiso(ctx),
-          'agregar_foto',
-          entrada,
-          () => `¿Agregarle a ${citar(producto.nombre)} una foto ${revision.descripcion}? El asistente se la puede mandar a tus clientes.`,
-          async () => ok(fotosParaIA(producto.id, await imagenes.agregar(userId, producto.id, await bytesDe(entrada, deps)))),
-        );
+        return ok(fotosParaIA(producto.id, await imagenes.agregar(userId, producto.id, await bytesDe(entrada, deps))));
       }),
   );
 
@@ -138,25 +124,17 @@ export function registrarFotos(
     'reemplazar_foto',
     {
       title: 'Reemplazar una foto de un producto',
-      description: 'Cambia una foto por otra sin moverla de lugar. Le pide confirmación al usuario antes.',
+      description: 'Cambia una foto por otra sin moverla de lugar.',
       inputSchema: z.object({ producto_id: id, foto_id: id, ...origen }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
-    (entrada, ctx) =>
+    (entrada) =>
       capturar(async () => {
-        const revision = revisarOrigen(entrada);
-        if ('error' in revision) return error(revision.error);
+        const problema = problemaDeOrigen(entrada);
+        if (problema) return error(problema);
         const producto = await productoActivo(entrada.producto_id);
-        const lugar = lugarDe(producto, entrada.foto_id);
-        if (!lugar) return error('Esa foto no existe en ese producto.');
-        return conPermiso(
-          permiso(ctx),
-          'reemplazar_foto',
-          entrada,
-          () => `¿Reemplazar ${lugar} de ${citar(producto.nombre)} por una foto ${revision.descripcion}? La anterior se borra.`,
-          async () =>
-            ok(fotosParaIA(producto.id, await imagenes.reemplazar(userId, producto.id, entrada.foto_id, await bytesDe(entrada, deps)))),
-        );
+        if (!tieneFoto(producto, entrada.foto_id)) return error('Esa foto no existe en ese producto.');
+        return ok(fotosParaIA(producto.id, await imagenes.reemplazar(userId, producto.id, entrada.foto_id, await bytesDe(entrada, deps))));
       }),
   );
 
@@ -164,22 +142,15 @@ export function registrarFotos(
     'elegir_foto_principal',
     {
       title: 'Elegir la foto principal',
-      description: 'Pasa una foto al primer lugar: es la que el asistente manda primero. Le pide confirmación al usuario antes.',
+      description: 'Pasa una foto al primer lugar: es la que el asistente manda primero.',
       inputSchema: z.object({ producto_id: id, foto_id: id }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    (entrada, ctx) =>
+    (entrada) =>
       capturar(async () => {
         const producto = await productoActivo(entrada.producto_id);
-        const lugar = lugarDe(producto, entrada.foto_id);
-        if (!lugar) return error('Esa foto no existe en ese producto.');
-        return conPermiso(
-          permiso(ctx),
-          'elegir_foto_principal',
-          entrada,
-          () => `¿Usar ${lugar} de ${citar(producto.nombre)} como foto principal?`,
-          async () => ok(fotosParaIA(producto.id, await imagenes.hacerPrincipal(userId, producto.id, entrada.foto_id))),
-        );
+        if (!tieneFoto(producto, entrada.foto_id)) return error('Esa foto no existe en ese producto.');
+        return ok(fotosParaIA(producto.id, await imagenes.hacerPrincipal(userId, producto.id, entrada.foto_id)));
       }),
   );
 
@@ -187,22 +158,15 @@ export function registrarFotos(
     'quitar_foto',
     {
       title: 'Quitar una foto de un producto',
-      description: 'Borra una foto; si era la principal, la siguiente pasa a serlo. Le pide confirmación al usuario antes.',
+      description: 'Borra una foto; si era la principal, la siguiente pasa a serlo.',
       inputSchema: z.object({ producto_id: id, foto_id: id }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    (entrada, ctx) =>
+    (entrada) =>
       capturar(async () => {
         const producto = await productoActivo(entrada.producto_id);
-        const lugar = lugarDe(producto, entrada.foto_id);
-        if (!lugar) return error('Esa foto no existe en ese producto.');
-        return conPermiso(
-          permiso(ctx),
-          'quitar_foto',
-          entrada,
-          () => `¿Borrar ${lugar} de ${citar(producto.nombre)}? No se puede deshacer.`,
-          async () => ok(fotosParaIA(producto.id, await imagenes.quitar(userId, producto.id, entrada.foto_id))),
-        );
+        if (!tieneFoto(producto, entrada.foto_id)) return error('Esa foto no existe en ese producto.');
+        return ok(fotosParaIA(producto.id, await imagenes.quitar(userId, producto.id, entrada.foto_id)));
       }),
   );
 }

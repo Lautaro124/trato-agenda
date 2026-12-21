@@ -21,7 +21,7 @@ const QUE_PUEDE = [
   "Cargar, editar y dar de baja productos, y cambiar precios y stock",
   "Subir, cambiar y quitar fotos de productos",
   "Crear y cambiar promociones, descuentos y cuotas",
-  "Antes de crear, cambiar o borrar algo, te pide confirmación",
+  "Los permisos para cada cambio los maneja tu app de IA",
 ];
 
 const QUE_NO = ["Tus chats y tus clientes", "Tus pedidos y tus cobros", "Tu contraseña y los datos de tu cuenta"];

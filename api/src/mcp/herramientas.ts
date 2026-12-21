@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { formatearMonto, LARGOS, MONEDAS, PLAZO_ENTREGA_MAX_DIAS, PRECIO_MAX_PESOS, STOCK_MAX } from '../comercio/catalogo.rules.js';
+import { LARGOS, MONEDAS, PLAZO_ENTREGA_MAX_DIAS, PRECIO_MAX_PESOS, STOCK_MAX } from '../comercio/catalogo.rules.js';
 import type { CondicionesPagoService } from '../comercio/condiciones-pago.service.js';
 import type { CuotasPromocionesService } from '../comercio/cuotas-promociones.service.js';
 import type { DescuentosService } from '../comercio/descuentos.service.js';
@@ -8,19 +8,7 @@ import type { ImagenesService } from '../comercio/imagenes.service.js';
 import type { ProductosService } from '../comercio/productos.service.js';
 import { GuardarProductoDto, type ProductoPublico } from '../comercio/productos.types.js';
 import type { PromocionesService } from '../comercio/promociones.service.js';
-import type { Aprobaciones } from './aprobaciones.service.js';
-import { modoDeConfirmacion, type Confirmaciones } from './confirmacion.js';
-import {
-  aCentavos,
-  capturar,
-  citar,
-  conPermiso,
-  dtoValido,
-  error,
-  mensajeDeError,
-  ok,
-  type Permiso,
-} from './herramientas-comunes.js';
+import { aCentavos, capturar, dtoValido, error, mensajeDeError, ok } from './herramientas-comunes.js';
 import { registrarFotos } from './herramientas-fotos.js';
 import { cuotasParaIA, descuentoParaIA, registrarPromociones } from './herramientas-promociones.js';
 
@@ -112,36 +100,6 @@ export function aDto(entrada: Partial<ProductoEntrada>, base?: ProductoPublico):
   return { ...desdeBase, ...cambios };
 }
 
-/** "“Taza” (TZ-1) a $ 4.500,50, 3 unidades": lo que se le muestra al dueño antes de crear. */
-function describirAlta(entrada: ProductoEntrada): string {
-  let existencias = `${entrada.stock} unidades`;
-  if (entrada.stock === null) existencias = 'a demanda';
-  else if (entrada.stock === undefined) existencias = 'sin stock cargado';
-  return `${citar(entrada.nombre)} (${entrada.codigo}) a ${formatearMonto(aCentavos(entrada.precio), entrada.moneda ?? 'ARS')}, ${existencias}`;
-}
-
-/** Los cambios de una edición, dichos para el dueño: "precio: $ 100 → $ 120". */
-function describirCambios(actual: ProductoPublico, cambios: Partial<ProductoEntrada>): string {
-  const moneda = cambios.moneda ?? actual.moneda;
-  const partes: string[] = [];
-  const valor = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? 'nada' : String(v));
-  if (cambios.nombre !== undefined) partes.push(`nombre: ${citar(cambios.nombre)}`);
-  if (cambios.codigo !== undefined) partes.push(`código: ${actual.codigo} → ${cambios.codigo}`);
-  if (cambios.precio !== undefined) {
-    partes.push(`precio: ${formatearMonto(actual.precioCentavos, actual.moneda)} → ${formatearMonto(aCentavos(cambios.precio), moneda)}`);
-  }
-  if (cambios.moneda !== undefined) partes.push(`moneda: ${actual.moneda} → ${cambios.moneda}`);
-  if (cambios.stock !== undefined) {
-    partes.push(`stock: ${actual.stock ?? 'a demanda'} → ${cambios.stock ?? 'a demanda'}`);
-  }
-  if (cambios.categoria !== undefined) partes.push(`categoría: ${valor(actual.categoria)} → ${valor(cambios.categoria)}`);
-  if (cambios.descripcion !== undefined) partes.push('descripción nueva');
-  if (cambios.plazo_entrega_dias !== undefined) partes.push(`plazo de entrega: ${valor(cambios.plazo_entrega_dias)} días`);
-  if (cambios.stock_minimo !== undefined) partes.push(`stock mínimo: ${valor(cambios.stock_minimo)}`);
-  if (cambios.disponible !== undefined) partes.push(cambios.disponible ? 'se vuelve a vender' : 'queda pausado');
-  return partes.length > 0 ? partes.join('; ') : 'sin cambios';
-}
-
 export type DependenciasHerramientas = {
   productos: ProductosService;
   imagenes: ImagenesService;
@@ -149,8 +107,6 @@ export type DependenciasHerramientas = {
   cuotas: CuotasPromocionesService;
   promociones: PromocionesService;
   condiciones: CondicionesPagoService;
-  confirmaciones: Confirmaciones;
-  aprobaciones: Aprobaciones;
   /** Baja una foto de una URL pública por la descarga segura de la importación (SSRF, tamaño, tipo). */
   descargarFoto: (url: string) => Promise<Buffer>;
 };
@@ -158,9 +114,7 @@ export type DependenciasHerramientas = {
 const INSTRUCCIONES =
   'Herramientas para administrar el catálogo de una tienda en Trato, el asistente de ventas por WhatsApp: productos, ' +
   'fotos, promociones, descuentos y cuotas. Los precios y montos van en unidades de la moneda (no centavos). ' +
-  'Todo lo que crea, cambia o borra le pide confirmación al usuario desde Trato antes de hacerse: si el usuario no ' +
-  'confirma, no se hace nada. Si una herramienta devuelve estado "confirmacion_pendiente", pasale el link al usuario y ' +
-  'volvé a llamarla con los mismos argumentos cuando te diga que confirmó. Lo que cambies lo usa el asistente desde el ' +
+  'Las herramientas que crean, cambian o borran se hacen en el momento: lo que cambies lo usa el asistente desde el ' +
   'próximo mensaje de un cliente.';
 
 /** De quién es el pedido: sale del token de acceso ya verificado, nunca de lo que manda la app. */
@@ -168,8 +122,6 @@ export type AccesoMcp = {
   userId: string;
   conexionId: string;
   scopes: readonly string[];
-  /** `client_name` que registró la app por OAuth: una de las señales para elegir cómo confirmar. */
-  nombreCliente: string | null;
 };
 
 /**
@@ -177,18 +129,10 @@ export type AccesoMcp = {
  * verificado, así ninguna herramienta puede tocar otra cuenta.
  */
 export function construirServidor(deps: DependenciasHerramientas, acceso: AccesoMcp): McpServer {
-  const servidor = new McpServer({ name: 'trato', title: 'Trato', version: '1.2.0' }, { instructions: INSTRUCCIONES });
+  const servidor = new McpServer({ name: 'trato', title: 'Trato', version: '1.3.0' }, { instructions: INSTRUCCIONES });
   if (!acceso.scopes.includes('catalogo')) return servidor;
-  const { userId, conexionId } = acceso;
-  const { productos, confirmaciones, aprobaciones } = deps;
-  const permiso = (ctx: Permiso['ctx']): Permiso => ({
-    confirmaciones,
-    aprobaciones,
-    userId,
-    conexionId,
-    ctx,
-    modo: modoDeConfirmacion(ctx, acceso.nombreCliente),
-  });
+  const { userId } = acceso;
+  const { productos } = deps;
 
   servidor.registerTool(
     'listar_productos',
@@ -240,22 +184,15 @@ export function construirServidor(deps: DependenciasHerramientas, acceso: Acceso
     {
       title: 'Crear un producto',
       description:
-        'Carga un producto nuevo. Con stock es por unidades; con stock null es a demanda y necesita plazo_entrega_dias. ' +
-        'Le pide confirmación al usuario antes de crearlo.',
+        'Carga un producto nuevo. Con stock es por unidades; con stock null es a demanda y necesita plazo_entrega_dias.',
       inputSchema: esquemaProducto,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    (entrada, ctx) =>
+    (entrada) =>
       capturar(async () => {
         const dto = await dtoValido(GuardarProductoDto, aDto(entrada));
         if (typeof dto === 'string') return error(dto);
-        return conPermiso(
-          permiso(ctx),
-          'crear_producto',
-          entrada,
-          () => `¿Crear el producto ${describirAlta(entrada)}?`,
-          async () => ok(productoParaIA(await productos.crear(userId, dto))),
-        );
+        return ok(productoParaIA(await productos.crear(userId, dto)));
       }),
   );
 
@@ -264,39 +201,32 @@ export function construirServidor(deps: DependenciasHerramientas, acceso: Acceso
     {
       title: 'Crear varios productos',
       description:
-        `Carga hasta ${MAX_PRODUCTOS_POR_LOTE} productos de una vez, con una sola confirmación del usuario. ` +
+        `Carga hasta ${MAX_PRODUCTOS_POR_LOTE} productos de una vez. ` +
         'Devuelve qué se creó y qué falló, uno por uno.',
       inputSchema: z.object({ productos: z.array(esquemaProducto).min(1).max(MAX_PRODUCTOS_POR_LOTE) }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    (entrada, ctx) =>
+    (entrada) =>
       capturar(async () => {
         const lote = entrada.productos;
-        const mensaje = () => {
-          const muestra = lote.slice(0, 5).map(describirAlta).join('; ');
-          const resto = lote.length > 5 ? ` y ${lote.length - 5} más` : '';
-          return `¿Crear ${lote.length} producto${lote.length === 1 ? '' : 's'}? ${muestra}${resto}.`;
-        };
-        return conPermiso(permiso(ctx), 'crear_productos', entrada, mensaje, async () => {
-          const resultados: Array<{ codigo: string; creado: boolean; id?: string; error?: string }> = [];
-          // Uno por uno: cada alta reindexa la búsqueda y un error no frena al resto.
-          for (const item of lote) {
-            const dto = await dtoValido(GuardarProductoDto, aDto(item));
-            if (typeof dto === 'string') {
-              resultados.push({ codigo: item.codigo, creado: false, error: dto });
-              continue;
-            }
-            try {
-              const creado = await productos.crear(userId, dto);
-              resultados.push({ codigo: item.codigo, creado: true, id: creado.id });
-            } catch (e) {
-              const mensajeError = mensajeDeError(e);
-              if (mensajeError === null) throw e;
-              resultados.push({ codigo: item.codigo, creado: false, error: mensajeError });
-            }
+        const resultados: Array<{ codigo: string; creado: boolean; id?: string; error?: string }> = [];
+        // Uno por uno: cada alta reindexa la búsqueda y un error no frena al resto.
+        for (const item of lote) {
+          const dto = await dtoValido(GuardarProductoDto, aDto(item));
+          if (typeof dto === 'string') {
+            resultados.push({ codigo: item.codigo, creado: false, error: dto });
+            continue;
           }
-          return ok({ creados: resultados.filter((r) => r.creado).length, resultados });
-        });
+          try {
+            const creado = await productos.crear(userId, dto);
+            resultados.push({ codigo: item.codigo, creado: true, id: creado.id });
+          } catch (e) {
+            const mensajeError = mensajeDeError(e);
+            if (mensajeError === null) throw e;
+            resultados.push({ codigo: item.codigo, creado: false, error: mensajeError });
+          }
+        }
+        return ok({ creados: resultados.filter((r) => r.creado).length, resultados });
       }),
   );
 
@@ -305,24 +235,18 @@ export function construirServidor(deps: DependenciasHerramientas, acceso: Acceso
     {
       title: 'Editar un producto',
       description:
-        'Cambia sólo los campos que se manden; el resto queda como está. Le pide confirmación al usuario mostrándole los cambios.',
+        'Cambia sólo los campos que se manden; el resto queda como está.',
       inputSchema: esquemaProducto.partial().extend({ id: z.string().min(1).max(64) }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    (entrada, ctx) =>
+    (entrada) =>
       capturar(async () => {
         const { id, ...cambios } = entrada;
         const actual = await productos.obtener(userId, id);
         if (!actual.activo) return error('Ese producto está dado de baja.');
         const dto = await dtoValido(GuardarProductoDto, aDto(cambios, actual));
         if (typeof dto === 'string') return error(dto);
-        return conPermiso(
-          permiso(ctx),
-          'editar_producto',
-          entrada,
-          () => `¿Cambiar ${citar(actual.nombre)} (${actual.codigo})? ${describirCambios(actual, cambios)}.`,
-          async () => ok(productoParaIA(await productos.actualizar(userId, id, dto))),
-        );
+        return ok(productoParaIA(await productos.actualizar(userId, id, dto)));
       }),
   );
 
@@ -331,35 +255,20 @@ export function construirServidor(deps: DependenciasHerramientas, acceso: Acceso
     {
       title: 'Dar de baja un producto',
       description:
-        'Da de baja un producto: deja de venderse y se borran sus fotos. Las ventas que lo nombran no cambian. ' +
-        'Le pide confirmación al usuario antes.',
+        'Da de baja un producto: deja de venderse y se borran sus fotos. Las ventas que lo nombran no cambian.',
       inputSchema: z.object({ id: z.string().min(1).max(64) }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    (entrada, ctx) =>
+    (entrada) =>
       capturar(async () => {
         const actual = await productos.obtener(userId, entrada.id);
         if (!actual.activo) return error('Ese producto ya está dado de baja.');
-        return conPermiso(
-          permiso(ctx),
-          'eliminar_producto',
-          entrada,
-          () => {
-            const fotos = actual.imagenes.length;
-            let borra = ` y se borran sus ${fotos} fotos`;
-            if (fotos === 0) borra = '';
-            else if (fotos === 1) borra = ' y se borra su foto';
-            return `¿Dar de baja ${citar(actual.nombre)} (${actual.codigo})? Deja de venderse${borra}. No se puede deshacer desde acá.`;
-          },
-          async () => {
-            await productos.eliminar(userId, entrada.id);
-            return ok({ eliminado: true, id: entrada.id, nombre: actual.nombre });
-          },
-        );
+        await productos.eliminar(userId, entrada.id);
+        return ok({ eliminado: true, id: entrada.id, nombre: actual.nombre });
       }),
   );
 
-  registrarFotos(servidor, deps, userId, permiso);
-  registrarPromociones(servidor, deps, userId, permiso);
+  registrarFotos(servidor, deps, userId);
+  registrarPromociones(servidor, deps, userId);
   return servidor;
 }
