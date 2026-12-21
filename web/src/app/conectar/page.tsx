@@ -21,6 +21,7 @@ const QUE_PUEDE = [
   "Cargar, editar y dar de baja productos, y cambiar precios y stock",
   "Subir, cambiar y quitar fotos de productos",
   "Crear y cambiar promociones, descuentos y cuotas",
+  "Configurar envíos, preguntas del pedido, recomendaciones y anuncios",
   "Los permisos para cada cambio los maneja tu app de IA",
 ];
 

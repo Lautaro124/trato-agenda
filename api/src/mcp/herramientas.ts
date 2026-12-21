@@ -8,9 +8,17 @@ import type { ImagenesService } from '../comercio/imagenes.service.js';
 import type { ProductosService } from '../comercio/productos.service.js';
 import { GuardarProductoDto, type ProductoPublico } from '../comercio/productos.types.js';
 import type { PromocionesService } from '../comercio/promociones.service.js';
+import type { AnunciosService } from '../comercio/anuncios.service.js';
+import type { PreguntasService } from '../comercio/preguntas.service.js';
+import type { RecomendacionesService } from '../comercio/recomendaciones.service.js';
+import type { EnviosService } from '../envios/envios.service.js';
 import { aCentavos, capturar, dtoValido, error, mensajeDeError, ok } from './herramientas-comunes.js';
+import { registrarAnuncios } from './herramientas-anuncios.js';
+import { registrarEnvios } from './herramientas-envios.js';
 import { registrarFotos } from './herramientas-fotos.js';
+import { registrarPreguntas } from './herramientas-preguntas.js';
 import { cuotasParaIA, descuentoParaIA, registrarPromociones } from './herramientas-promociones.js';
+import { registrarRecomendaciones } from './herramientas-recomendaciones.js';
 
 export { mensajeDeError } from './herramientas-comunes.js';
 
@@ -107,13 +115,18 @@ export type DependenciasHerramientas = {
   cuotas: CuotasPromocionesService;
   promociones: PromocionesService;
   condiciones: CondicionesPagoService;
+  envios: EnviosService;
+  preguntas: PreguntasService;
+  recomendaciones: RecomendacionesService;
+  anuncios: AnunciosService;
   /** Baja una foto de una URL pública por la descarga segura de la importación (SSRF, tamaño, tipo). */
   descargarFoto: (url: string) => Promise<Buffer>;
 };
 
 const INSTRUCCIONES =
   'Herramientas para administrar el catálogo de una tienda en Trato, el asistente de ventas por WhatsApp: productos, ' +
-  'fotos, promociones, descuentos y cuotas. Los precios y montos van en unidades de la moneda (no centavos). ' +
+  'fotos, promociones, descuentos, cuotas, envíos, preguntas del pedido, recomendaciones y anuncios. ' +
+  'Los precios y montos van en unidades de la moneda (no centavos). ' +
   'Las herramientas que crean, cambian o borran se hacen en el momento: lo que cambies lo usa el asistente desde el ' +
   'próximo mensaje de un cliente.';
 
@@ -129,7 +142,7 @@ export type AccesoMcp = {
  * verificado, así ninguna herramienta puede tocar otra cuenta.
  */
 export function construirServidor(deps: DependenciasHerramientas, acceso: AccesoMcp): McpServer {
-  const servidor = new McpServer({ name: 'trato', title: 'Trato', version: '1.3.0' }, { instructions: INSTRUCCIONES });
+  const servidor = new McpServer({ name: 'trato', title: 'Trato', version: '1.4.0' }, { instructions: INSTRUCCIONES });
   if (!acceso.scopes.includes('catalogo')) return servidor;
   const { userId } = acceso;
   const { productos } = deps;
@@ -270,5 +283,9 @@ export function construirServidor(deps: DependenciasHerramientas, acceso: Acceso
 
   registrarFotos(servidor, deps, userId);
   registrarPromociones(servidor, deps, userId);
+  registrarEnvios(servidor, deps, userId);
+  registrarPreguntas(servidor, deps, userId);
+  registrarRecomendaciones(servidor, deps, userId);
+  registrarAnuncios(servidor, deps, userId);
   return servidor;
 }
