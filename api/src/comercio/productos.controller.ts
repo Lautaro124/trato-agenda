@@ -30,6 +30,7 @@ import {
   GuardarProductoDto,
   ImportarProductosDto,
   ListarProductosQuery,
+  type ResumenCatalogo,
   type ProductoPublico,
   type ResumenImportacion,
 } from './productos.types.js';
@@ -62,6 +63,12 @@ export class ProductosController {
   @Get()
   listar(@CurrentUser() user: User, @Query() query: ListarProductosQuery): Promise<ListadoProductos> {
     return this.productos.listar(user.id, query);
+  }
+
+  /** Los contadores del catálogo: total, stock bajo y sin stock. */
+  @Get('resumen')
+  resumen(@CurrentUser() user: User): Promise<ResumenCatalogo> {
+    return this.productos.resumen(user.id);
   }
 
   @Get('categorias')

@@ -17,10 +17,11 @@ const ERRORES: Record<string, string> = {
 };
 
 const QUE_PUEDE = [
-  "Ver los productos de tu catálogo",
-  "Cargar productos nuevos y editar los que tenés",
-  "Cambiar precios, stock y disponibilidad",
-  "Dar de baja productos (te pide confirmación antes)",
+  "Ver los productos de tu catálogo, sus fotos y tus promociones",
+  "Cargar, editar y dar de baja productos, y cambiar precios y stock",
+  "Subir, cambiar y quitar fotos de productos",
+  "Crear y cambiar promociones, descuentos y cuotas",
+  "Los permisos para cada cambio los maneja tu app de IA",
 ];
 
 const QUE_NO = ["Tus chats y tus clientes", "Tus pedidos y tus cobros", "Tu contraseña y los datos de tu cuenta"];

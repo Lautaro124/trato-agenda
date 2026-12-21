@@ -31,6 +31,11 @@ async function fijarEstado(page: Page, estado: Record<string, unknown>): Promise
   await page.route(`${API_URL}/asistente/estado`, (route) => route.fulfill({ json: estado }));
 }
 
+/** La respuesta del interruptor del header: pausar o reanudar las respuestas automáticas. */
+function esperarPausa(page: Page) {
+  return page.waitForResponse((res) => res.url() === `${API_URL}/whatsapp/automatizacion` && res.request().method() === 'POST');
+}
+
 /** Un comercio que vende sólo online, hasta el paso "Cuándo atiende". */
 async function hastaCuandoAtiendeVentas(page: Page): Promise<void> {
   await page.goto('/contanos');
@@ -213,7 +218,7 @@ test.describe('horario de atención del asistente (LAU-29)', () => {
     expect(otraZona.status()).toBe(400);
   });
 
-  test('sin WhatsApp vinculado el estado lo dice y el header no muestra el del asistente', async ({
+  test('sin WhatsApp vinculado el header invita a conectarlo y no muestra el estado del asistente', async ({
     page,
     context,
     usuarioDev,
@@ -224,30 +229,81 @@ test.describe('horario de atención del asistente (LAU-29)', () => {
     expect(await res.json()).toMatchObject({ prendido: false, motivo: 'sin_whatsapp' });
 
     await page.goto('/cuenta');
-    await expect(visible(page.getByText(/WhatsApp sin vincular|Sin WhatsApp/))).toBeVisible();
-    await expect(page.getByRole('status', { name: /^Asistente|^Fuera de horario/ })).toHaveCount(0);
+    await expect(visible(page.getByRole('link', { name: 'Conectar WhatsApp' }))).toHaveAttribute('href', '/vincular');
+    await expect(page.getByRole('status', { name: /^Asistente/ })).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: 'Asistente prendido' })).toHaveCount(0);
   });
 
   test('el header avisa si el asistente está prendido o fuera de horario', async ({ page, context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
     await crearAgentePorApi(context.request);
 
-    await fijarEstado(page, { prendido: true, motivo: null, hasta: '18:00', zona: 'America/Argentina/Buenos_Aires' });
+    await fijarEstado(page, {
+      prendido: true,
+      motivo: null,
+      pausado: false,
+      hasta: '18:00',
+      zona: 'America/Argentina/Buenos_Aires',
+    });
     await page.goto('/cuenta');
     await expect(
-      page.getByRole('status', { name: 'Asistente prendido, hasta las 18:00 (hora de Argentina)' }),
-    ).toBeVisible();
+      page.getByRole('status', { name: 'Asistente contestando, hasta las 18:00 (hora de Argentina)' }),
+    ).toBeAttached();
 
     await page.unroute(`${API_URL}/asistente/estado`);
     await fijarEstado(page, {
       prendido: false,
       motivo: 'fuera_de_horario',
+      pausado: false,
       vuelve: { dia: 'vie', desde: '09:00', enDias: 1 },
       zona: 'America/Montevideo',
     });
     await page.reload();
     await expect(
-      page.getByRole('status', { name: 'Fuera de horario, vuelve mañana a las 09:00 (hora de Uruguay)' }),
-    ).toBeVisible();
+      page.getByRole('status', { name: 'Asistente fuera de horario, vuelve mañana a las 09:00 (hora de Uruguay)' }),
+    ).toBeAttached();
+    // Fuera de horario sigue prendido: el interruptor no se confunde con una pausa.
+    await expect(visible(page.getByRole('switch', { name: 'Asistente prendido' }))).toBeChecked();
+  });
+
+  test('el interruptor del header pausa y vuelve a prender el asistente', async ({ page, context, usuarioDev }) => {
+    expect(usuarioDev.email).toBeTruthy();
+    await crearAgentePorApi(context.request);
+    // Sin WhatsApp de verdad, el estado sale de lo que se pidió; la pausa sí va a la API.
+    let pausado = false;
+    await page.route(`${API_URL}/asistente/estado`, (route) =>
+      route.fulfill({
+        json: {
+          prendido: !pausado,
+          motivo: pausado ? 'pausado' : null,
+          pausado,
+          zona: 'America/Argentina/Buenos_Aires',
+        },
+      }),
+    );
+    page.on('request', (req) => {
+      if (req.method() === 'POST' && req.url() === `${API_URL}/whatsapp/automatizacion`) {
+        pausado = (req.postDataJSON() as { pausada: boolean }).pausada;
+      }
+    });
+
+    await page.goto('/cuenta');
+    const interruptor = visible(page.getByRole('switch', { name: 'Asistente prendido' }));
+    await expect(interruptor).toBeChecked();
+
+    const pausa = esperarPausa(page);
+    await interruptor.click();
+    expect((await pausa).status()).toBe(200);
+    await expect(interruptor).not.toBeChecked();
+    await expect(page.getByRole('status', { name: 'Asistente pausado (hora de Argentina)' })).toBeAttached();
+    const status = await context.request.get(`${API_URL}/whatsapp/status`);
+    expect(await status.json()).toMatchObject({ automatizacionPausada: true });
+
+    const reanudar = esperarPausa(page);
+    await interruptor.click();
+    expect((await reanudar).status()).toBe(200);
+    await expect(interruptor).toBeChecked();
+    const despues = await context.request.get(`${API_URL}/whatsapp/status`);
+    expect(await despues.json()).toMatchObject({ automatizacionPausada: false });
   });
 });

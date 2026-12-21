@@ -93,8 +93,8 @@ export function SeccionConexionesIA() {
         <Badge tone="primary">Nuevo</Badge>
       </div>
       <p className="text-[13.5px] leading-[1.6] text-ink-secondary">
-        Conectá tu cuenta y pedile a la IA que cargue, edite o borre productos de tu catálogo. No ve tus chats, tus
-        clientes, tus pedidos ni tus cobros.
+        Conectá tu cuenta y pedile a la IA que cargue, edite o borre productos, fotos, promociones y descuentos. Los
+        permisos para cada cambio los pide tu app de IA. No ve tus chats, tus clientes, tus pedidos ni tus cobros.
       </p>
 
       {error && (
@@ -271,8 +271,9 @@ function ModalConectarIA({ urlMcp, onCerrar }: Readonly<{ urlMcp: string; onCerr
           </ol>
 
           <p className="rounded-md bg-page px-3.5 py-3 text-[13px] leading-[1.5] text-ink-secondary">
-            La IA puede ver y cambiar tu catálogo: cargar, editar y dar de baja productos. No ve chats, clientes, pedidos
-            ni cobros, y antes de borrar algo te pide confirmación.
+            La IA puede ver y cambiar tu catálogo: productos, fotos, promociones, descuentos y cuotas. No ve chats,
+            clientes, pedidos ni cobros. Los cambios se hacen en el momento: si querés aprobarlos antes, configuralo en
+            los permisos de tu app de IA.
             {elegida.aviso ? ` ${elegida.aviso}` : ""}
           </p>
         </div>

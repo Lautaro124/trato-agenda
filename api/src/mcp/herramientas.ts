@@ -1,18 +1,23 @@
-import { HttpException } from '@nestjs/common';
 import { McpServer } from '@modelcontextprotocol/server';
-import { plainToInstance } from 'class-transformer';
-import { validate } from 'class-validator';
 import { z } from 'zod';
 import { LARGOS, MONEDAS, PLAZO_ENTREGA_MAX_DIAS, PRECIO_MAX_PESOS, STOCK_MAX } from '../comercio/catalogo.rules.js';
+import type { CondicionesPagoService } from '../comercio/condiciones-pago.service.js';
+import type { CuotasPromocionesService } from '../comercio/cuotas-promociones.service.js';
+import type { DescuentosService } from '../comercio/descuentos.service.js';
+import type { ImagenesService } from '../comercio/imagenes.service.js';
 import type { ProductosService } from '../comercio/productos.service.js';
 import { GuardarProductoDto, type ProductoPublico } from '../comercio/productos.types.js';
+import type { PromocionesService } from '../comercio/promociones.service.js';
+import { aCentavos, capturar, dtoValido, error, mensajeDeError, ok } from './herramientas-comunes.js';
+import { registrarFotos } from './herramientas-fotos.js';
+import { cuotasParaIA, descuentoParaIA, registrarPromociones } from './herramientas-promociones.js';
+
+export { mensajeDeError } from './herramientas-comunes.js';
 
 /** Cuántos productos acepta una sola llamada a `crear_productos`. */
 export const MAX_PRODUCTOS_POR_LOTE = 50;
 
-type Resultado = { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
-
-/** Lo que ve la IA de un producto: precios en unidades de la moneda, sin ids de fotos. */
+/** Lo que ve la IA de un producto: precios en unidades de la moneda. */
 export function productoParaIA(p: ProductoPublico) {
   return {
     id: p.id,
@@ -23,46 +28,16 @@ export function productoParaIA(p: ProductoPublico) {
     moneda: p.moneda,
     precio: p.precioCentavos / 100,
     precio_final: p.precioFinalCentavos / 100,
-    descuento_aplicado: p.descuentoAplicado !== null,
+    descuento_aplicado: p.descuentoAplicado?.etiqueta ?? null,
+    descuento_propio: p.descuento ? descuentoParaIA(p.descuento) : null,
+    cuotas: cuotasParaIA(p.cuotas),
     stock: p.stock,
     a_demanda: p.stock === null,
     plazo_entrega_dias: p.plazoEntregaDias,
     stock_minimo: p.stockMinimo,
     disponible: p.disponible,
-    fotos: p.imagenes.length,
+    fotos: p.imagenes.map((foto) => foto.id),
   };
-}
-
-function ok(datos: unknown): Resultado {
-  return { content: [{ type: 'text', text: JSON.stringify(datos) }] };
-}
-
-function error(mensaje: string): Resultado {
-  return { content: [{ type: 'text', text: mensaje }], isError: true };
-}
-
-/**
- * Los errores de negocio de los servicios (HttpException con mensajes en
- * español, pensados para el dueño) vuelven a la IA como resultado con error:
- * así se los puede explicar. Cualquier otro error sube y lo maneja el SDK.
- */
-export function mensajeDeError(e: unknown): string | null {
-  if (!(e instanceof HttpException)) return null;
-  const respuesta = e.getResponse();
-  if (typeof respuesta === 'string') return respuesta;
-  const mensaje = (respuesta as { message?: unknown }).message;
-  if (Array.isArray(mensaje)) return mensaje.join('. ');
-  return typeof mensaje === 'string' ? mensaje : e.message;
-}
-
-async function capturar(accion: () => Promise<Resultado>): Promise<Resultado> {
-  try {
-    return await accion();
-  } catch (e) {
-    const mensaje = mensajeDeError(e);
-    if (mensaje === null) throw e;
-    return error(mensaje);
-  }
 }
 
 const precio = z
@@ -117,7 +92,7 @@ export function aDto(entrada: Partial<ProductoEntrada>, base?: ProductoPublico):
   if (entrada.descripcion !== undefined) cambios.descripcion = entrada.descripcion;
   if (entrada.categoria !== undefined) cambios.categoria = entrada.categoria;
   if (entrada.moneda !== undefined) cambios.moneda = entrada.moneda;
-  if (entrada.precio !== undefined) cambios.precioCentavos = Math.round(entrada.precio * 100);
+  if (entrada.precio !== undefined) cambios.precioCentavos = aCentavos(entrada.precio);
   if (entrada.stock !== undefined) cambios.stock = entrada.stock;
   if (entrada.plazo_entrega_dias !== undefined) cambios.plazoEntregaDias = entrada.plazo_entrega_dias;
   if (entrada.stock_minimo !== undefined) cambios.stockMinimo = entrada.stock_minimo;
@@ -125,30 +100,38 @@ export function aDto(entrada: Partial<ProductoEntrada>, base?: ProductoPublico):
   return { ...desdeBase, ...cambios };
 }
 
-async function dtoValido(datos: Record<string, unknown>): Promise<GuardarProductoDto | string> {
-  const dto = plainToInstance(GuardarProductoDto, datos);
-  const errores = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
-  if (errores.length === 0) return dto;
-  return errores.flatMap((e) => Object.values(e.constraints ?? {})).join('. ');
-}
+export type DependenciasHerramientas = {
+  productos: ProductosService;
+  imagenes: ImagenesService;
+  descuentos: DescuentosService;
+  cuotas: CuotasPromocionesService;
+  promociones: PromocionesService;
+  condiciones: CondicionesPagoService;
+  /** Baja una foto de una URL pública por la descarga segura de la importación (SSRF, tamaño, tipo). */
+  descargarFoto: (url: string) => Promise<Buffer>;
+};
 
-export type DependenciasHerramientas = { productos: ProductosService };
+const INSTRUCCIONES =
+  'Herramientas para administrar el catálogo de una tienda en Trato, el asistente de ventas por WhatsApp: productos, ' +
+  'fotos, promociones, descuentos y cuotas. Los precios y montos van en unidades de la moneda (no centavos). ' +
+  'Las herramientas que crean, cambian o borran se hacen en el momento: lo que cambies lo usa el asistente desde el ' +
+  'próximo mensaje de un cliente.';
+
+/** De quién es el pedido: sale del token de acceso ya verificado, nunca de lo que manda la app. */
+export type AccesoMcp = {
+  userId: string;
+  conexionId: string;
+  scopes: readonly string[];
+};
 
 /**
  * El servidor MCP de una cuenta: se arma por request con el usuario ya
  * verificado, así ninguna herramienta puede tocar otra cuenta.
  */
-export function construirServidor(deps: DependenciasHerramientas, userId: string, scopes: readonly string[]): McpServer {
-  const servidor = new McpServer(
-    { name: 'trato', title: 'Trato', version: '1.0.0' },
-    {
-      instructions:
-        'Herramientas para administrar el catálogo de una tienda en Trato, el asistente de ventas por WhatsApp. ' +
-        'Los precios van en unidades de la moneda (no centavos). Antes de borrar o de cambiar muchos productos, ' +
-        'confirmá con el usuario. Lo que cambies lo usa el asistente desde el próximo mensaje de un cliente.',
-    },
-  );
-  if (!scopes.includes('catalogo')) return servidor;
+export function construirServidor(deps: DependenciasHerramientas, acceso: AccesoMcp): McpServer {
+  const servidor = new McpServer({ name: 'trato', title: 'Trato', version: '1.3.0' }, { instructions: INSTRUCCIONES });
+  if (!acceso.scopes.includes('catalogo')) return servidor;
+  const { userId } = acceso;
   const { productos } = deps;
 
   servidor.registerTool(
@@ -179,7 +162,7 @@ export function construirServidor(deps: DependenciasHerramientas, userId: string
     'ver_producto',
     {
       title: 'Ver un producto',
-      description: 'Devuelve un producto por su id.',
+      description: 'Devuelve un producto por su id, con sus fotos (ids, la principal primero), descuento propio y cuotas.',
       inputSchema: z.object({ id: z.string().min(1).max(64) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -207,7 +190,7 @@ export function construirServidor(deps: DependenciasHerramientas, userId: string
     },
     (entrada) =>
       capturar(async () => {
-        const dto = await dtoValido(aDto(entrada));
+        const dto = await dtoValido(GuardarProductoDto, aDto(entrada));
         if (typeof dto === 'string') return error(dto);
         return ok(productoParaIA(await productos.crear(userId, dto)));
       }),
@@ -217,27 +200,30 @@ export function construirServidor(deps: DependenciasHerramientas, userId: string
     'crear_productos',
     {
       title: 'Crear varios productos',
-      description: `Carga hasta ${MAX_PRODUCTOS_POR_LOTE} productos de una vez. Devuelve qué se creó y qué falló, uno por uno.`,
+      description:
+        `Carga hasta ${MAX_PRODUCTOS_POR_LOTE} productos de una vez. ` +
+        'Devuelve qué se creó y qué falló, uno por uno.',
       inputSchema: z.object({ productos: z.array(esquemaProducto).min(1).max(MAX_PRODUCTOS_POR_LOTE) }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    ({ productos: lote }) =>
+    (entrada) =>
       capturar(async () => {
+        const lote = entrada.productos;
         const resultados: Array<{ codigo: string; creado: boolean; id?: string; error?: string }> = [];
         // Uno por uno: cada alta reindexa la búsqueda y un error no frena al resto.
-        for (const entrada of lote) {
-          const dto = await dtoValido(aDto(entrada));
+        for (const item of lote) {
+          const dto = await dtoValido(GuardarProductoDto, aDto(item));
           if (typeof dto === 'string') {
-            resultados.push({ codigo: entrada.codigo, creado: false, error: dto });
+            resultados.push({ codigo: item.codigo, creado: false, error: dto });
             continue;
           }
           try {
             const creado = await productos.crear(userId, dto);
-            resultados.push({ codigo: entrada.codigo, creado: true, id: creado.id });
+            resultados.push({ codigo: item.codigo, creado: true, id: creado.id });
           } catch (e) {
-            const mensaje = mensajeDeError(e);
-            if (mensaje === null) throw e;
-            resultados.push({ codigo: entrada.codigo, creado: false, error: mensaje });
+            const mensajeError = mensajeDeError(e);
+            if (mensajeError === null) throw e;
+            resultados.push({ codigo: item.codigo, creado: false, error: mensajeError });
           }
         }
         return ok({ creados: resultados.filter((r) => r.creado).length, resultados });
@@ -248,15 +234,17 @@ export function construirServidor(deps: DependenciasHerramientas, userId: string
     'editar_producto',
     {
       title: 'Editar un producto',
-      description: 'Cambia sólo los campos que se manden; el resto queda como está.',
+      description:
+        'Cambia sólo los campos que se manden; el resto queda como está.',
       inputSchema: esquemaProducto.partial().extend({ id: z.string().min(1).max(64) }),
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    ({ id, ...cambios }) =>
+    (entrada) =>
       capturar(async () => {
+        const { id, ...cambios } = entrada;
         const actual = await productos.obtener(userId, id);
         if (!actual.activo) return error('Ese producto está dado de baja.');
-        const dto = await dtoValido(aDto(cambios, actual));
+        const dto = await dtoValido(GuardarProductoDto, aDto(cambios, actual));
         if (typeof dto === 'string') return error(dto);
         return ok(productoParaIA(await productos.actualizar(userId, id, dto)));
       }),
@@ -265,19 +253,22 @@ export function construirServidor(deps: DependenciasHerramientas, userId: string
   servidor.registerTool(
     'eliminar_producto',
     {
-      title: 'Eliminar un producto',
+      title: 'Dar de baja un producto',
       description:
-        'Da de baja un producto: deja de venderse y se borran sus fotos. Las ventas que lo nombran no cambian. Confirmalo con el usuario antes.',
+        'Da de baja un producto: deja de venderse y se borran sus fotos. Las ventas que lo nombran no cambian.',
       inputSchema: z.object({ id: z.string().min(1).max(64) }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    ({ id }) =>
+    (entrada) =>
       capturar(async () => {
-        const actual = await productos.obtener(userId, id);
-        await productos.eliminar(userId, id);
-        return ok({ eliminado: true, id, nombre: actual.nombre });
+        const actual = await productos.obtener(userId, entrada.id);
+        if (!actual.activo) return error('Ese producto ya está dado de baja.');
+        await productos.eliminar(userId, entrada.id);
+        return ok({ eliminado: true, id: entrada.id, nombre: actual.nombre });
       }),
   );
 
+  registrarFotos(servidor, deps, userId);
+  registrarPromociones(servidor, deps, userId);
   return servidor;
 }

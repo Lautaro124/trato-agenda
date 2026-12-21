@@ -66,7 +66,13 @@ export type RespuestaTokens = {
   scope: string;
 };
 
-export type AccesoVerificado = { conexionId: string; userId: string; clientId: string; scopes: string[]; expiraAt: Date };
+export type AccesoVerificado = {
+  conexionId: string;
+  userId: string;
+  clientId: string;
+  scopes: string[];
+  expiraAt: Date;
+};
 
 export type DetalleSolicitud = { app: string; dominio: string; scopes: string[] };
 

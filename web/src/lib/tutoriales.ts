@@ -77,7 +77,7 @@ function pasosInicio(user: Usuario): Paso[] {
     {
       objetivo: "estado-asistente",
       titulo: "Si está atendiendo",
-      texto: "Te muestra si tu asistente responde ahora y, si no, por qué: fuera de horario, plan vencido o WhatsApp sin vincular.",
+      texto: "Te muestra si tu asistente responde ahora y, si no, por qué: en pausa, fuera de horario, plan vencido o sin WhatsApp. Con el interruptor lo pausás o lo volvés a prender de un toque.",
     },
     {
       objetivo: "notificaciones",
@@ -150,12 +150,7 @@ const PASOS: Record<Exclude<ClaveTutorial, "inicio">, Paso[]> = {
     {
       objetivo: "buscar-productos",
       titulo: "Buscá y filtrá",
-      texto: "Encontrá un producto por nombre, código o categoría para editar su precio, stock o fotos.",
-    },
-    {
-      objetivo: "herramientas-catalogo",
-      titulo: "Probá y promocioná",
-      texto: "Fijate qué encuentra tu asistente cuando un cliente pregunta algo. Las cuotas y promos de todo el catálogo están en Promociones y cuotas.",
+      texto: "Encontrá un producto por nombre, código o categoría, y mirá de un vistazo cuáles tienen stock bajo o se quedaron sin stock.",
     },
   ],
   ventas: [

@@ -2,10 +2,21 @@ import { Readable } from 'node:stream';
 import type { ReadableStream as ReadableStreamWeb } from 'node:stream/web';
 import { All, Controller, Logger, Req, Res, type OnModuleDestroy } from '@nestjs/common';
 import { createMcpHandler, type AuthInfo, type McpHttpHandler } from '@modelcontextprotocol/server';
+import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
 import { Limitador } from '../auth/limitador.js';
+import { CondicionesPagoService } from '../comercio/condiciones-pago.service.js';
+import { CuotasPromocionesService } from '../comercio/cuotas-promociones.service.js';
+import { DescuentosService } from '../comercio/descuentos.service.js';
+import { MAX_BYTES_SUBIDA } from '../comercio/imagenes.rules.js';
+import { ImagenesService } from '../comercio/imagenes.service.js';
 import { ProductosService } from '../comercio/productos.service.js';
-import { construirServidor } from './herramientas.js';
+import { PromocionesService } from '../comercio/promociones.service.js';
+import type { Env } from '../config/env.js';
+import { DescargaError, descargar, type CodigoDescarga } from '../importacion/fetch-seguro.js';
+import { hostsDePrueba } from '../importacion/hosts-de-prueba.js';
+import { construirServidor, type AccesoMcp, type DependenciasHerramientas } from './herramientas.js';
+import { ErrorParaIA } from './herramientas-comunes.js';
 import { OAuthService } from './oauth.service.js';
 
 /** Por conexión: una IA en un loop no debería poder martillar la base. */
@@ -13,7 +24,23 @@ const limitePorConexion = new Limitador(120, 60 * 1000);
 /** Antes de verificar el token, por IP: frena a quien prueba tokens al azar. */
 const limitePorIp = new Limitador(300, 60 * 1000);
 
-type DatosDeAcceso = { userId: string; scopes: string[] };
+type DatosDeAcceso = AccesoMcp;
+
+const TIPOS_FOTO = ['image/jpeg', 'image/png', 'image/webp'];
+const TIMEOUT_FOTO_MS = 10_000;
+
+/** Por qué no se pudo bajar una foto, dicho para la IA (nunca el contenido de la respuesta del sitio). */
+const MOTIVOS_DESCARGA: Record<CodigoDescarga, string> = {
+  url_invalida: 'El link de la foto no es válido: tiene que ser https y apuntar a un sitio público.',
+  host_no_permitido: 'No se pueden bajar fotos de ese sitio (no es una dirección pública).',
+  acceso_denegado: 'El sitio no dejó bajar la foto.',
+  no_encontrada: 'La foto no está en ese link.',
+  error_del_sitio: 'El sitio de la foto respondió con un error.',
+  tipo_no_soportado: 'Ese link no es una foto JPEG, PNG o WebP.',
+  demasiado_grande: 'La foto pesa más de 2 MB.',
+  tiempo_agotado: 'El sitio de la foto tardó demasiado.',
+  sin_conexion: 'No se pudo conectar con el sitio de la foto.',
+};
 
 function cabecerasWeb(req: Request): Headers {
   const cabeceras = new Headers();
@@ -36,14 +63,38 @@ export class McpController implements OnModuleDestroy {
 
   constructor(
     private readonly oauth: OAuthService,
+    config: ConfigService<Env, true>,
     productos: ProductosService,
+    imagenes: ImagenesService,
+    descuentos: DescuentosService,
+    cuotas: CuotasPromocionesService,
+    promociones: PromocionesService,
+    condiciones: CondicionesPagoService,
   ) {
+    const hosts = hostsDePrueba(config.get('IMPORTACION_HOSTS_DE_PRUEBA', { infer: true }) ?? '');
+    const deps: DependenciasHerramientas = {
+      productos,
+      imagenes,
+      descuentos,
+      cuotas,
+      promociones,
+      condiciones,
+      descargarFoto: async (url) => {
+        try {
+          const descarga = await descargar(url, { maxBytes: MAX_BYTES_SUBIDA, tipos: TIPOS_FOTO, timeoutMs: TIMEOUT_FOTO_MS, hostsDePrueba: hosts });
+          return descarga.cuerpo;
+        } catch (error) {
+          if (error instanceof DescargaError) throw new ErrorParaIA(MOTIVOS_DESCARGA[error.codigo]);
+          throw error;
+        }
+      },
+    };
     this.handler = createMcpHandler(
       ({ authInfo }) => {
         const datos = authInfo?.extra as DatosDeAcceso | undefined;
         // Sin acceso verificado el controlador ya cortó con 401: esto no debería pasar.
         if (!datos) throw new Error('MCP sin acceso verificado');
-        return construirServidor({ productos }, datos.userId, datos.scopes);
+        return construirServidor(deps, datos);
       },
       {
         // Sólo ids: ni el contenido de los pedidos ni los datos del catálogo van al log.
@@ -96,7 +147,11 @@ export class McpController implements OnModuleDestroy {
       scopes: acceso.scopes,
       expiresAt: Math.floor(acceso.expiraAt.getTime() / 1000),
       resource: new URL(this.oauth.urlMcp),
-      extra: { userId: acceso.userId, scopes: acceso.scopes } satisfies DatosDeAcceso,
+      extra: {
+        userId: acceso.userId,
+        conexionId: acceso.conexionId,
+        scopes: acceso.scopes,
+      } satisfies DatosDeAcceso,
     };
     const peticion = new Request(`${this.oauth.emisor}${req.originalUrl}`, {
       method: req.method,

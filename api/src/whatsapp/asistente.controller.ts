@@ -11,7 +11,8 @@ import { LECTURA_COMUN, Seccion } from '../equipo/permisos.js';
 /**
  * Si el asistente está contestando por WhatsApp ahora (LAU-29), para el badge
  * del header. Junta lo mismo que mira `handleMessagesUpsert` antes de atender:
- * la vinculación, la suscripción y el horario de atención.
+ * la vinculación, la suscripción, la pausa del canal y el horario de atención.
+ * Pausar o reanudar es `POST /whatsapp/automatizacion`, sólo del dueño.
  */
 @Seccion(LECTURA_COMUN)
 @Controller('asistente')
@@ -30,6 +31,12 @@ export class AsistenteController {
       this.suscripcion.asistenteActivo(user.id),
       this.horarioAtencion.leer(user.id),
     ]);
-    return estadoDelAsistente({ vinculado: status.linked, suscripcionActiva, horario, ahora: new Date() });
+    return estadoDelAsistente({
+      vinculado: status.linked,
+      suscripcionActiva,
+      pausado: status.automatizacionPausada ?? false,
+      horario,
+      ahora: new Date(),
+    });
   }
 }

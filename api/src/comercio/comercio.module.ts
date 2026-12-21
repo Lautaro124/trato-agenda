@@ -92,6 +92,11 @@ import { VisionClient } from './vision.client.js';
   ],
   exports: [
     BusquedaService,
+    // El MCP (mcp/) administra promociones, cuotas y descuento en efectivo con los mismos servicios que la web.
+    DescuentosService,
+    CuotasPromocionesService,
+    PromocionesService,
+    CondicionesPagoService,
     DecisionesClient,
     SugerenciasService,
     ProductosService,
