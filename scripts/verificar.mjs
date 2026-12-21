@@ -20,7 +20,7 @@
 //     y Grype (sólo lo que tiene arreglo, desde high).
 //   - E2E de Playwright y OWASP ZAP baseline contra el stack de docker compose.
 //
-// En `completo` los pasos van en tres carriles en paralelo (ver
+// En `completo` los pasos van en cuatro carriles en paralelo (ver
 // verificacionCompleta): cada carril corta en su primera falla, los otros
 // siguen, y al final se listan todas las fallas. La salida de cada paso se
 // muestra entera cuando termina, para que no se mezcle con la de los otros.
@@ -436,23 +436,38 @@ async function semgrep(archivos) {
   });
 }
 
+/** De a uno: los Grype comparten el volumen de su base de datos y la actualizan al arrancar. */
+let filaDeGrype = Promise.resolve();
+function enFilaDeGrype(accion) {
+  const turno = filaDeGrype.then(accion);
+  filaDeGrype = turno.catch(() => {});
+  return turno;
+}
+
+/** Las dos imágenes se construyen a la vez; cada una corta sólo su propio paso. */
 async function imagenes(a) {
-  for (const servicio of ['api', 'web']) {
-    if (!a[servicio]) continue;
-    const imagen = `trato-${servicio}:verificar`;
-    await paso(`Imagen de producción (${servicio}): build, usuario y Grype`, async () => {
-      // --no-cache-filter prod: `apk upgrade` corre siempre (ver docs/seguridad.md, hallazgo 16).
-      await correr('docker', ['build', '--target', 'prod', '--no-cache-filter', 'prod', '-t', imagen, servicio]);
-      const usuario = (await leer('docker', ['run', '--rm', '--entrypoint', 'id', imagen, '-un'])).trim();
-      log(`Usuario de la imagen: ${usuario}`);
-      if (usuario === 'root') throw new FallaDeVerificacion(`La imagen de ${servicio} corre como root.`);
-      await correr('docker', [
-        'run', '--rm', '-v', '/var/run/docker.sock:/var/run/docker.sock',
-        '-v', 'trato-verificar-grype:/root/.cache/grype',
-        IMAGENES.grype, `docker:${imagen}`, '--only-fixed', '--fail-on', 'high',
-      ]);
-    });
-  }
+  const servicios = ['api', 'web'].filter((servicio) => a[servicio]);
+  const resultados = await Promise.allSettled(
+    servicios.map((servicio) => {
+      const imagen = `trato-${servicio}:verificar`;
+      return paso(`Imagen de producción (${servicio}): build, usuario y Grype`, async () => {
+        // --no-cache-filter prod: `apk upgrade` corre siempre (ver docs/seguridad.md, hallazgo 16).
+        await correr('docker', ['build', '--target', 'prod', '--no-cache-filter', 'prod', '-t', imagen, servicio]);
+        const usuario = (await leer('docker', ['run', '--rm', '--entrypoint', 'id', imagen, '-un'])).trim();
+        log(`Usuario de la imagen: ${usuario}`);
+        if (usuario === 'root') throw new FallaDeVerificacion(`La imagen de ${servicio} corre como root.`);
+        await enFilaDeGrype(() =>
+          correr('docker', [
+            'run', '--rm', '-v', '/var/run/docker.sock:/var/run/docker.sock',
+            '-v', 'trato-verificar-grype:/root/.cache/grype',
+            IMAGENES.grype, `docker:${imagen}`, '--only-fixed', '--fail-on', 'high',
+          ]),
+        );
+      });
+    }),
+  );
+  const fallas = resultados.filter((r) => r.status === 'rejected').map((r) => r.reason);
+  if (fallas.length > 0) throw new FallaDeVerificacion(fallas.map((f) => f.message).join('\n'));
 }
 
 /** api/.env es obligatorio para el compose; si no está, uno de mentira como el del CI. */
@@ -505,12 +520,31 @@ function zap(destino, nombre) {
   });
 }
 
+const ESPERA_STACK_MS = 10 * 60 * 1000;
+
+async function esperarUrl(url, que) {
+  const inicio = Date.now();
+  while (Date.now() - inicio < ESPERA_STACK_MS) {
+    try {
+      if ((await fetch(url, { signal: AbortSignal.timeout(10_000) })).ok) {
+        log(`Responde ${que} (${minutos(Date.now() - inicio)}).`);
+        return;
+      }
+    } catch {
+      // Todavía levantando.
+    }
+    await esperar(2000);
+  }
+  throw new FallaDeVerificacion(`No responde ${que} en ${url} después de ${minutos(ESPERA_STACK_MS)}.`);
+}
+
 /**
  * El stack de compose, los E2E y ZAP. Las imágenes se construyen apenas
  * arranca la verificación; el stack se levanta cuando `puedeArrancar` se
- * cumple (la API del host ya terminó de escribir src/generated y dist).
+ * cumple (la API del host ya terminó de escribir src/generated y dist), y los
+ * E2E esperan a `sinCargaPesada` (las imágenes de producción terminadas).
  */
-async function e2eYZap(puedeArrancar) {
+async function e2eYZap(puedeArrancar, sinCargaPesada) {
   const e2e = join(RAIZ, 'e2e');
   const limpiarEnv = asegurarEnvDeApi();
   try {
@@ -523,21 +557,30 @@ async function e2eYZap(puedeArrancar) {
     // start:dev) y su healthcheck la da por caída antes de que termine de
     // arrancar. global-setup.ts de los E2E espera a la API, el front y los stubs.
     await paso('Stack de E2E: up', () => correr('docker', [...COMPOSE_E2E, 'up', '-d']));
-    // E2E y ZAP a la vez contra el mismo stack; cada uno termina aunque el otro falle.
+    // Con los otros carriles usando CPU, la API en modo dev tarda más en
+    // arrancar que los 90 s de global-setup.ts: E2E y ZAP salen cuando responde.
+    await paso('Stack de E2E: esperando que responda', async () => {
+      await esperarUrl('http://localhost:4100/health', 'la API');
+      await esperarUrl('http://localhost:3100/entrar', 'el front');
+    });
+    // ZAP primero, los dos a la vez: es pasivo, así que la CPU ocupada sólo lo
+    // hace más lento, y su araña deja compiladas las rutas del front en modo dev.
+    const resultados = await Promise.allSettled([zap('3100', 'front'), zap('4100', 'api')]);
+    // Los E2E solos: con las imágenes de producción construyéndose al lado, el
+    // front en modo dev no llega a renderizar y fallan `toBeVisible` por timeout.
+    await sinCargaPesada;
     // Con CI=true y sin --workers, Playwright usa la mitad de los núcleos: en una
     // máquina de 16 son 8 workers contra un front en modo dev, que compila cada
     // ruta la primera vez y deja páginas en "Cargando…" hasta el timeout.
-    const resultados = await Promise.allSettled([
+    const [e2eResultado] = await Promise.allSettled([
       paso('E2E: Playwright', async () => {
         const estado = await correr('npm', ['run', 'e2e', '--', '--workers=4'], { cwd: e2e, env: { CI: 'true' }, permitirFalla: true });
         if (estado === 0) return;
         log((await leer('docker', [...COMPOSE_E2E, 'logs', '--no-color', '--tail=100', 'api'], { permitirFalla: true })).trimEnd());
         throw new FallaDeVerificacion('Fallaron los E2E (reporte: cd e2e && npm run e2e:reporte).');
       }),
-      zap('3100', 'front'),
-      zap('4100', 'api'),
     ]);
-    const fallas = resultados.filter((r) => r.status === 'rejected').map((r) => r.reason);
+    const fallas = [e2eResultado, ...resultados].filter((r) => r.status === 'rejected').map((r) => r.reason);
     if (fallas.length > 0) throw new FallaDeVerificacion(fallas.map((f) => f.message).join('\n'));
   } finally {
     await paso('Stack de E2E: down', () => correr('docker', [...COMPOSE_E2E, 'down', '-v'], { permitirFalla: true }));
@@ -554,11 +597,14 @@ function dockerDisponible() {
 // ---------------------------------------------------------------- principal
 
 /**
- * Tres carriles en paralelo; dentro de cada uno, en orden:
- *   API:   Prisma → lint → tipos → tests → build   (después arranca el stack)
- *   Stack: build de imágenes → (espera a la API) → up → E2E ‖ ZAP front ‖ ZAP api → down
- *   Resto: secretos → actionlint → web → tipos de e2e → audit → Semgrep → imágenes de prod
+ * Cuatro carriles en paralelo; dentro de cada uno, en orden:
+ *   API:      Prisma → lint → tipos → tests → build   (después arranca el stack)
+ *   Stack:    build de imágenes → (espera a la API) → up → ZAP front ‖ ZAP api
+ *             → (espera a que terminen resto e imágenes) → E2E → down
+ *   Resto:    secretos → actionlint → web → tipos de e2e → audit → Semgrep
+ *   Imágenes: prod de api ‖ prod de web, con Grype de a uno
  * Si falla la API, el stack no se levanta: los E2E correrían contra otro código.
+ * Los E2E van solos al final porque con CPU ocupada fallan por timeout.
  */
 async function verificacionCompleta({ a, rangos, archivos, sinE2e }) {
   dockerDisponible();
@@ -578,10 +624,6 @@ async function verificacionCompleta({ a, rangos, archivos, sinE2e }) {
   );
   apiLista.catch(() => {});
 
-  let carrilStack = Promise.resolve();
-  if (a.stack && !sinE2e) carrilStack = e2eYZap(apiLista);
-  else if (a.stack) console.log('\nE2E y ZAP salteados (--sin-e2e).');
-
   const carrilResto = (async () => {
     await secretos(rangos);
     if (a.workflows) await actionlint();
@@ -589,10 +631,17 @@ async function verificacionCompleta({ a, rangos, archivos, sinE2e }) {
     if (a.e2e) await tiposE2e();
     await auditoria();
     if (a.codigo) await semgrep(archivos);
-    await imagenes(a);
   })();
+  // Lo más largo de la verificación: arranca de entrada, en su propio carril.
+  const carrilImagenes = imagenes(a);
+  // Termine bien o mal, cuando estos carriles terminan ya no cargan la CPU.
+  const sinCargaPesada = Promise.allSettled([carrilResto, carrilImagenes]);
 
-  const resultados = await Promise.allSettled([carrilApi, carrilStack, carrilResto]);
+  let carrilStack = Promise.resolve();
+  if (a.stack && !sinE2e) carrilStack = e2eYZap(apiLista, sinCargaPesada);
+  else if (a.stack) console.log('\nE2E y ZAP salteados (--sin-e2e).');
+
+  const resultados = await Promise.allSettled([carrilApi, carrilStack, carrilResto, carrilImagenes]);
   const fallas = resultados.filter((r) => r.status === 'rejected').map((r) => r.reason);
   for (const falla of fallas) if (!(falla instanceof FallaDeVerificacion)) throw falla;
   if (fallas.length > 0) throw new FallaDeVerificacion(fallas.map((f) => f.message).join('\n'));
