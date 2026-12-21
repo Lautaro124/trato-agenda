@@ -198,17 +198,16 @@ export function registrarEnvios(servidor: McpServer, deps: DependenciasHerramien
       inputSchema: z.object({ texto: z.string().min(2).max(80) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
+    // Busca en el catálogo de lugares en memoria: no toca la base ni datos de la cuenta.
     ({ texto }) =>
-      capturar(async () =>
-        ok(
-          envios.ubicaciones(texto).map((u) => ({
-            nivel: u.nivel,
-            provincia_id: u.provinciaId,
-            localidad_id: u.localidadId,
-            cp: u.cp,
-            lugar: u.etiqueta,
-          })),
-        ),
+      ok(
+        envios.ubicaciones(texto).map((u) => ({
+          nivel: u.nivel,
+          provincia_id: u.provinciaId,
+          localidad_id: u.localidadId,
+          cp: u.cp,
+          lugar: u.etiqueta,
+        })),
       ),
   );
 

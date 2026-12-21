@@ -95,6 +95,18 @@ function preguntaGuardada(entrada: Partial<PreguntaEntrada>, base?: PreguntaPedi
       ? entrada.depende_de && { preguntaId: entrada.depende_de.pregunta_id, siRespuestas: entrada.depende_de.si_respuestas ?? [] }
       : (base?.dependeDe ?? null);
   const alcance = entrada.alcance ?? base?.alcance ?? (entrada.productos?.length ? 'producto' : 'global');
+
+  // Las de texto libre no tienen opciones ni "otra"; las de opciones no tienen ayuda.
+  let ayuda: string | null = null;
+  let opciones: OpcionPregunta[] = [];
+  let otra: PreguntaPedido['otra'] = null;
+  if (tipo === 'texto') {
+    ayuda = entrada.ayuda === undefined ? (base?.ayuda ?? null) : entrada.ayuda;
+  } else {
+    opciones = entrada.opciones ? opcionesGuardadas(entrada.opciones, base?.opciones ?? []) : (base?.opciones ?? []);
+    otra = entrada.otra === undefined ? (base?.otra ?? null) : entrada.otra && { etiqueta: entrada.otra.etiqueta ?? '' };
+  }
+
   return {
     id: base?.id ?? randomUUID(),
     texto: entrada.texto ?? base?.texto ?? '',
@@ -103,21 +115,18 @@ function preguntaGuardada(entrada: Partial<PreguntaEntrada>, base?: PreguntaPedi
     alcance,
     productos: alcance === 'producto' ? (entrada.productos ?? base?.productos ?? []) : [],
     imagenId: base?.imagenId ?? null,
-    ayuda: tipo === 'texto' ? (entrada.ayuda !== undefined ? entrada.ayuda : (base?.ayuda ?? null)) : null,
+    ayuda,
     dependeDe,
-    opciones: tipo === 'texto' ? [] : entrada.opciones ? opcionesGuardadas(entrada.opciones, base?.opciones ?? []) : (base?.opciones ?? []),
-    otra:
-      tipo === 'texto'
-        ? null
-        : entrada.otra !== undefined
-          ? entrada.otra && { etiqueta: entrada.otra.etiqueta ?? '' }
-          : (base?.otra ?? null),
+    opciones,
+    otra,
   };
 }
 
 function enPosicion(lista: PreguntaPedido[], pregunta: PreguntaPedido, posicion: number | undefined, actual: number): PreguntaPedido[] {
   const sin = lista.filter((p) => p.id !== pregunta.id);
-  const lugar = posicion !== undefined ? Math.min(posicion - 1, sin.length) : actual < 0 ? sin.length : actual;
+  // Con posición, ahí; sin posición, una nueva (actual -1) va al final y una editada queda donde estaba.
+  let lugar = actual < 0 ? sin.length : actual;
+  if (posicion !== undefined) lugar = Math.min(posicion - 1, sin.length);
   return [...sin.slice(0, lugar), pregunta, ...sin.slice(lugar)];
 }
 
