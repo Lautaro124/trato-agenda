@@ -92,7 +92,7 @@ jobs:
           persist-credentials: false
 
       - name: Inicializar CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: javascript-typescript, actions
           build-mode: none
@@ -107,7 +107,7 @@ jobs:
               - docs/agentes-whatsapp.html
 
       - name: Analizar
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:javascript-typescript
 
@@ -184,7 +184,7 @@ jobs:
       - name: TruffleHog
         # En PRs y pushes escanea sólo los commits nuevos; en el cron, todo el
         # historial. Falla con credenciales verificadas o no verificables.
-        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # v3.100.2
         with:
           extra_args: --results=verified,unknown --exclude-paths=.trufflehog-ignore
 
@@ -272,7 +272,7 @@ jobs:
         if: >-
           always() && steps.grype.outputs.sarif != '' &&
           (github.event.repository.visibility == 'public' || vars.CODE_SECURITY == 'on')
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ steps.grype.outputs.sarif }}
           category: imagen-${{ matrix.servicio }}
