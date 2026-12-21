@@ -1,6 +1,12 @@
 # CI: lint, tipos, tests y build de cada paquete, las imágenes de producción
 # y los E2E de Playwright contra el stack de docker compose.
 #
+# Repo privado: los minutos de Actions se pagan, así que esto ya no corre en
+# los PRs ni en los pushes. Lo mismo corre en local antes de subir el código
+# (hook pre-push, scripts/verificar.mjs). Queda para correrlo a mano desde
+# Actions → CI → Run workflow cuando haga falta. Railway despliega sin esperar
+# a ningún check (Wait for CI apagado), y SonarCloud revisa los PRs por su app.
+#
 # Convenciones (valen para todos los workflows del repo):
 # - Actions de terceros fijadas por SHA de commit, con la versión en comentario:
 #   un tag se puede mover, un SHA no. Dependabot las actualiza (ver dependabot.yml).
@@ -10,9 +16,6 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -20,7 +23,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 env:
   # Sin telemetría ni avisos de actualización en los logs.

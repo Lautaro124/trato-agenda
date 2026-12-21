@@ -163,6 +163,38 @@ El frontend solo necesita `NEXT_PUBLIC_API_URL`, que sale del `.env` de la raíz
 
 ## Tests
 
+### Verificación antes de subir (hooks de git)
+
+El repo es privado y los minutos de GitHub Actions se pagan, así que lo que
+antes corría en cada PR corre en tu máquina. Activá los hooks una vez por clon:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+- **pre-commit**: lint de los paquetes que tocó el commit (y actionlint si
+  tocaste workflows). Unos segundos.
+- **pre-push**: `node scripts/verificar.mjs completo` sobre lo que subís:
+  TruffleHog, lint, tipos, tests (la API con un Postgres descartable),
+  `npm audit` y licencias, Semgrep, las imágenes de producción (sin root y con
+  Grype) y, si cambió código, los E2E de Playwright y OWASP ZAP contra el stack
+  de E2E. Sólo revisa los paquetes que cambiaron; con todo, tarda varios minutos.
+
+Necesita Node y Docker (las herramientas corren en contenedores con versión
+fija). También se puede correr a mano:
+
+```bash
+node scripts/verificar.mjs completo            # lo que cambió respecto de develop
+node scripts/verificar.mjs completo --todo     # todo
+node scripts/verificar.mjs completo --sin-e2e  # sin Playwright ni ZAP
+```
+
+Un push sin E2E: `VERIFICAR_SIN_E2E=1 git push`. Saltear todo, sólo en una
+emergencia: `git push --no-verify`. En GitHub los PRs sólo muestran SonarCloud;
+`ci.yml` queda para correrlo a mano y `security.yml` corre los lunes. Railway
+despliega sin esperar checks. Los PRs de Dependabot no pasan por los hooks:
+antes de mergear uno, bajalo y corré la verificación completa.
+
 ### Unitarios
 
 ```bash
@@ -172,7 +204,7 @@ docker compose exec api npm test    # vitest, todo mockeado
 Los specs `*.db.spec.ts` (búsqueda del catálogo, reservas con `FOR UPDATE`,
 histórico, retención, baja de cuenta) prueban SQL de verdad y corren sólo con
 `TEST_DATABASE_URL` apuntando a una base ya migrada con pgvector; sin ella se
-saltean. En CI la levanta el job de la API. En local, la URL de prueba sale
+saltean. El hook pre-push levanta una descartable por su cuenta. A mano, la URL de prueba sale
 del `DATABASE_URL` que el contenedor ya tiene, cambiando sólo el nombre de la
 base:
 

@@ -16,6 +16,8 @@ Configuración, variables y despliegue: [README.md](README.md). La API requiere 
 | Directorio | Comando | Uso |
 | --- | --- | --- |
 | raíz | `docker compose up --build` | DB :5432, API :4000, web :3000 |
+| raíz | `git config core.hooksPath .githooks` | Activa los hooks: lint en pre-commit, verificación completa en pre-push |
+| raíz | `node scripts/verificar.mjs completo` | Lo que antes corría en el CI de los PRs (necesita Docker) |
 | `api/` | `npm run start:dev` | Desarrollo (preferible dentro de Compose) |
 | `api/` | `npm run lint`, `npm test`, `npm run build` | oxlint, Vitest y compilación |
 | `web/` | `npm run dev`, `npm run lint`, `npm run build` | Desarrollo, ESLint y compilación |
@@ -70,7 +72,8 @@ Configuración, variables y despliegue: [README.md](README.md). La API requiere 
 ## Seguridad y documentación de consulta
 
 - No omitir el hook `Stop` de `.claude/settings.json` / `.claude/hooks/validar-seguridad.sh`: pide una revisión de seguridad (vulnerabilidades y secretos) de los cambios sin pushear, corregir HIGH/MEDIUM y volver a revisar el diff modificado (máximo tres rondas).
-- CI en `.github/workflows/`: mantener actions fijadas por SHA, imágenes sin root y controles de seguridad. Excepciones de auditoría sólo por el mecanismo existente de `.github/npm-audit-excepciones.json`; no quitar overrides de dependencias hasta que el padre incorpore el arreglo.
+- Los controles de los PRs corren en local (`scripts/verificar.mjs`, hook pre-push); en GitHub los PRs sólo tienen SonarCloud y Railway no espera checks. No saltear el hook con `--no-verify` salvo pedido explícito. Mantener sincronizadas las versiones de las herramientas entre el script y los workflows.
+- CI en `.github/workflows/` (manual y cron semanal): mantener actions fijadas por SHA, imágenes sin root y controles de seguridad. Excepciones de auditoría sólo por el mecanismo existente de `.github/npm-audit-excepciones.json`; no quitar overrides de dependencias hasta que el padre incorpore el arreglo.
 - [Seguridad](docs/seguridad.md): controles y pendientes.
 - [Verificación de Google](docs/verificacion-google.md): scopes, datos, privacidad y pasos manuales.
 - [Modelo y ZDR](docs/modelo-y-zdr.md): selección y restricciones del proveedor.

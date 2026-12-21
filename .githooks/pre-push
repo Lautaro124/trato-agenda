@@ -1,0 +1,6 @@
+#!/bin/sh
+# Completo: secretos, lint, tipos, tests, auditoría, Semgrep, imágenes con
+# Grype, E2E y OWASP ZAP sobre lo que se sube (ver scripts/verificar.mjs).
+# Reemplaza al CI de los PRs. Sin E2E/ZAP: VERIFICAR_SIN_E2E=1 git push.
+# Saltear todo (sólo en una emergencia): git push --no-verify.
+exec node "$(git rev-parse --show-toplevel)/scripts/verificar.mjs" completo --hook
