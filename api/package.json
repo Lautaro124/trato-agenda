@@ -79,7 +79,7 @@
   },
   "overrides": {
     "undici": "^6.29.1",
-    "mysql2": "^3.24.4",
+    "mysql2": "^3.25.0",
     "deepmerge-ts": "^8.0.2",
     "tmp": "^0.2.6",
     "multer": "^2.5.0",

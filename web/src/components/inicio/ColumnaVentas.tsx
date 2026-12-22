@@ -87,29 +87,30 @@ export function ColumnaVentas() {
   }
 
   return (
-    <section data-tutorial="resumen" aria-label="Tu tienda" className="rounded-lg border border-line bg-card">
-      <div className="border-b border-line px-5 py-4">
-        <h2 className="font-display text-[15px] font-bold text-ink">Tu tienda</h2>
-      </div>
-      <ol className="flex flex-col gap-3 px-5 py-4">
+    <section data-tutorial="resumen" aria-label="Tu tienda" className="px-4 pt-4 pb-6">
+      <h2 className="font-display text-[19px] font-bold text-ink">Tu tienda</h2>
+      <p className="mt-0.5 mb-4 text-sm leading-[1.5] text-ink-secondary">
+        Todavía no hay chats. Cuando un cliente le escriba a tu WhatsApp, lo vas a ver acá.
+      </p>
+      <ol className="border-t border-line">
         {pasos.map((paso) => (
-          <li key={paso.titulo} className="flex items-start gap-3">
+          <li key={paso.titulo} className="flex items-start gap-3 border-b border-line py-3">
             <span
               aria-hidden="true"
-              className={`mt-0.5 grid size-6 flex-none place-items-center rounded-full text-[12px] font-bold ${
-                paso.hecho ? "bg-success text-white" : "border border-line bg-sunken text-muted"
+              className={`grid size-7 flex-none place-items-center rounded-full text-[13px] font-bold ${
+                paso.hecho ? "bg-success-text text-white" : "border-2 border-line-strong"
               }`}
             >
               {paso.hecho ? "✓" : ""}
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-ink">
+              <p className="text-[15px] font-bold text-ink">
                 {paso.titulo}
                 <span className="sr-only">{paso.hecho ? " (hecho)" : " (pendiente)"}</span>
               </p>
               <p className="text-[13px] text-ink-secondary">{paso.detalle}</p>
             </div>
-            <Link href={paso.href} className="flex-none text-[13px] font-semibold text-link">
+            <Link href={paso.href} className="flex-none py-1 text-[13.5px] font-bold text-link">
               {paso.accion}
             </Link>
           </li>
