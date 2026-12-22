@@ -14,7 +14,12 @@ export type ConfigOficial =
   | { disponible: true; appId: string; configId: string; graphVersion: string };
 
 /** Lo que devuelve Embedded Signup al terminar, sin el código (que viene aparte). */
-export type DatosDelAlta = { wabaId: string; phoneNumberId: string };
+export type DatosDelAlta = {
+  wabaId: string;
+  phoneNumberId: string;
+  /** El número ya usa la app WhatsApp Business y la sigue usando: no lleva PIN. */
+  coexistencia: boolean;
+};
 
 type RespuestaLogin = { authResponse?: { code?: string } | null };
 
@@ -88,10 +93,10 @@ export type ResultadoDelPopup =
 
 /**
  * Abre Embedded Signup y espera las dos mitades: el código (callback de
- * `FB.login`) y la WABA con el número (evento `WA_EMBEDDED_SIGNUP`).
- * `coexistencia`: el número ya usa la app WhatsApp Business y la sigue usando.
+ * `FB.login`) y la WABA con el número (evento `WA_EMBEDDED_SIGNUP`). Con la
+ * v5, Meta detecta si el número usa la app WhatsApp Business y lo informa.
  */
-export function abrirEmbeddedSignup(sdk: SdkDeFacebook, configId: string, coexistencia: boolean): Promise<ResultadoDelPopup> {
+export function abrirEmbeddedSignup(sdk: SdkDeFacebook, configId: string): Promise<ResultadoDelPopup> {
   return new Promise((resolve) => {
     let codigo: string | null = null;
     let datos: DatosDelAlta | null = null;
@@ -117,7 +122,11 @@ export function abrirEmbeddedSignup(sdk: SdkDeFacebook, configId: string, coexis
         return;
       }
       if (typeof evento.data !== "string") return;
-      let mensaje: { type?: unknown; event?: unknown; data?: { waba_id?: unknown; phone_number_id?: unknown } };
+      let mensaje: {
+        type?: unknown;
+        event?: unknown;
+        data?: { messaging_account_ids?: unknown; phone_number_id?: unknown; is_on_biz_app?: unknown };
+      };
       try {
         mensaje = JSON.parse(evento.data);
       } catch {
@@ -126,10 +135,12 @@ export function abrirEmbeddedSignup(sdk: SdkDeFacebook, configId: string, coexis
       if (mensaje.type !== "WA_EMBEDDED_SIGNUP") return;
       if (mensaje.event === "CANCEL") return terminar({ tipo: "cancelado" });
       if (mensaje.event === "ERROR") return terminar({ tipo: "error" });
-      const wabaId = mensaje.data?.waba_id;
+      // En la v5 reemplaza a `waba_id`, con los mismos ids. La API comprueba que el número esté en esa cuenta.
+      const cuentas = mensaje.data?.messaging_account_ids;
+      const wabaId: unknown = Array.isArray(cuentas) ? cuentas[0] : undefined;
       const phoneNumberId = mensaje.data?.phone_number_id;
       if (typeof wabaId === "string" && typeof phoneNumberId === "string") {
-        datos = { wabaId, phoneNumberId };
+        datos = { wabaId, phoneNumberId, coexistencia: mensaje.data?.is_on_biz_app === true };
         siEstaCompleto();
       }
     }
@@ -152,9 +163,7 @@ export function abrirEmbeddedSignup(sdk: SdkDeFacebook, configId: string, coexis
         config_id: configId,
         response_type: "code",
         override_default_response_type: true,
-        extras: coexistencia
-          ? { setup: {}, featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" }
-          : { setup: {}, sessionInfoVersion: "3" },
+        extras: { version: "v5" },
       },
     );
   });

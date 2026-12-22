@@ -9,9 +9,17 @@ import { Button } from "@/components/ui/Button";
 import { apiFetch } from "@/lib/api";
 import { INPUT_FORM } from "@/lib/password";
 import { useRequireSession } from "@/lib/session";
-import { abrirEmbeddedSignup, cargarSdk, useConfigOficial } from "@/lib/whatsapp-oficial";
+import { abrirEmbeddedSignup, cargarSdk, useConfigOficial, type DatosDelAlta } from "@/lib/whatsapp-oficial";
 
-type Paso = { tipo: "elegir" } | { tipo: "conectando" } | { tipo: "conectado"; telefono: string } | { tipo: "error"; texto: string };
+/** Lo que devolvió Meta. El código vence a los 5 minutos y sirve una sola vez. */
+type Alta = DatosDelAlta & { codigo: string };
+
+type Paso =
+  | { tipo: "inicio" }
+  | { tipo: "conectando" }
+  | { tipo: "pin"; alta: Alta }
+  | { tipo: "conectado"; telefono: string }
+  | { tipo: "error"; texto: string };
 
 /** El texto de la API para un error, o uno genérico. Nunca el detalle de Meta. */
 async function textoDeRespuesta(respuesta: Response): Promise<string> {
@@ -23,16 +31,16 @@ async function textoDeRespuesta(respuesta: Response): Promise<string> {
 
 /**
  * Conectar el WhatsApp del negocio por la API oficial de Meta (Embedded
- * Signup). Con Coexistence el número sigue andando en la app WhatsApp
- * Business del celular; sin ella, el número pasa a atenderse sólo desde Trato.
+ * Signup). Meta detecta si el número usa la app WhatsApp Business: si la usa,
+ * sigue andando en el celular (Coexistence) y queda conectado sin más pasos; si
+ * no, se atiende sólo desde Trato y recién ahí se pide el PIN para registrarlo.
  */
 export default function VincularOficialPage() {
   const router = useRouter();
   const { user, status } = useRequireSession();
   const config = useConfigOficial(status === "authenticated");
-  const [coexistencia, setCoexistencia] = useState(true);
   const [pin, setPin] = useState("");
-  const [paso, setPaso] = useState<Paso>({ tipo: "elegir" });
+  const [paso, setPaso] = useState<Paso>({ tipo: "inicio" });
   const [desvinculando, setDesvinculando] = useState(false);
   const { confirmar, avisar } = useAvisos();
   // Si ya está conectado, lo muestra en vez de volver a pedir el alta.
@@ -65,24 +73,35 @@ export default function VincularOficialPage() {
     setPaso({ tipo: "conectando" });
     try {
       const sdk = await cargarSdk(config);
-      const resultado = await abrirEmbeddedSignup(sdk, config.configId, coexistencia);
+      const resultado = await abrirEmbeddedSignup(sdk, config.configId);
       if (resultado.tipo === "cancelado") {
-        setPaso({ tipo: "elegir" });
+        setPaso({ tipo: "inicio" });
         return;
       }
       if (resultado.tipo === "error") {
         setPaso({ tipo: "error", texto: "Meta no terminó la conexión. Probá de nuevo." });
         return;
       }
+      const alta: Alta = { codigo: resultado.codigo, ...resultado.datos };
+      if (!alta.coexistencia) {
+        setPin("");
+        setPaso({ tipo: "pin", alta });
+        return;
+      }
+      await terminarAlta(alta);
+    } catch {
+      setPaso({ tipo: "error", texto: "No pudimos abrir la ventana de Meta. Revisá que el navegador no la bloquee." });
+    }
+  }
+
+  /** Manda a la API lo que devolvió Meta. Si falla hay que volver a empezar: el código ya se usó. */
+  async function terminarAlta(alta: Alta, pinDelNumero?: string) {
+    setPaso({ tipo: "conectando" });
+    try {
       const respuesta = await apiFetch("/whatsapp/cloud/alta", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          codigo: resultado.codigo,
-          ...resultado.datos,
-          coexistencia,
-          ...(coexistencia ? {} : { pin }),
-        }),
+        body: JSON.stringify({ ...alta, ...(pinDelNumero ? { pin: pinDelNumero } : {}) }),
       });
       if (!respuesta.ok) {
         setPaso({ tipo: "error", texto: await textoDeRespuesta(respuesta) });
@@ -91,7 +110,7 @@ export default function VincularOficialPage() {
       const datos = (await respuesta.json()) as { phoneNumber?: string | null };
       setPaso({ tipo: "conectado", telefono: datos.phoneNumber ?? "" });
     } catch {
-      setPaso({ tipo: "error", texto: "No pudimos abrir la ventana de Meta. Revisá que el navegador no la bloquee." });
+      setPaso({ tipo: "error", texto: "No pudimos conectar tu WhatsApp. Probá de nuevo en unos minutos." });
     }
   }
 
@@ -111,7 +130,7 @@ export default function VincularOficialPage() {
       const respuesta = await apiFetch("/whatsapp/unlink", { method: "POST" });
       if (!respuesta.ok) throw new Error("no se pudo");
       setPin("");
-      setPaso({ tipo: "elegir" });
+      setPaso({ tipo: "inicio" });
       avisar("Desvinculaste tu WhatsApp.");
     } catch {
       avisar("No pudimos desvincular tu WhatsApp. Probá de nuevo.", "error");
@@ -146,59 +165,41 @@ export default function VincularOficialPage() {
               <p className="text-[13.5px] text-ink-secondary">
                 La conexión con WhatsApp Business todavía no está disponible. Probá de nuevo en un rato.
               </p>
+            ) : paso.tipo === "pin" ? (
+              <form
+                className="flex flex-col gap-5"
+                onSubmit={(evento) => {
+                  evento.preventDefault();
+                  if (pinValido) void terminarAlta(paso.alta, pin);
+                }}
+              >
+                <label className="flex flex-col gap-1.5 text-[13px] text-ink">
+                  PIN de 6 dígitos de la verificación en dos pasos
+                  <input
+                    autoFocus
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={6}
+                    value={pin}
+                    onChange={(evento) => setPin(evento.target.value.replace(/\D/g, ""))}
+                    className={INPUT_FORM}
+                  />
+                  <span className="text-[12px] text-muted">
+                    Falta este paso porque tu número no usa la app WhatsApp Business. Si ya tiene un PIN, usá ese; si no, elegí uno
+                    y guardalo: Trato no lo guarda. Tenés 5 minutos antes de que Meta te pida empezar de nuevo.
+                  </span>
+                </label>
+                <Button type="submit" variant="primary" size="md" fullWidth disabled={!pinValido}>
+                  Terminar de conectar
+                </Button>
+              </form>
             ) : (
               <>
-                <fieldset className="flex flex-col gap-2.5">
-                  <legend className="mb-1 text-[13px] font-semibold text-ink">¿Cómo usás hoy ese número?</legend>
-                  <label className="flex cursor-pointer gap-2.5 rounded-md border border-line p-3 text-[13.5px] text-ink">
-                    <input
-                      type="radio"
-                      name="modo"
-                      checked={coexistencia}
-                      onChange={() => setCoexistencia(true)}
-                      className="mt-0.5"
-                    />
-                    <span>
-                      <strong className="block">Con la app WhatsApp Business</strong>
-                      <span className="text-ink-secondary">
-                        Seguís usando la app en tu celular y Trato atiende al mismo tiempo. Necesitás la versión
-                        2.24.17 o más nueva. Los grupos no se sincronizan.
-                      </span>
-                    </span>
-                  </label>
-                  <label className="flex cursor-pointer gap-2.5 rounded-md border border-line p-3 text-[13.5px] text-ink">
-                    <input
-                      type="radio"
-                      name="modo"
-                      checked={!coexistencia}
-                      onChange={() => setCoexistencia(false)}
-                      className="mt-0.5"
-                    />
-                    <span>
-                      <strong className="block">Un número sin la app</strong>
-                      <span className="text-ink-secondary">
-                        El número deja de funcionar en la app del celular y se atiende sólo desde Trato.
-                      </span>
-                    </span>
-                  </label>
-                </fieldset>
-
-                {!coexistencia && (
-                  <label className="flex flex-col gap-1.5 text-[13px] text-ink">
-                    PIN de 6 dígitos de la verificación en dos pasos
-                    <input
-                      inputMode="numeric"
-                      autoComplete="off"
-                      maxLength={6}
-                      value={pin}
-                      onChange={(evento) => setPin(evento.target.value.replace(/\D/g, ""))}
-                      className={INPUT_FORM}
-                    />
-                    <span className="text-[12px] text-muted">
-                      Si el número todavía no tiene uno, este pasa a ser su PIN. Trato no lo guarda.
-                    </span>
-                  </label>
-                )}
+                <p className="text-[13.5px] leading-[1.55] text-ink-secondary">
+                  Si el número ya usa la app WhatsApp Business (versión 2.24.17 o más nueva), la seguís usando en tu
+                  celular y Trato atiende al mismo tiempo; los grupos no se sincronizan. Si no la usa, el número se
+                  atiende sólo desde Trato.
+                </p>
 
                 {paso.tipo === "error" && (
                   <p role="alert" className="rounded-md bg-danger-subtle px-3 py-2 text-[13px] text-danger-text">
@@ -210,7 +211,7 @@ export default function VincularOficialPage() {
                   variant="primary"
                   size="md"
                   fullWidth
-                  disabled={paso.tipo === "conectando" || (!coexistencia && !pinValido)}
+                  disabled={paso.tipo === "conectando"}
                   onClick={() => void conectar()}
                 >
                   {paso.tipo === "conectando" ? "Conectando…" : "Continuar con Facebook"}
