@@ -292,8 +292,11 @@ export function nombreDe(chat: Pick<ChatResumen, "nombre" | "telefono">): string
   return "Cliente sin número";
 }
 
-export function inicialDe(chat: Pick<ChatResumen, "nombre" | "telefono">): string {
-  return chat.nombre?.trim().charAt(0).toUpperCase() || "#";
+/** "CG" para Carla Giménez; "#" si todavía no dio su nombre. */
+export function inicialesDe(chat: Pick<ChatResumen, "nombre">): string {
+  const palabras = chat.nombre?.trim().split(/\s+/).filter(Boolean) ?? [];
+  const elegidas = palabras.length > 1 ? [palabras[0]!, palabras.at(-1)!] : palabras;
+  return elegidas.map((palabra) => [...palabra][0]!.toUpperCase()).join("") || "#";
 }
 
 const ZONA = "America/Argentina/Buenos_Aires";

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { EtiquetaManual, etiquetasDelChat, PuntoEtiqueta, RUTA_ETIQUETAS } from "@/components/chats/EtiquetasChat";
-import { EtiquetaVenta } from "@/components/chats/EtiquetaVenta";
+import { useState, type ReactNode } from "react";
+import { AvatarChat } from "@/components/chats/AvatarChat";
+import { etiquetasDelChat, PuntoEtiqueta, RUTA_ETIQUETAS } from "@/components/chats/EtiquetasChat";
 import { Badge } from "@/components/ui/Badge";
 import {
   ACCIONES,
@@ -12,7 +13,6 @@ import {
   ETAPAS_VISIBLES,
   etiquetaDeVenta,
   horaCorta,
-  inicialDe,
   nombreDe,
   type AtencionChat,
   type ChatResumen,
@@ -57,33 +57,37 @@ const FILTROS_VENTA: Array<{ id: Filtro; label: string }> = [
   { id: "cancelado", label: "Cancelado" },
 ];
 
-const TONOS_PUNTO: Record<Tono, string> = {
-  neutral: "bg-muted",
-  info: "bg-[var(--color-semantic-info-default)]",
-  warning: "bg-warning",
-  primary: "bg-primary",
-  success: "bg-success",
-  danger: "bg-danger",
-};
-
-const TONOS_TEXTO: Record<Tono, string> = {
-  neutral: "text-ink-secondary",
-  info: "text-[var(--color-semantic-info-text)]",
-  warning: "text-warning-text",
-  primary: "text-primary-active",
-  success: "text-success-text",
-  danger: "text-danger-text",
-};
-
 /** El chip elegido va oscuro; "Necesitan acción" con chats pendientes se resalta para que se vea. */
 function estiloDeFiltro(elegido: boolean, resaltado = false): string {
-  if (elegido) return "border-ink bg-ink text-white";
-  if (resaltado) return "border-primary bg-primary-subtle text-primary-active hover:bg-sunken";
-  return "border-line bg-card text-ink-secondary hover:bg-sunken";
+  if (elegido) return "bg-ink text-white";
+  if (resaltado) return "bg-primary-subtle text-primary-active group-hover:bg-line";
+  return "bg-sunken text-ink-secondary group-hover:bg-line";
+}
+
+/** Un filtro de la lista: el botón mide 44 px para el dedo y el chip que se ve, 34. */
+function ChipFiltro({
+  elegido,
+  resaltado,
+  title,
+  onClick,
+  children,
+}: Readonly<{ elegido: boolean; resaltado?: boolean; title?: string; onClick: () => void; children: ReactNode }>) {
+  return (
+    <button type="button" aria-pressed={elegido} title={title} onClick={onClick} className="group flex h-11 flex-none cursor-pointer items-center">
+      <span
+        className={cn(
+          "inline-flex h-[34px] items-center gap-1.5 rounded-full px-3 text-[13.5px] font-bold whitespace-nowrap",
+          estiloDeFiltro(elegido, resaltado),
+        )}
+      >
+        {children}
+      </span>
+    </button>
+  );
 }
 
 /** Bot o Vos: quién contesta este chat. */
-export function InsigniaAtencion({ atencion }: Readonly<{ atencion: AtencionChat }>) {
+function InsigniaAtencion({ atencion }: Readonly<{ atencion: AtencionChat }>) {
   return atencion === "humana" ? <Badge tone="primary">Vos</Badge> : <Badge tone="success">Bot</Badge>;
 }
 
@@ -128,10 +132,16 @@ export function ListaChats({
   filtro,
   busqueda,
   seleccionado,
+  resumen,
+  vacio,
   onFiltro,
   onBusqueda,
   onElegir,
 }: Readonly<{
+  /** Los indicadores, cuando van arriba de los chats (con una sola columna). */
+  resumen?: ReactNode;
+  /** Lo que se muestra si la cuenta todavía no tiene ningún chat. */
+  vacio?: ReactNode;
   lista: Lista;
   filtro: Filtro;
   busqueda: string;
@@ -140,6 +150,7 @@ export function ListaChats({
   onBusqueda: (texto: string) => void;
   onElegir: (id: string) => void;
 }>) {
+  const [conTodos, setConTodos] = useState(false);
   const cuenta = (id: Filtro): number =>
     id === "todos"
       ? lista.cuenta.todos
@@ -161,6 +172,10 @@ export function ListaChats({
   ];
   const deIndicador = FILTROS_DE_INDICADOR[filtro];
   if (deIndicador && !filtros.some((f) => f.id === filtro)) filtros.push({ id: filtro, label: deIndicador });
+  // Plegados quedan los de siempre y el elegido; las etapas y tus etiquetas aparecen con "Más".
+  const deSiempre = new Set<Filtro>([...FILTROS, FILTRO_ACCION].map((f) => f.id));
+  const seVe = (id: Filtro) => conTodos || filtro === id || deSiempre.has(id);
+  const hayMas = lista.etiquetas.length > 0 || filtros.some((f) => !deSiempre.has(f.id));
   const pendientes = lista.chats.filter((chat) => chat.accion !== null).length;
   // En "Todos", lo que necesita al dueño va primero y separado de lo que sigue el bot.
   const grupos =
@@ -175,10 +190,10 @@ export function ListaChats({
     <section
       aria-label="Lista de chats"
       data-tutorial="lista-chats"
-      className="flex min-h-0 flex-col rounded-lg border border-line bg-card"
+      className="flex min-h-0 flex-1 flex-col bg-card"
     >
-      <div className="flex flex-col gap-2.5 border-b border-line p-3">
-        <label className="flex h-10 items-center gap-2 rounded-md border border-line bg-page px-3">
+      <div className="flex flex-none flex-col gap-1 px-4 pt-3 pb-1">
+        <label className="flex h-11 items-center gap-2.5 rounded-full bg-sunken px-3.5 focus-within:outline-2 focus-within:outline-primary">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden className="text-ink-secondary">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
@@ -189,67 +204,74 @@ export function ListaChats({
             value={busqueda}
             onChange={(e) => onBusqueda(e.target.value)}
             placeholder="Buscar por nombre o teléfono"
-            className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none md:text-[15px]"
           />
         </label>
         <div
           role="group"
           aria-label="Filtrar chats por quién contesta o por etiqueta"
           data-tutorial="filtro-chats"
-          className="flex gap-2 overflow-x-auto pb-0.5"
+          className="flex max-h-[60dvh] flex-wrap gap-x-1.5 overflow-y-auto"
         >
-          {filtros.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={filtro === id}
-              onClick={() => onFiltro(id)}
-              className={cn(
-                "h-8 flex-none rounded-full border px-3 text-[13px] font-semibold whitespace-nowrap",
-                estiloDeFiltro(filtro === id, id === "accion" && pendientes > 0),
-              )}
-            >
-              {label} · {cuenta(id)}
-            </button>
+          {filtros.filter(({ id }) => seVe(id)).map(({ id, label }) => (
+            <ChipFiltro key={id} elegido={filtro === id} resaltado={id === "accion" && pendientes > 0} onClick={() => onFiltro(id)}>
+              {label} {cuenta(id)}
+            </ChipFiltro>
           ))}
-          {lista.etiquetas.map((etiqueta) => {
+          {lista.etiquetas.filter((etiqueta) => seVe(filtroDeEtiqueta(etiqueta.id))).map((etiqueta) => {
             const id = filtroDeEtiqueta(etiqueta.id);
             return (
-              <button
+              <ChipFiltro
                 key={id}
-                type="button"
-                aria-pressed={filtro === id}
+                elegido={filtro === id}
                 title={etiqueta.descripcion ?? undefined}
                 onClick={() => onFiltro(filtro === id ? "todos" : id)}
-                className={cn(
-                  "inline-flex h-8 flex-none items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold whitespace-nowrap",
-                  estiloDeFiltro(filtro === id),
-                )}
               >
                 <PuntoEtiqueta color={etiqueta.color} />
-                {etiqueta.nombre} · {cuenta(id)}
-              </button>
+                {etiqueta.nombre} {cuenta(id)}
+              </ChipFiltro>
             );
           })}
-          <Link
-            href={RUTA_ETIQUETAS}
-            aria-label={lista.etiquetas.length === 0 ? "Crear etiquetas" : "Administrar etiquetas"}
-            title={lista.etiquetas.length === 0 ? "Crear etiquetas" : "Administrar etiquetas"}
-            className="inline-flex h-8 flex-none items-center gap-1 rounded-full border border-dashed border-line-strong px-3 text-[13px] font-semibold whitespace-nowrap text-ink-secondary hover:bg-sunken"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden>
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            {lista.etiquetas.length === 0 && "Etiquetas"}
-          </Link>
+          {(conTodos || !hayMas) && (
+            <Link
+              href={RUTA_ETIQUETAS}
+              aria-label={lista.etiquetas.length === 0 ? "Crear etiquetas" : "Administrar etiquetas"}
+              title={lista.etiquetas.length === 0 ? "Crear etiquetas" : "Administrar etiquetas"}
+              className="group flex h-11 flex-none items-center"
+            >
+              <span className="inline-flex h-[34px] items-center gap-1 rounded-full border border-dashed border-line-strong px-3 text-[13.5px] font-bold whitespace-nowrap text-ink-secondary group-hover:bg-sunken">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden>
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                {lista.etiquetas.length === 0 && "Etiquetas"}
+              </span>
+            </Link>
+          )}
+          {hayMas && (
+            <button
+              type="button"
+              aria-expanded={conTodos}
+              aria-label={conTodos ? "Menos filtros" : "Más filtros"}
+              onClick={() => setConTodos(!conTodos)}
+              className="group flex h-11 flex-none cursor-pointer items-center"
+            >
+              <span className="inline-flex h-[34px] items-center gap-1 rounded-full border border-line-strong pr-2.5 pl-3 text-[13.5px] font-bold whitespace-nowrap text-ink group-hover:bg-sunken">
+                {conTodos ? "Menos" : "Más"}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={cn(conTodos && "rotate-180")}>
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+        {resumen}
         {grupos.map((grupo) => (
           <section key={grupo.titulo ?? "todos"} aria-label={grupo.titulo ?? undefined}>
             {grupo.titulo && (
-              <h3 className="sticky top-0 z-[1] flex items-baseline justify-between gap-2 border-b border-sunken bg-page px-3 pt-2.5 pb-1.5 text-xs font-bold text-ink-secondary">
+              <h3 className="sticky top-0 z-[1] flex items-baseline justify-between gap-2 border-b border-sunken bg-page px-4 pt-2.5 pb-1.5 text-xs font-bold text-ink-secondary">
                 {grupo.titulo} · {grupo.chats.length}
               </h3>
             )}
@@ -267,20 +289,26 @@ export function ListaChats({
             </ul>
           </section>
         ))}
+        {visibles.length === 0 &&
+          (lista.chats.length === 0 && vacio ? (
+            vacio
+          ) : (
+            <p className="px-4 py-8 text-center text-sm text-ink-secondary">
+              {lista.chats.length === 0
+                ? "Todavía no hay chats. Cuando un cliente le escriba a tu WhatsApp, lo vas a ver acá."
+                : "No hay chats en este filtro."}
+            </p>
+          ))}
       </div>
-      {visibles.length === 0 && (
-        <p className="px-4 py-8 text-center text-sm text-ink-secondary">
-          {lista.chats.length === 0
-            ? "Todavía no hay chats. Cuando un cliente le escriba a tu WhatsApp, lo vas a ver acá."
-            : "No hay chats en este filtro."}
-        </p>
-      )}
     </section>
   );
 }
 
 /** Qué tan cerca está de comprar: estimado por el asistente. */
-export function EtiquetaTemperatura({ temperatura }: Readonly<{ temperatura: Temperatura }>) {
+export function EtiquetaTemperatura({
+  temperatura,
+  probabilidad = null,
+}: Readonly<{ temperatura: Temperatura; probabilidad?: number | null }>) {
   const { label, tono } = TEMPERATURAS[temperatura];
   return (
     <span className={cn("inline-flex h-[22px] items-center gap-1 rounded-full px-2 text-xs font-bold whitespace-nowrap", TONOS_ETIQUETA[tono])}>
@@ -288,6 +316,7 @@ export function EtiquetaTemperatura({ temperatura }: Readonly<{ temperatura: Tem
         <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" />
       </svg>
       {label}
+      {probabilidad !== null && ` ${probabilidad} %`}
     </span>
   );
 }
@@ -307,6 +336,16 @@ function accionVisible(chat: ChatResumen, activas: ReadonlySet<EtiquetaTrato>): 
   if (activas.has("te_espera") && chat.teEspera) return ACCIONES.te_espera;
   return null;
 }
+
+/** La marca de la derecha: lo que te pide el chat; si no pide nada, quién contesta. */
+const MARCA_ACCION: Record<Tono, string> = {
+  neutral: "bg-ink-secondary",
+  info: "bg-[var(--color-semantic-info-text)]",
+  warning: "bg-warning-text",
+  primary: "bg-primary-hover",
+  success: "bg-success-text",
+  danger: "bg-danger-text",
+};
 
 function FilaChat({
   chat,
@@ -329,56 +368,65 @@ function FilaChat({
   const tema = activas.has("tema") ? chat.tema : null;
   const accion = accionVisible(chat, activas);
   return (
-    <li className="border-b border-sunken last:border-b-0">
+    <li>
       <button
         type="button"
         aria-current={activo ? "true" : undefined}
         onClick={() => onElegir(chat.id)}
-        className={cn("flex w-full gap-2.5 px-3 py-2.5 text-left", activo ? "bg-primary-subtle" : "hover:bg-page")}
+        className={cn(
+          "flex w-full cursor-pointer items-center gap-3 px-4 text-left",
+          activo ? "bg-sunken" : "hover:bg-page active:bg-sunken",
+        )}
       >
-        <span aria-hidden className="grid size-9 flex-none place-items-center rounded-full bg-sunken text-sm font-bold text-ink-secondary">
-          {inicialDe(chat)}
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <AvatarChat chat={chat} className="size-[50px] text-[17px] md:max-lg:size-10 md:max-lg:text-[15px]" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 border-b border-line py-2.5">
           <span className="flex items-baseline justify-between gap-2">
-            <span className="truncate text-[14px] font-bold text-ink">{nombreDe(chat)}</span>
-            {chat.ultimo && <span className="flex-none text-xs text-ink-secondary">{horaCorta(chat.ultimo.createdAt)}</span>}
+            <span className="truncate font-display text-[16px] font-semibold text-ink">{nombreDe(chat)}</span>
+            {chat.ultimo && (
+              <span className={cn("flex-none text-xs", accion ? "font-bold text-danger-text" : "text-ink-secondary")}>
+                {horaCorta(chat.ultimo.createdAt)}
+              </span>
+            )}
           </span>
           <span className="flex items-center justify-between gap-2">
-            <span className="min-w-0 truncate text-[13px] text-ink-secondary">{vistaPrevia(chat)}</span>
+            <span className="min-w-0 truncate text-[14px] text-ink-secondary">{vistaPrevia(chat)}</span>
             <span className="flex-none">
-              <InsigniaAtencion atencion={chat.atencion} />
+              {accion ? (
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full px-2 py-0.5 text-xs leading-[1.4] font-bold whitespace-nowrap text-white",
+                    MARCA_ACCION[accion.tono],
+                  )}
+                >
+                  {accion.label}
+                </span>
+              ) : (
+                <InsigniaAtencion atencion={chat.atencion} />
+              )}
             </span>
           </span>
-          {accion && (
-            <span className={cn("inline-flex items-center gap-1.5 text-xs font-bold", TONOS_TEXTO[accion.tono])}>
-              <span aria-hidden className={cn("size-2 rounded-full", TONOS_PUNTO[accion.tono])} />
-              {accion.label}
-            </span>
-          )}
-          {chat.seguimiento && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--color-semantic-info-text)]">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7v5l3 2" />
-              </svg>
-              Retoma el {cuandoSale(chat.seguimiento.programadoPara, true)}
-            </span>
-          )}
-          {(etiquetas.length > 0 || temperatura || etapa || tema || demora || contexto) && (
-            <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-              {etiquetas.map((etiqueta) => (
-                <EtiquetaManual key={etiqueta.id} etiqueta={etiqueta} />
-              ))}
-              {temperatura && <EtiquetaTemperatura temperatura={temperatura} />}
-              {etapa && <EtiquetaVenta etiqueta={etapa} />}
-              {tema && (
-                <span className="inline-flex h-[22px] max-w-full items-center truncate rounded-full border border-line px-2 text-xs font-semibold text-ink-secondary">
-                  {tema.texto}
+          {(chat.seguimiento || etiquetas.length > 0 || temperatura || etapa || tema || demora || contexto) && (
+            <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-ink-secondary">
+              {chat.seguimiento && (
+                <span className="inline-flex items-center gap-1 font-bold text-[var(--color-semantic-info-text)]">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2" />
+                  </svg>
+                  Retoma el {cuandoSale(chat.seguimiento.programadoPara, true)}
                 </span>
               )}
-              {demora && <span className="text-xs font-semibold text-ink-secondary">{demora}</span>}
-              {!etapa && contexto && <span className="text-xs text-ink-secondary">{contexto}</span>}
+              {etiquetas.map((etiqueta) => (
+                <span key={etiqueta.id} title={etiqueta.descripcion ?? undefined} className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+                  <PuntoEtiqueta color={etiqueta.color} className="size-2" />
+                  <span className="truncate">{etiqueta.nombre}</span>
+                </span>
+              ))}
+              {temperatura && <EtiquetaTemperatura temperatura={temperatura} />}
+              {etapa && <span>{etapa.label}</span>}
+              {tema && <span className="max-w-full truncate">{tema.texto}</span>}
+              {demora && <span>{demora}</span>}
+              {!etapa && contexto && <span>{contexto}</span>}
             </span>
           )}
         </span>

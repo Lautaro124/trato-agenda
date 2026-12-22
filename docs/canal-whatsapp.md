@@ -69,9 +69,13 @@ crean con Google: `POST /auth/whatsapp/alta` (crear la cuenta escaneando el QR) 
 número y contraseña, y recuperan el acceso por email: la API oficial no puede escribirle al propio número.
 
 - **Alta** (`/vincular/oficial`): la web carga el SDK de Meta y abre Embedded Signup con el `config_id`.
-  Con Coexistence manda `featureType: 'whatsapp_business_app_onboarding'`. Junta el código del
-  callback de `FB.login` y la WABA y el número del evento `WA_EMBEDDED_SIGNUP` (sólo de orígenes
-  `*.facebook.com`), y los manda a `POST /whatsapp/cloud/alta`.
+  Usa la [v5](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/version-5)
+  (`extras: { version: 'v5' }`), que trae Coexistence activado: el dueño no elige nada antes y Meta
+  detecta si el número usa la app. Junta el código del callback de `FB.login` y los datos del evento
+  `WA_EMBEDDED_SIGNUP` (sólo de orígenes de Facebook): el número, la WABA (`messaging_account_ids`, los
+  mismos ids que antes venían en `waba_id`) e `is_on_biz_app`, que es `coexistencia` en
+  `POST /whatsapp/cloud/alta`. Si es `false`, pide el PIN antes de mandarlo (el código vence a los 5
+  minutos). Si Meta devuelve más de una WABA se usa la primera; si el número no está ahí, la API lo rechaza.
 - **En la API** (`CloudProveedor.conectar`): se canjea el código (por POST, con el secreto de la app)
   por el token de negocio y se comprueba que el número esté en la WABA que ve ese token: nada de lo
   que manda el navegador se cree. El número no puede ser de otra cuenta de Trato. Sin Coexistence se

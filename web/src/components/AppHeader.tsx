@@ -189,7 +189,16 @@ function MenuCuenta({ user, active, contraida, onSugerir, abrirTutorial, onNaveg
  * Barra lateral (desplegable en escritorio, cajón en el celular) y encabezado
  * con el estado del asistente. Lo montan todas las pantallas de la cuenta.
  */
-export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: Usuario }>) {
+export function AppHeader({
+  active,
+  user,
+  ocultoEnCelular = false,
+}: Readonly<{
+  active: Pantalla;
+  user: Usuario;
+  /** Esconde el encabezado en el celular, cuando la pantalla necesita todo el alto (un chat abierto). */
+  ocultoEnCelular?: boolean;
+}>) {
   const abrirTutorial = useAbrirTutorial(active);
   const { estado: estadoAsistente, recargar: recargarEstado } = useEstadoAsistente();
   const [prefs, guardarPrefs] = usePreferenciasNavegacion();
@@ -306,7 +315,12 @@ export function AppHeader({ active, user }: Readonly<{ active: Pantalla; user: U
         <MenuCuenta user={user} active={active} contraida={contraida} onSugerir={abrirSugerencia} abrirTutorial={abrirTutorial} />
       </aside>
 
-      <header className="flex h-[60px] flex-none items-center gap-3 border-b border-line bg-card px-2 sm:gap-4 md:px-6">
+      <header
+        className={cn(
+          "h-[60px] flex-none items-center gap-3 border-b border-line bg-card px-2 sm:gap-4 md:flex md:px-6",
+          ocultoEnCelular ? "hidden" : "flex",
+        )}
+      >
         <button
           ref={botonCajon}
           type="button"
