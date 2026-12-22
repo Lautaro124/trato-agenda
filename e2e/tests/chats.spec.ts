@@ -41,7 +41,7 @@ test.describe('chats en Inicio (LAU-81)', () => {
     await expect(chat.getByText('¿Tenés lugar el jueves a la tarde?')).toBeVisible();
     await expect(chat.getByText('Contesta el bot')).toBeVisible();
 
-    await chat.getByRole('button', { name: 'Tomar el control y escribir' }).click();
+    await chat.getByRole('button', { name: 'Tomar el control' }).click();
     await expect(chat.getByRole('button', { name: 'Devolver al bot' })).toBeVisible();
     await expect(chat.getByText('El bot está en pausa en este chat hasta que lo devuelvas.')).toBeVisible();
 
@@ -62,7 +62,7 @@ test.describe('chats en Inicio (LAU-81)', () => {
     await dialogo.getByRole('button', { name: 'Devolver al bot' }).click();
     await expect(dialogo).toBeHidden();
     await expect(chat.getByText('Contesta el bot')).toBeVisible();
-    await expect(chat.getByRole('button', { name: 'Tomar el control y escribir' })).toBeVisible();
+    await expect(chat.getByRole('button', { name: 'Tomar el control' })).toBeVisible();
   });
 
   test('el filtro Bot/Vos y la marca "Te espera"', async ({ page, context, usuarioDev }) => {
@@ -78,12 +78,12 @@ test.describe('chats en Inicio (LAU-81)', () => {
 
     await page.goto('/inicio');
     const lista = page.getByRole('region', { name: 'Lista de chats' });
-    await expect(lista.getByRole('button', { name: 'Vos · 1' })).toBeVisible();
-    await lista.getByRole('button', { name: 'Vos · 1' }).click();
+    await expect(lista.getByRole('button', { name: 'Vos 1' })).toBeVisible();
+    await lista.getByRole('button', { name: 'Vos 1' }).click();
     await expect(lista.getByRole('button', { name: /Sofía Ramírez/ })).toContainText('Te espera');
     await expect(lista.getByRole('button', { name: /Carlos Díaz/ })).toBeHidden();
 
-    await lista.getByRole('button', { name: 'Bot · 1' }).click();
+    await lista.getByRole('button', { name: 'Bot 1' }).click();
     await expect(lista.getByRole('button', { name: /Carlos Díaz/ })).toBeVisible();
     await expect(lista.getByRole('button', { name: /Sofía Ramírez/ })).toBeHidden();
 
@@ -91,7 +91,7 @@ test.describe('chats en Inicio (LAU-81)', () => {
     const indicadores = page.getByRole('region', { name: 'Indicadores rápidos' });
     await expect(indicadores.getByRole('button', { name: /^2 chats nuevos/ })).toBeVisible();
     await indicadores.getByRole('button', { name: /^1 intervenciones/ }).click();
-    await expect(lista.getByRole('button', { name: 'Vos · 1' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(lista.getByRole('button', { name: 'Vos 1' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('la API no deja ver ni tocar el chat de otra cuenta', async ({ context, usuarioDev, browser }) => {
@@ -123,18 +123,41 @@ test.describe('chats en el celular', () => {
     await abrirChat(page, 'Martina López');
     await expect(lista).toBeHidden();
     const chat = page.getByRole('region', { name: 'Chat con Martina López' });
-    await chat.getByRole('button', { name: 'Tomar el control y escribir' }).click();
+    await chat.getByRole('button', { name: 'Tomar el control' }).click();
     await expect(chat.getByRole('button', { name: 'Devolver al bot' })).toBeVisible();
     await expect(chat.getByLabel('Tu mensaje para Martina López')).toBeVisible();
 
     await chat.getByRole('button', { name: 'Volver a los chats' }).click();
     await expect(lista.getByRole('button', { name: /Martina López/ })).toContainText('Te espera');
   });
+
+  test('@movil el chat abierto ocupa toda la pantalla y los datos de la venta se abren en una hoja', async ({ page, context, usuarioDev }) => {
+    expect(usuarioDev.email).toBeTruthy();
+    await crearAgenteVentasPorApi(context.request);
+    await sembrarChat(context.request, 'Tomás Acosta', [{ de: 'cliente', texto: '¿Me lo guardás?' }]);
+
+    await page.goto('/inicio');
+    const menu = page.getByRole('button', { name: 'Abrir menú' });
+    await expect(menu).toBeVisible();
+    await abrirChat(page, 'Tomás Acosta');
+    await expect(menu).toBeHidden();
+
+    const mostrar = page.getByRole('button', { name: 'Mostrar datos de la venta' });
+    await mostrar.click();
+    const hoja = page.getByRole('dialog', { name: 'Datos de la venta' });
+    await expect(hoja.getByText('Todavía no pidió productos.')).toBeVisible();
+    await hoja.getByRole('button', { name: 'Cerrar datos de la venta' }).click();
+    await expect(hoja).toBeHidden();
+    await expect(mostrar).toBeFocused();
+
+    await page.getByRole('button', { name: 'Volver a los chats' }).click();
+    await expect(menu).toBeVisible();
+  });
 });
 
 test.describe('estado del trato (ventas)', () => {
   test('trato hecho arma el pedido con precios de la base, después pagado y la etiqueta lo sigue', async ({ page, context, usuarioDev }, info) => {
-    test.skip(info.project.name !== 'escritorio', 'El panel de venta de escritorio; en el celular es el mismo, plegado.');
+    test.skip(info.project.name !== 'escritorio', 'El panel de venta de escritorio; en el celular es el mismo, en una hoja.');
     expect(usuarioDev.email).toBeTruthy();
     await crearAgenteVentasPorApi(context.request);
     await crearProductoPorApi(context.request, { codigo: 'MATE-TRATO', nombre: 'Mate imperial', precioCentavos: 1_280_000, stock: 3 });
@@ -142,7 +165,7 @@ test.describe('estado del trato (ventas)', () => {
 
     await page.goto('/inicio');
     await abrirChat(page, 'Tomás Acosta');
-    // Tres columnas: lista, chat y datos de la venta; los datos se pliegan a un riel y vuelven.
+    // Tres columnas: lista, chat y datos de la venta; los datos se esconden y vuelven desde la tira del chat.
     const panel = page.getByRole('complementary', { name: 'Datos de la venta' });
     await expect(page.getByRole('region', { name: 'Lista de chats' })).toBeVisible();
     await panel.getByRole('button', { name: 'Contraer datos de la venta' }).click();
@@ -190,8 +213,8 @@ test.describe('estado del trato (ventas)', () => {
     await page.goto('/inicio');
     const lista = page.getByRole('region', { name: 'Lista de chats' });
     // La lista sólo muestra Todos, Vos, Bot y tus etiquetas: el estado del trato se ve al abrir el chat.
-    await expect(lista.getByRole('button', { name: 'Cancelado · 1' })).toHaveCount(0);
-    await expect(lista.getByRole('button', { name: 'Necesitan acción · 0' })).toHaveCount(0);
+    await expect(lista.getByRole('button', { name: 'Cancelado 1' })).toHaveCount(0);
+    await expect(lista.getByRole('button', { name: 'Necesitan acción 0' })).toHaveCount(0);
     await expect(lista.getByRole('button', { name: /Carla Méndez/ })).not.toContainText('Cancelado');
     await lista.getByRole('button', { name: /Carla Méndez/ }).click();
     await expect(page.getByRole('region', { name: 'Chat con Carla Méndez' })).toContainText('Cancelado');
@@ -201,7 +224,9 @@ test.describe('estado del trato (ventas)', () => {
     await page.getByRole('switch', { name: 'Etapa de la venta' }).check();
     await expect(page.getByRole('switch', { name: 'Etapa de la venta' })).toBeChecked();
     await page.goto('/inicio');
-    await lista.getByRole('button', { name: 'Cancelado · 1' }).click();
+    // Las etapas están plegadas: "Más" las muestra.
+    await lista.getByRole('button', { name: 'Más filtros' }).click();
+    await lista.getByRole('button', { name: 'Cancelado 1' }).click();
     await expect(lista.getByRole('button', { name: /Carla Méndez/ })).toContainText('Cancelado');
 
     const otro = await browser.newContext();
@@ -250,7 +275,11 @@ test.describe('etiquetas manuales de chats', () => {
 
     // El filtro de la etiqueta deja sólo los chats que la tienen (en el celular, volviendo a la lista).
     await chat.getByRole('button', { name: /Volver a los chats|Cerrar el chat/ }).filter({ visible: true }).click();
-    await lista.getByRole('button', { name: 'Mayorista · 1' }).click();
+    await lista.getByRole('button', { name: 'Más filtros' }).click();
+    await lista.getByRole('button', { name: 'Mayorista 1' }).click();
+    // Al plegar, el elegido queda a la vista.
+    await lista.getByRole('button', { name: 'Menos filtros' }).click();
+    await expect(lista.getByRole('button', { name: 'Mayorista 1', pressed: true })).toBeVisible();
     await expect(lista.getByRole('button', { name: /Lucía Torres/ })).toContainText('Mayorista');
     await expect(lista.getByRole('button', { name: /Pedro Gómez/ })).toBeHidden();
 

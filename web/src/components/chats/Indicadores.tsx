@@ -12,7 +12,8 @@ function porcentaje(parte: number, total: number): string {
 /**
  * Los indicadores rápidos de Inicio. Cada uno es un atajo: filtra la lista de
  * chats a lo que cuenta. El de conversión filtra sólo si se prendió en la
- * configuración de etiquetas; si no, es un dato y nada más.
+ * configuración de etiquetas; si no, es un dato y nada más. En el celular van
+ * compactos arriba de la lista; con columnas, en grande donde se abre el chat.
  */
 export function Indicadores({
   indicadores,
@@ -20,7 +21,9 @@ export function Indicadores({
   activo,
   onElegir,
   convertidosFiltra,
+  compactos,
 }: Readonly<{
+  compactos: boolean;
   indicadores: IndicadoresChats | null;
   /** Chats que atendés vos y esperan respuesta, de la lista. */
   teEsperan: number;
@@ -31,8 +34,15 @@ export function Indicadores({
   const i = indicadores;
   const periodo = i ? `en los últimos ${i.dias} días` : "";
   return (
-    <section aria-label="Indicadores rápidos" data-tutorial="indicadores" className="flex flex-wrap gap-2">
+    <section aria-label="Indicadores rápidos" data-tutorial="indicadores" className={cn(
+        "grid",
+        // "intervenciones" es la palabra más larga: su columna es un poco más ancha para que entre a 360 px.
+        compactos
+          ? "grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1fr)] gap-1 px-4 pt-0.5 pb-2"
+          : "w-full max-w-[460px] grid-cols-3 gap-2",
+      )}>
       <Atajo
+        compacto={compactos}
         activo={activo === "nuevos"}
         onClick={() => onElegir("nuevos")}
         valor={i?.nuevos ?? "–"}
@@ -40,6 +50,7 @@ export function Indicadores({
         titulo={`Chats que te escribieron por primera vez ${periodo}`}
       />
       <Atajo
+        compacto={compactos}
         activo={activo === "intervenciones"}
         onClick={() => onElegir("intervenciones")}
         valor={i?.intervenciones ?? "–"}
@@ -47,14 +58,14 @@ export function Indicadores({
         titulo={`Chats en los que tomaste el control ${periodo}`}
         extra={
           teEsperan > 0 && (
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-danger-text">
-              <span aria-hidden className="size-[7px] rounded-full bg-danger" />
+            <span className="order-2 text-[11.5px] font-bold whitespace-nowrap text-danger-text">
               {teEsperan} te {teEsperan === 1 ? "espera" : "esperan"}
             </span>
           )
         }
       />
       <Atajo
+        compacto={compactos}
         activo={activo === "convertidos"}
         onClick={convertidosFiltra ? () => onElegir("convertidos") : undefined}
         valor={i ? porcentaje(i.convertidos, i.nuevos) : "–"}
@@ -70,6 +81,7 @@ export function Indicadores({
 }
 
 function Atajo({
+  compacto,
   activo,
   onClick,
   valor,
@@ -77,6 +89,7 @@ function Atajo({
   titulo,
   extra,
 }: Readonly<{
+  compacto: boolean;
   activo: boolean;
   /** Sin acción, se muestra como dato y no como botón. */
   onClick?: () => void;
@@ -87,16 +100,20 @@ function Atajo({
 }>) {
   const contenido = (
     <>
-      <span className="font-display text-[18px] font-bold text-ink [@media(max-height:820px)]:text-[16px]">{valor}</span>
-      <span className="text-[13px] font-semibold text-ink-secondary">{label}</span>
+      <span className={cn("order-1 font-display font-bold whitespace-nowrap text-ink", compacto ? "text-[17px]" : "text-[26px]")}>{valor}</span>
+      {/* Se lee "3 intervenciones, 2 te esperan" aunque a la vista el aviso vaya al lado del número. */}
+      <span className="order-3 w-full truncate text-xs font-semibold text-ink-secondary">{label}</span>
       {extra}
       <span className="sr-only">. {titulo}</span>
     </>
   );
-  const base = "inline-flex min-h-11 items-center gap-2 rounded-full border bg-card px-3.5 text-left [@media(max-height:820px)]:min-h-9";
+  const base = cn(
+    "flex min-w-0 flex-wrap content-center items-baseline gap-x-1.5 rounded-md",
+    compacto ? "min-h-[52px] px-2.5 py-1.5 text-left" : "min-h-[92px] justify-center gap-y-1 px-2 py-1.5 text-center",
+  );
   if (!onClick) {
     return (
-      <span title={titulo} className={cn(base, "border-line")}>
+      <span title={titulo} className={cn(base, compacto && "bg-page")}>
         {contenido}
       </span>
     );
@@ -107,7 +124,7 @@ function Atajo({
       aria-pressed={activo}
       title={titulo}
       onClick={onClick}
-      className={cn(base, "cursor-pointer", activo ? "border-2 border-primary px-[13px]" : "border-line hover:bg-sunken")}
+      className={cn(base, "cursor-pointer hover:bg-sunken", activo ? "bg-sunken" : compacto && "bg-page")}
     >
       {contenido}
     </button>

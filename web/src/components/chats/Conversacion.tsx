@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
+import { AvatarChat } from "@/components/chats/AvatarChat";
 import { EtiquetaManual, etiquetasDelChat, SelectorEtiquetas } from "@/components/chats/EtiquetasChat";
-import { EtiquetaVenta } from "@/components/chats/EtiquetaVenta";
-import { EtiquetaTemperatura } from "@/components/chats/ListaChats";
 import { SelectorEmojis } from "@/components/chats/SelectorEmojis";
 import { Button } from "@/components/ui/Button";
 import {
@@ -12,7 +11,6 @@ import {
   etiquetaDeVenta,
   EXTENSIONES_DOCUMENTO,
   horaDeMensaje,
-  inicialDe,
   LARGO_MAX_MENSAJE,
   nombreDe,
   pesoLegible,
@@ -52,9 +50,9 @@ function FotoEnviada({ imagen }: { imagen: ImagenEnviada }) {
 }
 
 const BURBUJA: Record<MensajeChat["de"], string> = {
-  cliente: "self-start rounded-bl-sm border border-line bg-card",
-  asistente: "self-end rounded-br-sm bg-accent-subtle",
-  dueno: "self-end rounded-br-sm bg-primary-subtle",
+  cliente: "self-start rounded-bl-[4px] bg-card",
+  asistente: "self-end rounded-br-[4px] bg-accent-subtle",
+  dueno: "self-end rounded-br-[4px] bg-primary-subtle",
 };
 /**
  * El texto en párrafos: una línea en blanco separa con un respiro corto en
@@ -81,9 +79,9 @@ const AUTOR: Record<Exclude<MensajeChat["de"], "cliente">, { texto: string; colo
 };
 
 /**
- * Un chat: arriba quién contesta (y, si sos vos, el botón para devolverlo al
- * bot); abajo, tomar el control o escribir. El encabezado va en una línea para
- * dejarle la altura a los mensajes.
+ * Un chat, como en WhatsApp: arriba con quién hablás, quién contesta (y, si
+ * sos vos, el botón para devolverlo al bot) y lo principal de la venta; abajo,
+ * tomar el control o escribir.
  */
 export function Conversacion({
   detalle,
@@ -97,7 +95,8 @@ export function Conversacion({
   etiquetas,
   onEtiquetar,
   onCancelarSeguimiento,
-  panel,
+  tira,
+  onDatos,
 }: Readonly<{
   detalle: DetalleChat;
   trabajando: boolean;
@@ -115,8 +114,10 @@ export function Conversacion({
   onEtiquetar: (ids: string[]) => void;
   /** Cancela el mensaje para retomar que espera su hora. */
   onCancelarSeguimiento: () => void;
-  /** Los datos de la venta: en pantallas angostas se pliegan arriba de los mensajes. */
-  panel?: ReactNode;
+  /** Lo principal de la venta en una línea, cuando los datos no están a la vista. */
+  tira?: ReactNode;
+  /** Muestra los datos de la venta al tocar el nombre. */
+  onDatos?: () => void;
 }>) {
   const { chat, mensajes, ventana, seguimiento } = detalle;
   const nombre = nombreDe(chat);
@@ -220,13 +221,23 @@ export function Conversacion({
     }
   };
 
+  // La etapa ya está en la tira cuando se muestra; si no, se lee acá.
+  const subtitulo = [
+    esVos ? "Contestás vos" : "Contesta el bot",
+    tira ? null : etiqueta?.label,
+    contexto,
+    chat.nombre && chat.telefono ? `+${chat.telefono}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <section
       aria-label={`Chat con ${nombre}`}
       onDragOver={alArrastrar}
       onDragLeave={alSalir}
       onDrop={alSoltar}
-      className="relative flex min-h-0 flex-1 flex-col rounded-lg border border-line bg-card"
+      className="relative flex min-h-0 flex-1 flex-col bg-page"
     >
       {arrastrando && (
         <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2.5 rounded-md border-2 border-dashed border-primary bg-primary-subtle/95 text-primary-active">
@@ -239,96 +250,98 @@ export function Conversacion({
           <p className="text-[13px]">Se manda recién cuando tocás Enviar</p>
         </div>
       )}
-      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-line px-2 py-1.5 md:px-4">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="relative z-10 flex-none border-b border-line bg-card">
+        <div className="flex min-h-[60px] items-center gap-0.5 py-1.5 pr-2 pl-1">
+          {/* Con una sola columna vuelve a la lista; con lista y chat lado a lado, lo cierra y vuelven los indicadores. */}
           <button
             type="button"
             onClick={onVolver}
             aria-label="Volver a los chats"
-            className={cn(
-              "grid size-11 flex-none place-items-center rounded-md text-ink hover:bg-sunken",
-              // Mismo corte (`md`) que la grilla de BandejaChats.
-              "md:hidden",
-            )}
+            // Mismo corte (`md`) que las columnas de BandejaChats.
+            className="grid size-11 flex-none cursor-pointer place-items-center rounded-full text-ink hover:bg-sunken md:hidden"
           >
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="m15 18-6-6 6-6" />
             </svg>
           </button>
-          {/* Con lista y chat lado a lado: cerrarlo vuelve a mostrar los indicadores. */}
           <button
             type="button"
             onClick={onVolver}
             aria-label="Cerrar el chat"
             title="Cerrar el chat"
-            className="hidden size-9 flex-none place-items-center rounded-md text-ink-secondary hover:bg-sunken hover:text-ink md:grid"
+            className="hidden size-11 flex-none cursor-pointer place-items-center rounded-full text-ink-secondary hover:bg-sunken hover:text-ink md:grid"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M18 6 6 18M6 6l12 12" />
             </svg>
           </button>
-          <span aria-hidden className={cn("hidden size-9 flex-none place-items-center rounded-full bg-sunken text-sm font-bold text-ink-secondary", "md:grid")}>
-            {inicialDe(chat)}
-          </span>
-          <div className="flex min-w-0 flex-col">
-            <h2 className="truncate font-display text-[16px] font-bold">{nombre}</h2>
-            <p className="flex min-w-0 items-center gap-2 truncate text-[12.5px] text-ink-secondary">
-              {chat.temperatura && <EtiquetaTemperatura temperatura={chat.temperatura} />}
-              {etiqueta && <EtiquetaVenta etiqueta={etiqueta} />}
-              {[chat.nombre && chat.telefono ? `+${chat.telefono}` : null, contexto].filter(Boolean).join(" · ") ||
-                "Sin turno ni pedido abierto"}
-            </p>
+          <div className="relative flex min-h-11 min-w-0 flex-1 items-center gap-2.5">
+            <AvatarChat chat={chat} className="size-10 text-[15px]" />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <h2 className="truncate font-display text-[16px] leading-[1.3] font-bold text-ink">
+                {onDatos ? (
+                  // El toque vale en todo el bloque (foto, nombre y estado), como en WhatsApp.
+                  <button type="button" title="Ver los datos de la venta" onClick={onDatos} className="block max-w-full cursor-pointer truncate after:absolute after:inset-0">
+                    {nombre}
+                  </button>
+                ) : (
+                  nombre
+                )}
+              </h2>
+              <p className="truncate text-[12.5px] text-ink-secondary">{subtitulo}</p>
+            </div>
+          </div>
+
+          <div data-tutorial="control-chat" className="flex flex-none items-center gap-1">
+            <SelectorEtiquetas
+              etiquetas={etiquetas}
+              puestas={puestas.map((etiqueta) => etiqueta.id)}
+              trabajando={trabajando}
+              onCambiar={onEtiquetar}
+            />
+            {esVos && (
+              <button
+                type="button"
+                disabled={trabajando}
+                onClick={onDevolver}
+                title="Devolver al bot"
+                className="group flex h-11 cursor-pointer items-center disabled:cursor-default disabled:opacity-60"
+              >
+                <span className="inline-flex h-[34px] items-center gap-1.5 rounded-full bg-accent-subtle px-3 text-[13px] font-bold whitespace-nowrap text-success-text group-hover:bg-[var(--color-primitive-green-100)]">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <rect x="4" y="8" width="16" height="12" rx="3" />
+                    <path d="M12 4v4M9 14h.01M15 14h.01" />
+                  </svg>
+                  {/* En una tableta con el menú desplegado el nombre necesita el lugar: queda el ícono. */}
+                  <span className="md:max-lg:sr-only">
+                    Devolver<span className="max-xl:sr-only"> al bot</span>
+                  </span>
+                </span>
+              </button>
+            )}
           </div>
         </div>
-
-        <div data-tutorial="control-chat" className="flex flex-wrap items-center gap-2.5">
-          <SelectorEtiquetas
-            etiquetas={etiquetas}
-            puestas={puestas.map((etiqueta) => etiqueta.id)}
-            trabajando={trabajando}
-            onCambiar={onEtiquetar}
-          />
-          {/* Con el dueño al mando, "Devolver al bot" ocupa el lugar de la etiqueta "Contesta el bot". */}
-          {esVos ? (
-            <Button variant="secondary" size="sm" disabled={trabajando} onClick={onDevolver}>
-              Devolver al bot
-            </Button>
-          ) : (
-            <EstadoAtencion />
-          )}
-        </div>
+        {tira}
       </header>
 
-      {puestas.length > 0 && (
-        <ul aria-label="Etiquetas del chat" className="flex flex-wrap gap-1.5 border-b border-line px-3 py-1.5 md:px-4">
-          {puestas.map((etiqueta) => (
-            <li key={etiqueta.id} className="max-w-full">
-              <EtiquetaManual etiqueta={etiqueta} />
-            </li>
-          ))}
-        </ul>
-      )}
-
       {esVos && (
-        <p className="bg-primary-subtle px-3 py-1.5 text-[12.5px] font-semibold text-primary-active md:px-4">
+        <p className="flex-none bg-primary-subtle px-4 py-1.5 text-center text-[12.5px] font-bold text-primary-active">
           El bot está en pausa en este chat hasta que lo devuelvas.
         </p>
       )}
 
-      {panel && (
-        <details className="group/datos border-b border-line md:hidden">
-          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 text-sm font-bold text-ink md:px-5">
-            <span className="flex-1">Datos de la venta</span>
-            {chat.temperatura && <EtiquetaTemperatura temperatura={chat.temperatura} />}
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="text-ink-secondary transition-transform group-open/datos:rotate-180">
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </summary>
-          <div className="max-h-[55dvh] overflow-y-auto px-4 pb-4 md:px-5">{panel}</div>
-        </details>
-      )}
-
-      <div ref={historial} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto bg-page px-2.5 py-2 md:px-4 md:py-3">
+      <div ref={historial} className="flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto px-3 py-3.5">
+        {/* Con pocos mensajes, quedan abajo, cerca de donde se escribe. */}
+        <div aria-hidden className="mt-auto" />
+        {puestas.length > 0 && (
+          <ul aria-label="Etiquetas del chat" className="mb-2 flex flex-wrap justify-center gap-1.5">
+            {puestas.map((etiqueta) => (
+              <li key={etiqueta.id} className="max-w-full">
+                <EtiquetaManual etiqueta={etiqueta} />
+              </li>
+            ))}
+          </ul>
+        )}
         {mensajes.length === 0 && <p className="m-auto text-sm text-ink-secondary">Todavía no hay mensajes de texto.</p>}
         {mensajes.map((mensaje, indice) => {
           // Como en WhatsApp: los mensajes seguidos del mismo autor van juntos y el autor se nombra una vez.
@@ -338,13 +351,13 @@ export function Conversacion({
             <div
               key={mensaje.id}
               className={cn(
-                "relative max-w-[85%] rounded-lg px-2.5 py-1.5 text-[14px] leading-[1.35] md:max-w-[72%]",
+                "relative max-w-[82%] rounded-lg px-[11px] py-[7px] text-[15px] leading-[1.4] shadow-[0_1px_2px_rgba(44,44,42,0.08)]",
                 BURBUJA[mensaje.de],
-                abreGrupo && indice > 0 && "mt-1.5",
+                abreGrupo && indice > 0 && "mt-2",
               )}
             >
               {abreGrupo && mensaje.de !== "cliente" && (
-                <span className={cn("block text-[11.5px] font-bold", AUTOR[mensaje.de].color)}>{AUTOR[mensaje.de].texto}</span>
+                <span className={cn("block text-xs font-bold", AUTOR[mensaje.de].color)}>{AUTOR[mensaje.de].texto}</span>
               )}
               {mensaje.imagenes && mensaje.imagenes.length > 0 && (
                 <span className="mt-1 mb-1 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
@@ -366,7 +379,7 @@ export function Conversacion({
                 </span>
               ))}
               {!mensaje.texto && <span aria-hidden className="block h-3" />}
-              <span className="absolute right-2.5 bottom-1 text-[11px] leading-none text-ink-secondary">{hora}</span>
+              <span className="absolute right-[11px] bottom-1.5 text-[11px] leading-none text-ink-secondary">{hora}</span>
             </div>
           );
         })}
@@ -380,10 +393,10 @@ export function Conversacion({
         )}
       </div>
 
-      <div className="border-t border-line px-2.5 py-2 md:px-4">
+      <div className="flex-none bg-sunken px-2 pt-1.5 pb-[max(10px,env(safe-area-inset-bottom))]">
         {esVos && ventana === "cerrada" && (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="flex-1 basis-56 text-[13px] text-ink-secondary">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-1.5 pt-1">
+            <p className="flex-1 basis-44 text-[13px] leading-[1.45] text-ink-secondary">
               Pasaron más de 24 horas desde su último mensaje.{" "}
               {onPlantilla
                 ? "Hasta que te responda, WhatsApp sólo permite mandarle una plantilla."
@@ -418,12 +431,13 @@ export function Conversacion({
               <VistaAdjunto key={adjuntoKey(adjunto)} adjunto={adjunto} onQuitar={() => setAdjunto(null)} />
             )}
             <form
-              className="flex items-end gap-1"
+              className="flex items-end gap-1.5"
               onSubmit={(e) => {
                 e.preventDefault();
                 void enviar();
               }}
             >
+              <div className="flex min-w-0 flex-1 items-end rounded-[24px] border border-line bg-card px-0.5 focus-within:border-line-strong">
               <BotonCompositor
                 etiqueta="Emojis"
                 abierto={abierto === "emojis"}
@@ -433,14 +447,7 @@ export function Conversacion({
                 <path d="M8 14s1.5 2 4 2 4-2 4-2" />
                 <path d="M9 9h.01M15 9h.01" />
               </BotonCompositor>
-              <BotonCompositor
-                etiqueta="Adjuntar foto o archivo"
-                abierto={abierto === "adjuntar"}
-                onClick={() => setAbierto(abierto === "adjuntar" ? null : "adjuntar")}
-              >
-                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-              </BotonCompositor>
-              <label className="ml-1.5 min-w-0 flex-1">
+              <label className="min-w-0 flex-1">
                 <span className="sr-only">Tu mensaje para {nombre}</span>
                 <textarea
                   ref={campo}
@@ -455,15 +462,23 @@ export function Conversacion({
                       void enviar();
                     }
                   }}
-                  placeholder={adjunto ? "Agregá un comentario… (opcional)" : "Escribí tu respuesta… sale por tu WhatsApp"}
-                  className="field-sizing-content block max-h-32 min-h-11 w-full resize-none rounded-md border border-line-strong bg-card px-3 py-2.5 text-[15px] leading-[1.35] text-ink"
+                  placeholder={adjunto ? "Agregá un comentario… (opcional)" : "Escribí tu respuesta"}
+                  className="field-sizing-content block max-h-32 min-h-[46px] w-full resize-none bg-transparent px-1 py-3 text-[16px] leading-[1.35] text-ink outline-none md:text-[15px]"
                 />
               </label>
+              <BotonCompositor
+                etiqueta="Adjuntar foto o archivo"
+                abierto={abierto === "adjuntar"}
+                onClick={() => setAbierto(abierto === "adjuntar" ? null : "adjuntar")}
+              >
+                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+              </BotonCompositor>
+              </div>
               <button
                 type="submit"
                 aria-label="Enviar mensaje"
                 disabled={enviando || (!borrador.trim() && !adjunto)}
-                className="ml-1.5 grid size-11 flex-none place-items-center rounded-md bg-primary text-primary-on hover:bg-primary-hover disabled:opacity-40"
+                className="grid size-12 flex-none cursor-pointer place-items-center rounded-full bg-primary-hover text-primary-on hover:bg-primary-active disabled:cursor-default disabled:opacity-40"
               >
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <path d="M22 2 11 13" />
@@ -498,11 +513,16 @@ export function Conversacion({
           </div>
         )}
         {!esVos && (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[13px] text-ink-secondary">El bot está contestando este chat.</p>
-            <Button size="sm" disabled={trabajando} onClick={onTomar}>
-              Tomar el control y escribir
-            </Button>
+          <div className="flex items-center justify-between gap-3 px-1.5 pt-0.5">
+            <p className="flex-1 text-[13px] leading-[1.35] text-ink-secondary">El bot está contestando este chat.</p>
+            <button
+              type="button"
+              disabled={trabajando}
+              onClick={onTomar}
+              className="min-h-11 flex-none cursor-pointer rounded-full bg-primary-hover px-[18px] text-[14.5px] font-bold text-primary-on hover:bg-primary-active disabled:cursor-default disabled:opacity-60"
+            >
+              Tomar el control
+            </button>
           </div>
         )}
       </div>
@@ -510,7 +530,7 @@ export function Conversacion({
   );
 }
 
-/** Un botón de 44 px a la izquierda del texto, como los del encabezado. */
+/** Un botón de 44 px adentro de la caja del mensaje. */
 function BotonCompositor({
   etiqueta,
   abierto,
@@ -525,7 +545,7 @@ function BotonCompositor({
       aria-expanded={abierto}
       onClick={onClick}
       className={cn(
-        "grid size-11 flex-none cursor-pointer place-items-center rounded-md",
+        "grid size-11 flex-none cursor-pointer place-items-center rounded-full",
         abierto ? "bg-primary-subtle text-primary-active" : "text-ink-secondary hover:bg-sunken hover:text-ink",
       )}
     >
@@ -560,7 +580,7 @@ function IconoDocumento() {
 function MenuAdjuntar({ onFoto, onDocumento }: Readonly<{ onFoto: () => void; onDocumento: () => void }>) {
   const opcion = "flex min-h-[52px] w-full cursor-pointer items-center gap-3 rounded-sm px-2.5 py-1.5 text-left hover:bg-sunken";
   return (
-    <fieldset className="absolute bottom-[calc(100%+8px)] left-12 z-20 m-0 w-[280px] min-w-0 rounded-lg border border-line bg-card p-1.5 shadow-[var(--ds-shadow-lg)]">
+    <fieldset className="absolute right-0 bottom-[calc(100%+8px)] z-20 m-0 w-[280px] min-w-0 rounded-lg border border-line bg-card p-1.5 shadow-[var(--ds-shadow-lg)]">
       <legend className="sr-only">Adjuntar</legend>
       <button type="button" className={opcion} onClick={onFoto}>
         <span className="grid size-9 flex-none place-items-center rounded-sm bg-primary-subtle text-primary-active">
@@ -646,18 +666,6 @@ function AdjuntoEnHistorial({ adjunto }: Readonly<{ adjunto: AdjuntoEnviado }>) 
   );
 }
 
-function EstadoAtencion() {
-  return (
-    <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent-subtle px-3 text-[13px] font-bold text-success-text">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <rect x="4" y="8" width="16" height="12" rx="3" />
-        <path d="M12 4v4M9 14h.01M15 14h.01" />
-      </svg>
-      Contesta el bot
-    </span>
-  );
-}
-
 function Reloj() {
   return (
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -695,9 +703,9 @@ function EnEspera({
         </span>
         <span aria-hidden className="flex-1 border-t border-dashed border-[var(--color-semantic-info-default)] opacity-40" />
       </p>
-      <div className="flex max-w-[85%] flex-col items-end gap-1.5 self-end md:max-w-[72%]">
-        <div className="rounded-lg rounded-br-sm border-[1.5px] border-dashed border-[var(--color-semantic-info-default)] bg-card px-2.5 py-1.5 text-[14px] leading-[1.35]">
-          <span className="block text-[11.5px] font-bold text-[var(--color-semantic-info-text)]">
+      <div className="flex max-w-[82%] flex-col items-end gap-1.5 self-end">
+        <div className="rounded-lg rounded-br-sm border-[1.5px] border-dashed border-[var(--color-semantic-info-default)] bg-card px-[11px] py-[7px] text-[15px] leading-[1.4]">
+          <span className="block text-xs font-bold text-[var(--color-semantic-info-text)]">
             {texto ? "Mensaje para retomar · plantilla" : "Mensaje para retomar"}
           </span>
           <span className="block break-words whitespace-pre-line">
@@ -721,7 +729,7 @@ function EnEspera({
             type="button"
             disabled={trabajando}
             onClick={onCancelar}
-            className="min-h-8 cursor-pointer rounded-sm px-2 text-[13px] font-semibold text-link hover:bg-sunken disabled:cursor-default disabled:opacity-60"
+            className="min-h-11 cursor-pointer rounded-sm px-2 text-[13px] font-bold text-link hover:bg-sunken disabled:cursor-default disabled:opacity-60"
           >
             Cancelar envío
           </button>

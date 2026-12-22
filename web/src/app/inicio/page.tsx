@@ -9,6 +9,7 @@ import { AvisoSuscripcion } from "@/components/AvisoSuscripcion";
 import { BandejaChats } from "@/components/chats/BandejaChats";
 import { ColumnaVentas } from "@/components/inicio/ColumnaVentas";
 import { apiFetch } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { useRequireSession } from "@/lib/session";
 import { useTutorial } from "@/lib/tutorial";
 
@@ -20,6 +21,7 @@ export default function InicioPage() {
   const router = useRouter();
   const { user, status } = useRequireSession();
   const [tieneAgente, setTieneAgente] = useState<boolean | null>(null);
+  const [chatAbierto, setChatAbierto] = useState(false);
 
   // Si todavía no generó un agente (llegó acá a mano), lo mandamos a completar el onboarding.
   useEffect(() => {
@@ -54,22 +56,28 @@ export default function InicioPage() {
 
   return (
     <div className="flex h-dvh flex-col">
-      <AppHeader active="inicio" user={user} />
+      {/* En el celular el chat abierto ocupa toda la pantalla, como en WhatsApp. */}
+      <AppHeader active="inicio" user={user} ocultoEnCelular={chatAbierto} />
       <AvisoSuscripcion />
 
-      <main className="flex min-h-0 w-full flex-1 flex-col gap-3 bg-page p-3 md:p-4">
+      <main className="flex min-h-0 w-full flex-1 flex-col bg-card">
         {/* El título visible está en el encabezado; éste es para lectores de pantalla. */}
         <h1 className="sr-only">Inicio</h1>
         {user.debePonerPassword && (
-          <div role="status" className="rounded-md border border-line bg-card p-4 text-[13.5px] text-ink">
+          <div role="status" className={cn("border-b border-line bg-page p-4 text-[13.5px] text-ink", chatAbierto && "max-md:hidden")}>
             Todavía no elegiste una contraseña: sin ella no vas a poder volver a entrar con tu número.{" "}
             <Link href="/contrasena" className="font-semibold text-link">
               Elegir contraseña
             </Link>
           </div>
         )}
-        {!user.debePonerPassword && <AvisoEmailRecuperacion user={user} />}
+        {!user.debePonerPassword && (
+          <div className={cn("empty:hidden border-b border-line bg-page p-3", chatAbierto && "max-md:hidden")}>
+            <AvisoEmailRecuperacion user={user} />
+          </div>
+        )}
         <BandejaChats
+          onAbierto={setChatAbierto}
           ventas={user.tipoAsistente === "ventas"}
           // Una tienda sin chats todavía: lo que le falta para que el asistente venda.
           // Los pasos para armar la tienda (Mercado Pago, WhatsApp) son del dueño: un miembro del equipo no los ve.

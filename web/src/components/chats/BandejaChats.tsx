@@ -6,9 +6,11 @@ import { DevolverDialog } from "@/components/chats/DevolverDialog";
 import { Indicadores, type AtajoIndicador } from "@/components/chats/Indicadores";
 import { ListaChats, type Filtro } from "@/components/chats/ListaChats";
 import { MandarPlantillaDialog } from "@/components/chats/MandarPlantillaDialog";
-import { PanelLateralVenta } from "@/components/chats/PanelLateralVenta";
+import { HojaVenta, PanelLateralVenta, TiraVenta } from "@/components/chats/PanelLateralVenta";
 import { PanelVenta } from "@/components/chats/PanelVenta";
+import { LogoMark } from "@/components/LogoMark";
 import { useAvisos } from "@/components/ui/Avisos";
+import { Button } from "@/components/ui/Button";
 import { sseUrl } from "@/lib/api";
 import {
   cambiarTrato,
@@ -34,6 +36,7 @@ import {
   type MensajeChat,
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
+import { usePreferenciasNavegacion } from "@/lib/navegacion";
 import { useMediaQuery } from "@/lib/pantalla";
 import { ErrorDeApi } from "@/lib/productos";
 
@@ -42,21 +45,12 @@ function mensajeDe(err: unknown, porDefecto: string): string {
 }
 
 /**
- * Desde qué ancho de la ventana (`md`, 48rem) las columnas van lado a lado:
- * lista | chat en agenda y lista | chat | datos de la venta en ventas. Por
- * debajo se ve la lista o el chat, uno por vez. Las clases son literales para
- * que Tailwind las genere; la conversación usa el mismo corte.
+ * Desde `md` la lista y el chat van lado a lado; por debajo se ve uno por vez.
+ * Desde `xl` entran también los datos de la venta. Las clases (`md:`, `xl:`)
+ * de esta pantalla usan los mismos cortes.
  */
-const CORTES = {
-  agenda: {
-    soloUna: "max-md:hidden",
-    grilla: "md:grid-cols-[var(--lista)_minmax(0,1fr)]",
-  },
-  ventas: {
-    soloUna: "max-md:hidden",
-    grilla: "md:grid-cols-[var(--lista)_minmax(0,1fr)_auto]",
-  },
-} as const;
+const CON_COLUMNAS = "(min-width: 48rem)";
+const CON_PANEL = "(min-width: 80rem)";
 
 const TEXTO_TRATO: Record<CambioDeTrato["estado"], string> = {
   hecho: "Listo: el trato quedó hecho y el pedido, pendiente de pago.",
@@ -68,14 +62,17 @@ const TEXTO_TRATO: Record<CambioDeTrato["estado"], string> = {
  * Los chats de WhatsApp en Inicio (LAU-81): indicadores rápidos (sólo sin
  * chat abierto), la lista con la etapa de cada venta, el chat abierto y, en
  * cuentas de ventas, los datos para cerrar el trato. Ningún chat se abre solo:
- * así se ven los indicadores al entrar. Con poco ancho se ve la lista o el
- * chat, uno por vez.
+ * así se ven los indicadores al entrar. En el celular se ve la lista o el
+ * chat, uno por vez y a pantalla completa.
  */
 export function BandejaChats({
   ventas,
   sinChats,
+  onAbierto,
 }: Readonly<{
   ventas: boolean;
+  /** Avisa si hay un chat abierto: en el celular ocupa toda la pantalla. */
+  onAbierto?: (abierto: boolean) => void;
   /** Lo que se muestra mientras la cuenta no tiene ningún chat (por ejemplo, lo que falta para vender). */
   sinChats?: ReactNode;
 }>) {
@@ -84,8 +81,13 @@ export function BandejaChats({
   const [errorLista, setErrorLista] = useState(false);
   const [indicadores, setIndicadores] = useState<IndicadoresChats | null>(null);
   const [filtro, setFiltro] = useState<Filtro>("todos");
-  const corte = CORTES[ventas ? "ventas" : "agenda"];
-  const columnasAlLado = useMediaQuery("(min-width: 48rem)");
+  const conColumnas = useMediaQuery(CON_COLUMNAS);
+  const conLugarParaPanel = useMediaQuery(CON_PANEL);
+  const [prefs, guardarPrefs] = usePreferenciasNavegacion();
+  const [hojaAbierta, setHojaAbierta] = useState(false);
+  const botonContraer = useRef<HTMLButtonElement>(null);
+  const botonTira = useRef<HTMLButtonElement>(null);
+  const moverFoco = useRef(false);
   const [busqueda, setBusqueda] = useState("");
   const [seleccionado, setSeleccionado] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<DetalleChat | null>(null);
@@ -139,13 +141,15 @@ export function BandejaChats({
       setFicha(null);
       setErrorFicha(false);
       setConPlantillas(false);
+      setHojaAbierta(false);
       clave.current = null;
+      onAbierto?.(id !== null);
       if (id) {
         void cargarDetalle(id);
         void cargarFicha(id);
       }
     },
-    [cargarDetalle, cargarFicha],
+    [cargarDetalle, cargarFicha, onAbierto],
   );
 
   const cargarLista = useCallback(
@@ -317,8 +321,9 @@ export function BandejaChats({
     }
   };
 
+  // "Todos" es la lista sin filtrar: ahí no se marca ninguno.
   const atajo: AtajoIndicador | null =
-    filtro === "todos" ? "nuevos" : filtro === "humana" ? "intervenciones" : filtro === "pagado" || filtro === "con_turno" ? "convertidos" : null;
+    filtro === "humana" ? "intervenciones" : filtro === "pagado" || filtro === "con_turno" ? "convertidos" : null;
   const atajoConvertidos = lista?.etiquetasTrato.includes("atajo_convertidos") ?? false;
   const elegirAtajo = (elegido: AtajoIndicador) => {
     if (elegido === "convertidos" && !atajoConvertidos) return;
@@ -336,53 +341,79 @@ export function BandejaChats({
       onTrato={marcarTrato}
     />
   ) : null;
-  // Los datos de la venta van en la tercera columna; con una sola, los muestra la conversación.
-  const conPanel = Boolean(panel && detalle) && columnasAlLado;
+  // Con lugar van en la tercera columna, salvo que los haya escondido; si no, se abren en una hoja.
+  const panelFijo = ventas && conLugarParaPanel && !prefs.panelVentaContraido;
+
+  // Tras esconderlos o mostrarlos, el foco pasa al botón que quedó a la vista.
+  useEffect(() => {
+    if (!moverFoco.current) return;
+    moverFoco.current = false;
+    (panelFijo ? botonContraer : botonTira).current?.focus();
+  }, [panelFijo]);
+
+  const fijarPanel = (visible: boolean) => {
+    moverFoco.current = true;
+    guardarPrefs({ panelVentaContraido: !visible });
+  };
+  const abrirDatos = () => (conLugarParaPanel ? fijarPanel(true) : setHojaAbierta(true));
+
+  const etapa = detalle ? (etiquetaDeVenta(detalle.chat)?.label ?? null) : null;
+  const producto = ficha?.productos.find((p) => p.tipo === "pidio") ?? ficha?.productos[0];
+  const tira =
+    ventas && detalle && !panelFijo ? (
+      <TiraVenta
+        botonRef={botonTira}
+        temperatura={detalle.chat.temperatura}
+        probabilidad={ficha?.analisis?.probabilidad ?? null}
+        texto={[etapa, producto?.nombre].filter(Boolean).join(", ") || "Datos de la venta"}
+        onAbrir={abrirDatos}
+      />
+    ) : undefined;
+
+  const indicadoresRapidos = (compactos: boolean) => (
+    <Indicadores
+      compactos={compactos}
+      indicadores={indicadores}
+      teEsperan={lista?.chats.filter((chat) => chat.teEspera).length ?? 0}
+      activo={atajo}
+      onElegir={elegirAtajo}
+      convertidosFiltra={atajoConvertidos}
+    />
+  );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      {/* Los indicadores son un resumen general: con un chat abierto se van y le dejan la altura a los mensajes. */}
-      {!seleccionado && (
-        <Indicadores
-          indicadores={indicadores}
-          teEsperan={lista?.chats.filter((chat) => chat.teEspera).length ?? 0}
-          activo={atajo}
-          onElegir={elegirAtajo}
-          convertidosFiltra={atajoConvertidos}
-        />
-      )}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {!lista &&
+        (errorLista ? (
+          <p role="alert" className="m-4 rounded-md bg-danger-subtle p-3 text-sm text-danger-text">
+            No pudimos cargar tus chats. Revisá tu conexión y recargá la página.
+          </p>
+        ) : (
+          <p className="m-auto p-6 text-sm text-ink-secondary">Cargando tus chats…</p>
+        ))}
 
-      {errorLista && !lista && (
-        <p role="alert" className="rounded-md bg-danger-subtle p-3 text-sm text-danger-text">
-          No pudimos cargar tus chats. Revisá tu conexión y recargá la página.
-        </p>
-      )}
-
-      {lista && lista.chats.length === 0 && sinChats && <div className="min-h-0 flex-1 overflow-y-auto">{sinChats}</div>}
-
-      {lista && (lista.chats.length > 0 || !sinChats) && (
-        <div
-          className={cn(
-            // Una columna: lista o chat de a uno. Con lugar, lista | chat | datos de la venta
-            // (plegables a un riel); en agenda, lista | chat. Lista y datos crecen por
-            // escalones (--lista, --panel) y el chat se queda con el resto. En pantallas
-            // grandes (1920) los datos de la venta ganan aire para leerse sin apretarse.
-            "grid min-h-0 flex-1 grid-flow-col grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-3 [--lista:15rem] [--panel:15rem] lg:[--lista:18rem] lg:[--panel:16.25rem] xl:[--panel:18.75rem] xl:gap-4 xl:[--lista:20rem] 2xl:[--lista:22.5rem] 2xl:[--panel:23.75rem]",
-            corte.grilla,
-          )}
-        >
-          <div className={cn("flex min-h-0 min-w-0 flex-col", seleccionado && corte.soloUna)}>
+      {lista && (
+        <div className="flex min-h-0 flex-1">
+          <div
+            className={cn(
+              "flex min-h-0 min-w-0 flex-1 flex-col border-line md:w-60 md:flex-none md:border-r lg:w-75 xl:w-[clamp(300px,23vw,360px)]",
+              seleccionado && "max-md:hidden",
+            )}
+          >
             <ListaChats
               lista={lista}
               filtro={filtro}
               busqueda={busqueda}
               seleccionado={seleccionado}
+              // Los indicadores son un resumen general: con un chat abierto se van.
+              resumen={!conColumnas && !seleccionado && (lista.chats.length > 0 || !sinChats) ? indicadoresRapidos(true) : null}
+              vacio={sinChats}
               onFiltro={setFiltro}
               onBusqueda={setBusqueda}
               onElegir={elegir}
             />
           </div>
-          <div className={cn("flex min-h-0 min-w-0 flex-col", !seleccionado && corte.soloUna)}>
+          <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-page", !seleccionado && "max-md:hidden")}>
             {detalle ? (
               <Conversacion
                 detalle={detalle}
@@ -396,21 +427,36 @@ export function BandejaChats({
                 etiquetas={lista.etiquetas}
                 onEtiquetar={(ids) => void etiquetar(ids)}
                 onCancelarSeguimiento={() => void cancelarEspera()}
-                panel={panel}
+                tira={tira}
+                onDatos={tira ? abrirDatos : undefined}
               />
+            ) : seleccionado ? (
+              <div className="m-auto flex flex-col items-center gap-3 p-6 text-sm text-ink-secondary">
+                Cargando el chat…
+                {/* Si no carga (sin conexión, chat borrado), en el celular no hay otra forma de volver. */}
+                <Button variant="secondary" className="min-h-11 md:hidden" onClick={() => elegir(null)}>
+                  Volver a los chats
+                </Button>
+              </div>
             ) : (
-              <div className="grid flex-1 place-items-center rounded-lg border border-dashed border-line-strong p-6 text-center text-sm text-ink-secondary">
-                {seleccionado ? "Cargando el chat…" : "Elegí un chat para leerlo."}
+              <div className="m-auto flex w-full flex-col items-center gap-6 p-6 text-center">
+                <span aria-hidden className="text-line-strong">
+                  <LogoMark size={72} />
+                </span>
+                <p className="text-[15px] text-ink-secondary">Elegí un chat para leerlo.</p>
+                {conColumnas && indicadoresRapidos(false)}
               </div>
             )}
           </div>
-          {conPanel && (
-            <PanelLateralVenta>
+          {panelFijo && detalle && (
+            <PanelLateralVenta botonRef={botonContraer} onContraer={() => fijarPanel(false)}>
               {panel}
             </PanelLateralVenta>
           )}
         </div>
       )}
+
+      {hojaAbierta && !conLugarParaPanel && detalle && panel && <HojaVenta onCerrar={() => setHojaAbierta(false)}>{panel}</HojaVenta>}
 
       {devolviendo && detalle && (
         <DevolverDialog
