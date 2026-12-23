@@ -31,7 +31,13 @@ import {
   type ProductoConDescuento,
   type PromocionVigente,
 } from '../../comercio/descuentos.rules.js';
-import { describirPreguntas, preguntasDe, type PreguntaPedido } from '../../comercio/preguntas-pedido.rules.js';
+import {
+  describirPreguntas,
+  preguntasDe,
+  tieneReaccion,
+  type MomentoPregunta,
+  type PreguntaPedido,
+} from '../../comercio/preguntas-pedido.rules.js';
 import {
   detalleDeRenglones,
   estadoVisible,
@@ -99,6 +105,23 @@ export function correccionDePreguntasPendientes(faltan: PreguntaPedido[], todas:
     'Antes de ofrecerle anotar el pedido o preguntarle si quiere algo más, hacele la primera pregunta del pedido ' +
     'que falta (una por mensaje, con sus opciones). No le ofrezcas cerrar en este mensaje:\n' +
     faltan.map((pregunta) => `- ${describirPreguntas([pregunta], todas)}`).join('\n')
+  );
+}
+
+/** La nota para que las preguntas del principio salgan en los primeros mensajes. */
+export function correccionDePreguntasDeInicio(faltan: PreguntaPedido[], todas: PreguntaPedido[]): string {
+  return (
+    'El comercio quiere que esta pregunta se haga al empezar la charla. Contestale al cliente lo que dijo y, en el ' +
+    `mismo mensaje, terminá con esta pregunta y ninguna otra:\n- ${describirPreguntas(faltan.slice(0, 1), todas)}`
+  );
+}
+
+/** La nota para que un texto fijo del comercio salga con sus palabras. */
+export function correccionDeTextoFijo(textos: string[]): string {
+  return (
+    'El comercio definió exactamente qué se le contesta al cliente por lo que respondió. Empezá tu mensaje con este ' +
+    'texto, palabra por palabra, sin cambiarlo ni repetirlo con otras palabras, y después seguí con lo que falte:\n' +
+    textos.map((texto) => JSON.stringify(texto)).join('\n')
   );
 }
 
@@ -861,12 +884,61 @@ export function bloqueAnuncio(anuncio: AnuncioDeOrigen | null): string {
   );
 }
 
+/** Cómo se presentan las preguntas globales de cada momento que no es el del pedido. */
+const PREGUNTAS_POR_MOMENTO: Array<{ momento: MomentoPregunta; titulo: string }> = [
+  {
+    momento: 'inicio',
+    titulo:
+      'Preguntas para empezar la charla: hacelas en tus primeros mensajes, una por mensaje y en este orden, una sola ' +
+      'vez. Si el cliente ya preguntó algo, contestale primero y cerrá con la pregunta. No esperes a que elija un producto',
+  },
+  {
+    momento: 'producto',
+    titulo:
+      'Preguntas al ver un producto: hacelas cuando el cliente pregunta por un producto puntual, después de contarle ' +
+      'lo que preguntó, una por mensaje y una sola vez en la charla. No esperes a que lo pida',
+  },
+  {
+    momento: 'cierre',
+    titulo:
+      'Preguntas antes de cerrar: hacelas cuando el cliente ya dijo que no quiere nada más, una por mensaje, justo ' +
+      'antes de crear el pedido; el sistema no te deja crearlo hasta que se las hayas hecho. No las adelantes',
+  },
+];
+
 /**
- * Las preguntas globales del pedido (LAU-100) para el system prompt: se hacen
- * una vez por pedido, tenga los productos que tenga. '' si no hay.
+ * Las preguntas globales de la cuenta (LAU-100) para el system prompt, por
+ * momento de la charla. Las de cada producto salen con su búsqueda. '' si no hay.
  */
-export function bloquePreguntasDelPedido(preguntas: PreguntaPedido[]): string {
+export function bloquePreguntas(preguntas: PreguntaPedido[]): string {
   const globales = preguntasDe(preguntas, null);
+  const deOtroMomento = PREGUNTAS_POR_MOMENTO.flatMap(({ momento, titulo }) => {
+    const suyas = globales.filter((pregunta) => pregunta.momento === momento);
+    if (suyas.length === 0) return [];
+    return [`${titulo}:\n${suyas.map((pregunta) => `- ${describirPreguntas([pregunta], preguntas)}`).join('\n')}`];
+  });
+  const reglas: string[] = [];
+  if (preguntas.some((pregunta) => pregunta.momento !== 'pedido')) {
+    reglas.push(
+      'Una pregunta que dice "momento" (también las de un producto) se hace en ese momento, no cuando elige el ' +
+        'producto. Lo que conteste mandalo igual en `respuestas` al crear el pedido.',
+    );
+  }
+  if (preguntas.some(tieneReaccion)) {
+    reglas.push(
+      'Cuando el cliente contesta una pregunta que dice "llamá registrar_respuesta", llamala antes de escribirle y hacé ' +
+        'lo que te devuelva. No le cuentes al cliente que hay textos, etiquetas ni acciones definidas.',
+    );
+  }
+  return [bloquePreguntasDelPedido(preguntas), ...deOtroMomento, ...reglas].filter(Boolean).join('\n\n');
+}
+
+/**
+ * Las preguntas globales del pedido (LAU-100): se hacen una vez por pedido,
+ * tenga los productos que tenga. '' si no hay.
+ */
+function bloquePreguntasDelPedido(preguntas: PreguntaPedido[]): string {
+  const globales = preguntasDe(preguntas, null).filter((pregunta) => pregunta.momento === 'pedido');
   if (globales.length === 0) return '';
   return (
     'Preguntas del pedido: hacéselas al cliente una sola vez por pedido, tenga los productos que tenga, apenas ' +

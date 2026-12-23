@@ -139,6 +139,24 @@ export function avisoConsultaDerivada(consulta: {
 const PAUSA_HASTA_QUE_ACTUES =
   'Tu asistente no contesta en ese chat hasta que se lo devuelvas desde Chats o desde el pedido.';
 
+/** Una respuesta a una pregunta del dueño le pasó la charla (la acción «Te pasa la charla a vos»). */
+export function avisoCharlaPasada(charla: {
+  conversationId: string;
+  nombreCliente: string | null;
+  telefonoCliente: string | null;
+  pregunta: string;
+  respuesta: string;
+}): Aviso {
+  return {
+    tipo: 'consulta_derivada',
+    titulo: 'Un cliente te espera en Chats',
+    cuerpo:
+      `${quien(charla)} contestó "${charla.respuesta.slice(0, LARGO_MAX_CONSULTA)}" a "${charla.pregunta}". ` +
+      'Tu asistente no contesta en ese chat hasta que se lo devuelvas desde Chats.',
+    clave: `charla-pasada:${charla.conversationId}`,
+  };
+}
+
 export function avisoMercadoPagoDesconectado(): Aviso {
   return {
     tipo: 'mercadopago_desconectado',

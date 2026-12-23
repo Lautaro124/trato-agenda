@@ -8,7 +8,7 @@ import { ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import { esAccionDeVentas } from '../../../agents/agent-catalog.js';
 import { leerConfigDatosCliente, problemaDeNombre, validarDatosPedido } from '../../../comercio/datos-cliente.rules.js';
 import { MAX_IMAGENES_POR_MENSAJE } from '../../../comercio/imagenes.rules.js';
-import { describirPregunta, preguntasSinHacer, type RespuestaDelModelo } from '../../../comercio/preguntas-pedido.rules.js';
+import { describirPregunta, preguntasSinHacer, tieneReaccion, yaSeHizo, type RespuestaDelModelo } from '../../../comercio/preguntas-pedido.rules.js';
 import { agruparItems, problemaDeForma, type ItemPedido } from '../../../comercio/ventas.rules.js';
 import { LARGO_MAX_CONSULTA } from '../../../notificaciones/avisos.js';
 import type { EsquemaHerramienta } from '../../conversation-tools.js';
@@ -22,10 +22,12 @@ import {
   ESQUEMA_CANCELAR_SEGUIMIENTO,
   ESQUEMA_ENVIO,
   ESQUEMA_RECOMENDACION,
+  ESQUEMA_RESPUESTA,
   ESQUEMA_SEGUIMIENTO,
   HERRAMIENTA_CANCELAR_SEGUIMIENTO,
   HERRAMIENTA_SEGUIMIENTO,
   HERRAMIENTA_RECOMENDACION,
+  HERRAMIENTA_RESPUESTA,
   ESQUEMA_IMAGENES_PREGUNTA,
   ESQUEMAS_PROPIETARIO_VENTAS,
   ESQUEMAS_VENTAS,
@@ -70,17 +72,19 @@ export type HistorialValidacion = {
  * Las preguntas del pedido (LAU-100) que el asistente todavía no le hizo al
  * cliente con estos productos. Mientras falten, no se avanza con el pedido: es
  * lo que hace que las pregunte apenas elige el producto y no recién al cerrar.
+ * Las que van antes de cerrar sólo frenan la creación del pedido; las del
+ * principio o de cuando ve un producto ya tendrían que estar hechas.
  */
 function bloqueoPorPreguntas(
   state: EstadoVentasValue,
   items: ItemPedido[],
   historial: HistorialValidacion,
-  respuestas: RespuestaDelModelo[] = [],
+  { respuestas = [], alCrear = false }: { respuestas?: RespuestaDelModelo[]; alCrear?: boolean } = {},
 ): string | null {
   const todas = state.contexto.preguntas ?? [];
   if (todas.length === 0 || items.length === 0) return null;
   const sinHacer = preguntasSinHacer(
-    todas,
+    alCrear ? todas : todas.filter((pregunta) => pregunta.momento !== 'cierre'),
     items.map((item) => item.productoId),
     historial.mensajesDelAsistente ?? [],
     new Set(respuestas.map((respuesta) => respuesta.preguntaId)),
@@ -161,6 +165,7 @@ function esquemaPara(state: EstadoVentasValue, nombre: string): EsquemaHerramien
   }
   if (nombre === HERRAMIENTA_ENVIO) return state.contexto.enviosActivo ? ESQUEMA_ENVIO : undefined;
   if (nombre === HERRAMIENTA_RECOMENDACION) return state.contexto.recomendacionesActivas ? ESQUEMA_RECOMENDACION : undefined;
+  if (nombre === HERRAMIENTA_RESPUESTA) return state.contexto.preguntasConReaccion ? ESQUEMA_RESPUESTA : undefined;
   if (nombre === HERRAMIENTA_SEGUIMIENTO) return state.contexto.seguimientoActivo ? ESQUEMA_SEGUIMIENTO : undefined;
   if (nombre === HERRAMIENTA_CANCELAR_SEGUIMIENTO) {
     return state.contexto.seguimientoActivo ? ESQUEMA_CANCELAR_SEGUIMIENTO : undefined;
@@ -181,6 +186,9 @@ export function validarLlamadaVentas(
   const esquema = esquemaPara(state, llamada.nombre);
   if (!esquema) {
     return { ok: false, motivo: `La herramienta ${llamada.nombre} no existe. Usá sólo las que tenés disponibles.` };
+  }
+  if (state.reacciones?.derivada) {
+    return { ok: false, motivo: 'Esta charla ya pasó a una persona del equipo: despedite del cliente y no hagas nada más.' };
   }
   const parseo = esquema.schema.safeParse(llamada.args);
   if (!parseo.success) {
@@ -323,6 +331,24 @@ export function validarLlamadaVentas(
     return { ok: true, operacion: { ...llamada, args: { preguntaId, ...(segun ? { segun } : {}) } } };
   }
 
+  if (llamada.nombre === HERRAMIENTA_RESPUESTA) {
+    const pregunta = (state.contexto.preguntas ?? []).find((candidata) => candidata.id === String(args.preguntaId).trim());
+    if (!pregunta) return { ok: false, motivo: 'No existe esa pregunta: usá el id que figura entre corchetes, [pregunta …].' };
+    if (!tieneReaccion(pregunta)) return { ok: false, motivo: 'Esa pregunta no tiene nada definido: seguí la charla.' };
+    // Puede pasarle la charla a una persona: tiene que haberla contestado, no que el modelo lo suponga.
+    if (!yaSeHizo(pregunta, historial.mensajesDelAsistente ?? [])) {
+      return { ok: false, motivo: `Todavía no se la hiciste. Preguntale ${JSON.stringify(pregunta.texto)} y esperá lo que conteste.` };
+    }
+    const segun = typeof args.segun === 'string' ? args.segun.trim() : '';
+    return {
+      ok: true,
+      operacion: {
+        ...llamada,
+        args: { preguntaId: pregunta.id, respuesta: String(args.respuesta).trim(), ...(segun ? { segun } : {}) },
+      },
+    };
+  }
+
   if (llamada.nombre === HERRAMIENTA_RECOMENDACION) {
     const reglaIds = [...new Set((args.reglaIds as string[]).map((id) => id.trim()).filter(Boolean))];
     if (reglaIds.length === 0) return { ok: false, motivo: 'Mandá los ids [recomendacion …] que coinciden con lo que dice el cliente.' };
@@ -371,7 +397,10 @@ export function validarLlamadaVentas(
     if (problema) return { ok: false, motivo: problema };
     const noVistas = productosNoVistos(items, historial);
     if (noVistas) return { ok: false, motivo: noVistas };
-    const sinPreguntar = bloqueoPorPreguntas(state, items, historial, respuestasDe(args.respuestas));
+    const sinPreguntar = bloqueoPorPreguntas(state, items, historial, {
+      respuestas: respuestasDe(args.respuestas),
+      alCrear: true,
+    });
     if (sinPreguntar) return { ok: false, motivo: sinPreguntar };
     if (args.formaPago === 'cuotas' && args.cuotas === undefined) {
       return { ok: false, motivo: 'Con formaPago "cuotas" mandá también `cuotas`: un plan de ver_formas_de_pago.' };

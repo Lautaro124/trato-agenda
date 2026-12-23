@@ -4,12 +4,15 @@ import { z } from 'zod';
 import {
   ALCANCES_PREGUNTA,
   LARGOS_PREGUNTA,
+  MOMENTO_POR_DEFECTO,
+  MOMENTOS_PREGUNTA,
   MAX_OPCIONES_TOTAL,
   MAX_PREGUNTAS,
   MAX_PRODUCTOS_POR_PREGUNTA,
   TIPOS_PREGUNTA,
   type OpcionPregunta,
   type PreguntaPedido,
+  type ReaccionPregunta,
 } from '../comercio/preguntas-pedido.rules.js';
 import type { DependenciasHerramientas } from './herramientas.js';
 import { capturar, error, ok } from './herramientas-comunes.js';
@@ -18,21 +21,67 @@ import { capturar, error, ok } from './herramientas-comunes.js';
 const idLocal = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/, 'Id inválido.');
 const idProducto = z.string().min(1).max(64);
 
+function reaccionParaIA(reaccion: ReaccionPregunta | null) {
+  if (!reaccion) return null;
+  const { respuesta, accion } = reaccion;
+  return {
+    texto_fijo: respuesta?.tipo === 'fija' ? respuesta.texto : null,
+    intencion: respuesta?.tipo === 'asistente' ? respuesta.intencion : null,
+    tiene_imagen: Boolean(respuesta?.imagenId),
+    despues: {
+      tipo: accion.tipo,
+      ...(accion.tipo === 'pregunta' ? { pregunta_id: accion.preguntaId } : {}),
+      ...(accion.tipo === 'productos' ? { categoria: accion.categoria } : {}),
+      ...(accion.tipo === 'etiqueta' ? { etiqueta_id: accion.etiquetaId } : {}),
+    },
+  };
+}
+
 export function preguntaParaIA(p: PreguntaPedido) {
   return {
     id: p.id,
     texto: p.texto,
     tipo: p.tipo,
+    momento: p.momento,
     obligatoria: p.obligatoria,
     alcance: p.alcance,
     productos: p.productos,
     ayuda: p.ayuda,
     depende_de: p.dependeDe ? { pregunta_id: p.dependeDe.preguntaId, si_respuestas: p.dependeDe.siRespuestas } : null,
-    opciones: p.opciones.map((o) => ({ id: o.id, texto: o.texto, solo_si: o.soloSi, tiene_imagen: o.imagenId !== null })),
+    opciones: p.opciones.map((o) => ({ id: o.id, texto: o.texto, solo_si: o.soloSi, tiene_imagen: o.imagenId !== null, al_contestar: reaccionParaIA(o.reaccion) })),
     otra: p.otra,
+    al_contestar: reaccionParaIA(p.reaccion),
     tiene_imagen: p.imagenId !== null,
   };
 }
+
+const alContestar = z
+  .object({
+    texto_fijo: z.string().max(LARGOS_PREGUNTA.fija).nullable().optional().describe('Se le manda al cliente tal cual.'),
+    intencion: z
+      .string()
+      .max(LARGOS_PREGUNTA.intencion)
+      .nullable()
+      .optional()
+      .describe('En vez del texto fijo, contesta el asistente con esta intención, por ejemplo "Ayudarlo a elegir según lo que contó".'),
+    despues: z
+      .object({
+        tipo: z
+          .enum(['seguir', 'pregunta', 'productos', 'derivar', 'etiqueta'])
+          .describe(
+            'seguir: sigue la charla. pregunta: hace otra. productos: muestra una categoría. derivar: le pasa la charla al ' +
+              'dueño y el asistente deja de contestar en ese chat. etiqueta: le pone una etiqueta al chat (los ids se ven ' +
+              'en ver_preguntas; una nueva se elige desde la web).',
+          ),
+        pregunta_id: idLocal.optional().describe('Con pregunta: cuál.'),
+        categoria: z.string().max(LARGOS_PREGUNTA.categoria).optional().describe('Con productos: una de listar_categorias.'),
+        etiqueta_id: idLocal.optional().describe('Con etiqueta: cuál.'),
+      })
+      .optional(),
+  })
+  .nullable()
+  .optional();
+type AlContestar = z.infer<typeof alContestar>;
 
 const opcion = z.object({
   id: idLocal.optional().describe('Para editar una opción que ya existe (conserva su imagen). Sin id, es nueva.'),
@@ -42,11 +91,19 @@ const opcion = z.object({
     .max(MAX_OPCIONES_TOTAL)
     .optional()
     .describe('Sólo en preguntas que dependen de otra: ids de opciones de la anterior para las que vale. Vacío = siempre.'),
+  al_contestar: alContestar.describe('Qué pasa si elige esta opción. Sin esto, una opción con id conserva lo que tenía; null lo quita.'),
 });
 
 const camposPregunta = {
   texto: z.string().min(1).max(LARGOS_PREGUNTA.texto).describe('Lo que se le pregunta al cliente, por ejemplo "¿Qué color querés?".'),
   tipo: z.enum(TIPOS_PREGUNTA).describe('opciones: elige de una lista. texto: respuesta libre (queda como nota del pedido).'),
+  momento: z
+    .enum(MOMENTOS_PREGUNTA)
+    .optional()
+    .describe(
+      'Cuándo se hace. inicio: en los primeros mensajes (sólo con alcance global). producto: cuando pregunta por un ' +
+        'producto. pedido: al armar el pedido (por defecto). cierre: justo antes de confirmarlo.',
+    ),
   obligatoria: z.boolean().optional().describe('false por defecto.'),
   alcance: z
     .enum(ALCANCES_PREGUNTA)
@@ -68,22 +125,51 @@ const camposPregunta = {
     .nullable()
     .optional()
     .describe('Acepta un pedido especial fuera de las opciones. null lo quita.'),
+  al_contestar: alContestar.describe('Sólo en las de texto: qué pasa cuando contesta. null lo quita.'),
   posicion: z
     .number()
     .int()
     .min(1)
     .max(MAX_PREGUNTAS)
     .optional()
-    .describe('Lugar en el orden de las preguntas (1 = primera). Sin esto, una nueva va al final y una editada no se mueve.'),
+    .describe('Lugar en el orden de las preguntas (1 = primera); entre momentos distintos manda el momento. Sin esto, una nueva va al final y una editada no se mueve.'),
 };
 const esquemaPregunta = z.object(camposPregunta);
 type PreguntaEntrada = z.infer<typeof esquemaPregunta>;
 
-/** Las opciones como las guarda la API: las que traen id conservan su imagen; las nuevas reciben un id. */
+/** Lo que manda la app de IA, crudo: lo valida normalizarPreguntas al guardar, igual que lo de la web. */
+function reaccionGuardada(entrada: AlContestar, base: ReaccionPregunta | null): ReaccionPregunta | null {
+  if (entrada === undefined) return base;
+  if (entrada === null) return null;
+  const { tipo = 'seguir', pregunta_id = '', categoria = '', etiqueta_id = '' } = entrada.despues ?? {};
+  // La imagen se carga en la web: cambiar el texto o la intención no la saca.
+  const imagenId = base?.respuesta?.imagenId ?? null;
+  let respuesta: ReaccionPregunta['respuesta'] = null;
+  if (entrada.texto_fijo) respuesta = { tipo: 'fija', texto: entrada.texto_fijo, imagenId };
+  else if (entrada.intencion) respuesta = { tipo: 'asistente', intencion: entrada.intencion, imagenId };
+  switch (tipo) {
+    case 'pregunta':
+      return { respuesta, accion: { tipo, preguntaId: pregunta_id } };
+    case 'productos':
+      return { respuesta, accion: { tipo, categoria } };
+    case 'etiqueta':
+      return { respuesta, accion: { tipo, etiquetaId: etiqueta_id } };
+    default:
+      return { respuesta, accion: { tipo } };
+  }
+}
+
+/** Las opciones como las guarda la API: las que traen id conservan su imagen y lo que pasa al elegirlas; las nuevas reciben un id. */
 function opcionesGuardadas(entrada: NonNullable<PreguntaEntrada['opciones']>, base: OpcionPregunta[]): OpcionPregunta[] {
   return entrada.map((o) => {
     const previa = o.id ? base.find((b) => b.id === o.id) : undefined;
-    return { id: o.id ?? randomUUID(), texto: o.texto, imagenId: previa?.imagenId ?? null, soloSi: o.solo_si ?? [] };
+    return {
+      id: o.id ?? randomUUID(),
+      texto: o.texto,
+      imagenId: previa?.imagenId ?? null,
+      soloSi: o.solo_si ?? [],
+      reaccion: reaccionGuardada(o.al_contestar, previa?.reaccion ?? null),
+    };
   });
 }
 
@@ -111,6 +197,7 @@ function preguntaGuardada(entrada: Partial<PreguntaEntrada>, base?: PreguntaPedi
     id: base?.id ?? randomUUID(),
     texto: entrada.texto ?? base?.texto ?? '',
     tipo,
+    momento: entrada.momento ?? base?.momento ?? MOMENTO_POR_DEFECTO,
     obligatoria: entrada.obligatoria ?? base?.obligatoria ?? false,
     alcance,
     productos: alcance === 'producto' ? (entrada.productos ?? base?.productos ?? []) : [],
@@ -119,6 +206,7 @@ function preguntaGuardada(entrada: Partial<PreguntaEntrada>, base?: PreguntaPedi
     dependeDe,
     opciones,
     otra,
+    reaccion: tipo === 'texto' ? reaccionGuardada(entrada.al_contestar, base?.reaccion ?? null) : null,
   };
 }
 
@@ -139,7 +227,8 @@ export function registrarPreguntas(servidor: McpServer, deps: DependenciasHerram
     {
       title: 'Ver las preguntas del pedido',
       description:
-        'Lo que el asistente le pregunta al cliente mientras arma el pedido (talle, color, dedicatoria…), en orden. ' +
+        'Lo que el asistente le pregunta al cliente (talle, color, zona…), en el orden de la charla, con el momento en que ' +
+        'lo hace y qué pasa según lo que conteste. ' +
         'Las respuestas no cambian el precio.',
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

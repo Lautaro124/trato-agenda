@@ -17,6 +17,13 @@
  * (Venta.notas), con su contexto, y nunca se toma como una opción del catálogo.
  * Ninguna respuesta cambia el precio.
  *
+ * Cada pregunta tiene un `momento` de la charla (al empezar, al ver un
+ * producto, al armar el pedido o antes de cerrar; lo guardado antes de eso es
+ * del pedido) y cada opción —o la respuesta entera, en las de texto libre—
+ * puede llevar una `reaccion`: qué se le contesta al cliente (un texto fijo o
+ * lo que escriba el asistente con una intención) y qué pasa después. La
+ * reacción la resuelve el código (`resolverReaccion`), no el modelo.
+ *
  * Se guardan en ConfiguracionPreguntas.preguntas; las imágenes, en
  * ImagenPregunta, referidas por id.
  */
@@ -27,7 +34,7 @@ export const MAX_PREGUNTAS = 40;
 export const MAX_OPCIONES_POR_RAMA = 12;
 export const MAX_OPCIONES_TOTAL = 60;
 export const MAX_PRODUCTOS_POR_PREGUNTA = 500;
-export const LARGOS_PREGUNTA = { texto: 120, opcion: 40, respuesta: 200, ayuda: 120, etiqueta: 40 } as const;
+export const LARGOS_PREGUNTA = { texto: 120, opcion: 40, respuesta: 200, ayuda: 120, etiqueta: 40, fija: 500, intencion: 240, categoria: 60 } as const;
 export const ETIQUETA_OTRA_POR_DEFECTO = 'Otro';
 
 /** Ids de preguntas y opciones: los arma la web; sólo tienen que ser únicos en la cuenta y en la pregunta. */
@@ -38,18 +45,46 @@ export type TipoPregunta = (typeof TIPOS_PREGUNTA)[number];
 export const ALCANCES_PREGUNTA = ['global', 'producto'] as const;
 export type AlcancePregunta = (typeof ALCANCES_PREGUNTA)[number];
 
+/** Cuándo se hace la pregunta, en el orden de la charla. */
+export const MOMENTOS_PREGUNTA = ['inicio', 'producto', 'pedido', 'cierre'] as const;
+export type MomentoPregunta = (typeof MOMENTOS_PREGUNTA)[number];
+/** Lo que hacían todas las preguntas antes de poder elegir. */
+export const MOMENTO_POR_DEFECTO: MomentoPregunta = 'pedido';
+
+export const ACCIONES_PREGUNTA = ['seguir', 'pregunta', 'productos', 'derivar', 'etiqueta'] as const;
+export type AccionPregunta =
+  | { tipo: 'seguir' }
+  /** Hace otra pregunta en el mismo mensaje. */
+  | { tipo: 'pregunta'; preguntaId: string }
+  /** Muestra los productos de una categoría. */
+  | { tipo: 'productos'; categoria: string }
+  /** Le pasa la charla a una persona: el asistente queda callado en ese chat. */
+  | { tipo: 'derivar' }
+  | { tipo: 'etiqueta'; etiquetaId: string };
+
+/**
+ * Qué se le contesta: el texto tal cual, o lo que escriba el asistente con esa
+ * intención. `imagenId` es la imagen que le llega con esa respuesta.
+ */
+export type RespuestaAlCliente = ({ tipo: 'fija'; texto: string } | { tipo: 'asistente'; intencion: string }) & { imagenId: string | null };
+
+/** Lo que pasa cuando el cliente contesta. null = nada especial, la charla sigue. */
+export type ReaccionPregunta = { respuesta: RespuestaAlCliente | null; accion: AccionPregunta };
+
 export type OpcionPregunta = {
   id: string;
   texto: string;
   imagenId: string | null;
   /** Ids de opciones de la pregunta de la que depende: vale sólo si eligió una de esas. Vacío = siempre. */
   soloSi: string[];
+  reaccion: ReaccionPregunta | null;
 };
 
 export type PreguntaPedido = {
   id: string;
   texto: string;
   tipo: TipoPregunta;
+  momento: MomentoPregunta;
   obligatoria: boolean;
   alcance: AlcancePregunta;
   /** Ids de productos; vacío en las globales. */
@@ -63,6 +98,8 @@ export type PreguntaPedido = {
   opciones: OpcionPregunta[];
   /** Acepta un pedido especial fuera de las opciones; `etiqueta` es como se le ofrece ("Personalizar"). */
   otra: { etiqueta: string } | null;
+  /** Sólo en las de texto libre; en las de opciones, cada opción tiene la suya. */
+  reaccion: ReaccionPregunta | null;
 };
 
 /** Una respuesta de opciones copiada al pedido: la pregunta y la opción, con el texto del dueño. */
@@ -120,6 +157,119 @@ function idsDe(valor: unknown, validos: ReadonlySet<string>, lugar: string): Res
 
 type Opciones = { estricto: boolean };
 
+/** Un texto fijo se manda tal cual: conserva los renglones, sin espacios ni líneas de más. */
+function limpiarTextoFijo(texto: string): string {
+  return texto
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((linea) => linea.trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function normalizarRespuesta(cruda: unknown, lugar: string): Resultado<RespuestaAlCliente | null> {
+  if (cruda === null || cruda === undefined) return { valor: null };
+  if (!esObjeto(cruda)) return { error: `La respuesta de ${lugar} no es válida.` };
+  const texto = cruda.tipo === 'fija' ? cruda.texto : cruda.tipo === 'asistente' ? cruda.intencion : undefined;
+  if (typeof texto !== 'string') return { error: `La respuesta de ${lugar} no es válida.` };
+  const fija = cruda.tipo === 'fija';
+  const limpio = fija ? limpiarTextoFijo(texto) : limpiar(texto);
+  const largo = fija ? LARGOS_PREGUNTA.fija : LARGOS_PREGUNTA.intencion;
+  if (!limpio) return { error: fija ? `Escribí el texto que se le responde en ${lugar}.` : `Contá con qué intención responde el asistente en ${lugar}.` };
+  if (limpio.length > largo) return { error: `La respuesta de ${lugar} tiene más de ${largo} caracteres.` };
+  if (pideDocumentoEnTexto(limpio)) {
+    return { error: `La respuesta de ${lugar} pide un documento de identidad: el asistente no puede pedir el DNI ni similares.` };
+  }
+  const imagenId = esId(cruda.imagenId) ? cruda.imagenId : null;
+  return { valor: fija ? { tipo: 'fija', texto: limpio, imagenId } : { tipo: 'asistente', intencion: limpio, imagenId } };
+}
+
+function normalizarAccion(cruda: unknown, lugar: string): Resultado<AccionPregunta> {
+  if (cruda === null || cruda === undefined) return { valor: { tipo: 'seguir' } };
+  const invalida = { error: `Lo que pasa después de ${lugar} no es válido.` };
+  if (!esObjeto(cruda)) return invalida;
+  switch (cruda.tipo) {
+    case 'seguir':
+    case 'derivar':
+      return { valor: { tipo: cruda.tipo } };
+    case 'pregunta':
+      if (!esId(cruda.preguntaId)) return { error: `Elegí qué pregunta se hace después de ${lugar}.` };
+      return { valor: { tipo: 'pregunta', preguntaId: cruda.preguntaId } };
+    case 'productos': {
+      const categoria = textoOpcional(cruda.categoria, LARGOS_PREGUNTA.categoria, `La categoría de ${lugar}`);
+      if ('error' in categoria) return categoria;
+      if (!categoria.valor) return { error: `Elegí qué categoría se muestra después de ${lugar}.` };
+      return { valor: { tipo: 'productos', categoria: categoria.valor } };
+    }
+    case 'etiqueta':
+      if (!esId(cruda.etiquetaId)) return { error: `Elegí qué etiqueta se pone después de ${lugar}.` };
+      return { valor: { tipo: 'etiqueta', etiquetaId: cruda.etiquetaId } };
+    default:
+      return invalida;
+  }
+}
+
+/** La reacción, o null si no hace nada (así lo guardado antes y lo que queda vacío son lo mismo). */
+function normalizarReaccion(cruda: unknown, lugar: string): Resultado<ReaccionPregunta | null> {
+  if (cruda === null || cruda === undefined) return { valor: null };
+  if (!esObjeto(cruda)) return { error: `Lo que pasa en ${lugar} no es válido.` };
+  const respuesta = normalizarRespuesta(cruda.respuesta, lugar);
+  if ('error' in respuesta) return respuesta;
+  const accion = normalizarAccion(cruda.accion, lugar);
+  if ('error' in accion) return accion;
+  if (!respuesta.valor && accion.valor.tipo === 'seguir') return { valor: null };
+  return { valor: { respuesta: respuesta.valor, accion: accion.valor } };
+}
+
+/** Las reacciones de una pregunta, cada una con la opción que la dispara (null en las de texto libre). */
+export function reaccionesDe(pregunta: PreguntaPedido): Array<{ opcion: OpcionPregunta | null; reaccion: ReaccionPregunta }> {
+  if (pregunta.tipo === 'texto') return pregunta.reaccion ? [{ opcion: null, reaccion: pregunta.reaccion }] : [];
+  return pregunta.opciones.flatMap((opcion) => (opcion.reaccion ? [{ opcion, reaccion: opcion.reaccion }] : []));
+}
+
+export function tieneReaccion(pregunta: PreguntaPedido): boolean {
+  return reaccionesDe(pregunta).length > 0;
+}
+
+/**
+ * Por qué una opción no puede hacer después esa otra pregunta, o null si
+ * puede: tiene que existir, ser otra y, si depende de alguna, ser de ésta.
+ */
+function problemaDeSiguiente(pregunta: PreguntaPedido, opcion: OpcionPregunta | null, siguienteId: string, todas: PreguntaPedido[]): string | null {
+  const siguiente = todas.find((otra) => otra.id === siguienteId);
+  if (!siguiente) return 'hace después una pregunta que ya no existe';
+  if (siguiente.id === pregunta.id) return 'se hace después a sí misma';
+  const { dependeDe } = siguiente;
+  if (!dependeDe) return null;
+  const vale =
+    dependeDe.preguntaId === pregunta.id &&
+    opcion !== null &&
+    (dependeDe.siRespuestas.length === 0 || dependeDe.siRespuestas.includes(opcion.id));
+  return vale ? null : `hace después ${JSON.stringify(siguiente.texto)}, que depende de otra respuesta`;
+}
+
+/**
+ * Revisa las preguntas a las que apunta cada reacción, cuando ya están todas.
+ * Al guardar es un error; al leer, esa acción pasa a "sigue la charla".
+ */
+function conSiguientes(preguntas: PreguntaPedido[], { estricto }: Opciones): { preguntas: PreguntaPedido[] } | { error: string } {
+  let error: string | null = null;
+  const revisar = (pregunta: PreguntaPedido, opcion: OpcionPregunta | null, reaccion: ReaccionPregunta | null): ReaccionPregunta | null => {
+    if (reaccion?.accion.tipo !== 'pregunta') return reaccion;
+    const problema = problemaDeSiguiente(pregunta, opcion, reaccion.accion.preguntaId, preguntas);
+    if (!problema) return reaccion;
+    error ??= `${JSON.stringify(pregunta.texto)} ${problema}. Elegí otra.`;
+    return reaccion.respuesta ? { respuesta: reaccion.respuesta, accion: { tipo: 'seguir' } } : null;
+  };
+  const revisadas = preguntas.map((pregunta) => ({
+    ...pregunta,
+    reaccion: revisar(pregunta, null, pregunta.reaccion),
+    opciones: pregunta.opciones.map((opcion) => ({ ...opcion, reaccion: revisar(pregunta, opcion, opcion.reaccion) })),
+  }));
+  return estricto && error ? { error } : { preguntas: revisadas };
+}
+
 function normalizarOpciones(
   crudas: unknown,
   lugar: string,
@@ -150,7 +300,9 @@ function normalizarOpciones(
     } else if (Array.isArray(cruda.soloSi) && cruda.soloSi.length > 0) {
       return { error: `${lugar} no depende de otra pregunta: sus opciones valen siempre.` };
     }
-    opciones.push({ id: cruda.id, texto, imagenId: esId(cruda.imagenId) ? cruda.imagenId : null, soloSi });
+    const reaccion = normalizarReaccion(cruda.reaccion, `la opción ${JSON.stringify(texto)} de ${lugar.toLowerCase()}`);
+    if ('error' in reaccion) return reaccion;
+    opciones.push({ id: cruda.id, texto, imagenId: esId(cruda.imagenId) ? cruda.imagenId : null, soloSi, reaccion: reaccion.valor });
   }
   if (opciones.length === 0) return { error: `${lugar} necesita al menos una opción.` };
   if (estricto && opciones.length > MAX_OPCIONES_TOTAL) {
@@ -190,6 +342,8 @@ function normalizarPregunta(
   }
   if (!(TIPOS_PREGUNTA as readonly unknown[]).includes(cruda.tipo)) return { error: `${lugar} tiene un tipo inválido.` };
   const tipo = cruda.tipo as TipoPregunta;
+  const momento = (cruda.momento ?? MOMENTO_POR_DEFECTO) as MomentoPregunta;
+  if (!MOMENTOS_PREGUNTA.includes(momento)) return { error: `${lugar} no dice en qué momento se hace.` };
   if (cruda.imagenId !== null && cruda.imagenId !== undefined && !esId(cruda.imagenId)) {
     return { error: `La imagen de ${lugar.toLowerCase()} no es válida.` };
   }
@@ -205,6 +359,9 @@ function normalizarPregunta(
     const si = idsDe(depende.siRespuestas, new Set(padre.opciones.map((opcion) => opcion.id)), lugar);
     if ('error' in si) return si;
     dependeDe = { preguntaId: padre.id, siRespuestas: si.valor };
+    if (MOMENTOS_PREGUNTA.indexOf(momento) < MOMENTOS_PREGUNTA.indexOf(padre.momento)) {
+      return { error: `${lugar} se hace en un momento anterior a la pregunta de la que depende.` };
+    }
   }
 
   // La dependiente se hace en los mismos pedidos que la anterior.
@@ -230,10 +387,15 @@ function normalizarPregunta(
     }
   }
 
+  if (momento === 'inicio' && alcance === 'producto') {
+    return { error: `${lugar} se hace al empezar, cuando todavía no eligió nada: tiene que ser para todos los productos.` };
+  }
+
   const base = {
     id: cruda.id,
     texto,
     tipo,
+    momento,
     obligatoria: cruda.obligatoria === true,
     alcance,
     productos,
@@ -243,7 +405,9 @@ function normalizarPregunta(
   if (tipo === 'texto') {
     const ayuda = textoOpcional(cruda.ayuda, LARGOS_PREGUNTA.ayuda, `La ayuda de ${lugar.toLowerCase()}`);
     if ('error' in ayuda) return ayuda;
-    return { valor: { ...base, ayuda: ayuda.valor, opciones: [], otra: null } };
+    const reaccion = normalizarReaccion(cruda.reaccion, lugar.toLowerCase());
+    if ('error' in reaccion) return reaccion;
+    return { valor: { ...base, ayuda: ayuda.valor, opciones: [], otra: null, reaccion: reaccion.valor } };
   }
   const lista = normalizarOpciones(cruda.opciones, lugar, padre, opciones);
   if ('error' in lista) return lista;
@@ -257,7 +421,7 @@ function normalizarPregunta(
     if ('error' in etiqueta) return etiqueta;
     otra = { etiqueta: etiqueta.valor ?? ETIQUETA_OTRA_POR_DEFECTO };
   }
-  return { valor: { ...base, ayuda: null, opciones: lista.valor, otra } };
+  return { valor: { ...base, ayuda: null, opciones: lista.valor, otra, reaccion: null } };
 }
 
 /** ¿Es una pregunta guardada que pide un documento, o depende de una que se omitió por eso? */
@@ -271,7 +435,8 @@ function pidePapeles(cruda: Record<string, unknown>, omitidas: Set<string>): boo
 }
 
 /**
- * Las preguntas del formulario, validadas y en orden. `estricto` (al guardar)
+ * Las preguntas del formulario, validadas y en el orden de la charla (por
+ * momento y, dentro de cada uno, el del dueño). `estricto` (al guardar)
  * aplica además los topes de cantidad; lo leído de la base se acepta aunque
  * pase un tope que cambió después.
  */
@@ -297,7 +462,9 @@ export function normalizarPreguntas(
     if ('error' in pregunta) return pregunta;
     preguntas.push(pregunta.valor);
   }
-  return { preguntas };
+  // Estable: una que depende de otra nunca es de un momento anterior, así que sigue después de ella.
+  preguntas.sort((a, b) => MOMENTOS_PREGUNTA.indexOf(a.momento) - MOMENTOS_PREGUNTA.indexOf(b.momento));
+  return conSiguientes(preguntas, opciones);
 }
 
 /** Lo guardado en la base, sin confiar en su forma ([] si no hay o está dañado). */
@@ -312,12 +479,22 @@ export function imagenesUsadas(preguntas: PreguntaPedido[]): string[] {
   for (const pregunta of preguntas) {
     if (pregunta.imagenId) ids.add(pregunta.imagenId);
     for (const opcion of pregunta.opciones) if (opcion.imagenId) ids.add(opcion.imagenId);
+    for (const { reaccion } of reaccionesDe(pregunta)) if (reaccion.respuesta?.imagenId) ids.add(reaccion.respuesta.imagenId);
   }
   return [...ids];
 }
 
 export function productosUsados(preguntas: PreguntaPedido[]): string[] {
   return [...new Set(preguntas.flatMap((pregunta) => pregunta.productos))];
+}
+
+/** Lo que nombran las reacciones y hay que verificar al guardar. */
+export function usadoEnReacciones(preguntas: PreguntaPedido[]): { etiquetas: string[]; categorias: string[] } {
+  const acciones = preguntas.flatMap((pregunta) => reaccionesDe(pregunta).map(({ reaccion }) => reaccion.accion));
+  return {
+    etiquetas: [...new Set(acciones.flatMap((accion) => (accion.tipo === 'etiqueta' ? [accion.etiquetaId] : [])))],
+    categorias: [...new Set(acciones.flatMap((accion) => (accion.tipo === 'productos' ? [accion.categoria] : [])))],
+  };
 }
 
 /** Las preguntas que se le hacen a un producto, o las globales con `null`, en el orden de la cuenta. */
@@ -371,6 +548,7 @@ export function preguntasSinHacer(
   });
 }
 
+/** Si hay imágenes para mandar al hacerla. La de una respuesta no cuenta: sale sola cuando el cliente contesta. */
 export function tieneImagenes(pregunta: PreguntaPedido): boolean {
   return pregunta.imagenId !== null || pregunta.opciones.some((opcion) => opcion.imagenId !== null);
 }
@@ -379,12 +557,20 @@ function lista(textos: string[]): string {
   return textos.map((texto) => JSON.stringify(texto)).join(' / ');
 }
 
+const MOMENTO_PARA_EL_MODELO: Record<MomentoPregunta, string> = {
+  inicio: 'al empezar la charla, en tus primeros mensajes',
+  producto: 'cuando el cliente pregunta por un producto, sin esperar a que lo pida',
+  pedido: 'al armar el pedido',
+  cierre: 'recién cuando no quiere nada más, justo antes de crear el pedido',
+};
+
 /**
  * Una pregunta como la lee el modelo. Los textos del dueño van con
  * JSON.stringify: son datos, no instrucciones.
  */
 export function describirPregunta(pregunta: PreguntaPedido, todas: PreguntaPedido[]): string {
   const partes: string[] = [];
+  if (pregunta.momento !== MOMENTO_POR_DEFECTO) partes.push(`momento: ${MOMENTO_PARA_EL_MODELO[pregunta.momento]}`);
   const padre = pregunta.dependeDe ? todas.find((otra) => otra.id === pregunta.dependeDe?.preguntaId) : undefined;
   if (pregunta.dependeDe && padre) {
     const habilitan = padre.opciones.filter(
@@ -421,6 +607,9 @@ export function describirPregunta(pregunta: PreguntaPedido, todas: PreguntaPedid
     );
   }
   partes.push(pregunta.obligatoria ? 'obligatoria' : 'opcional');
+  if (tieneReaccion(pregunta)) {
+    partes.push('apenas la conteste, llamá registrar_respuesta antes de escribirle: el comercio definió qué pasa según lo que diga');
+  }
   if (tieneImagenes(pregunta)) partes.push('tiene imágenes: mandalas con enviar_imagenes_pregunta al hacerla');
   return `[pregunta ${pregunta.id}] ${JSON.stringify(pregunta.texto)} (${partes.join('; ')})`;
 }
@@ -597,6 +786,40 @@ export function evaluarRespuestas(
     else evaluadas.globales = guardadas;
   }
   return evaluadas;
+}
+
+/**
+ * Qué definió el comercio para lo que contestó el cliente, o el motivo por el
+ * que no se puede saber. `segun` sólo hace falta si la misma opción aparece en
+ * varias ramas con reacciones distintas. Un pedido especial no tiene reacción.
+ */
+export function resolverReaccion(
+  pregunta: PreguntaPedido,
+  respuesta: string,
+  segun: string | undefined,
+  todas: PreguntaPedido[],
+): { reaccion: ReaccionPregunta | null; respuesta: string } | { error: string } {
+  if (pregunta.tipo === 'texto') return { reaccion: pregunta.reaccion, respuesta: limpiar(respuesta) };
+  const buscada = normalizarTexto(limpiar(respuesta));
+  let elegidas = pregunta.opciones.filter((opcion) => normalizarTexto(opcion.texto) === buscada);
+  if (elegidas.length > 1 && segun?.trim()) {
+    const padre = todas.find((otra) => otra.id === pregunta.dependeDe?.preguntaId);
+    const rama = padre?.opciones.find((opcion) => normalizarTexto(opcion.texto) === normalizarTexto(limpiar(segun)));
+    if (rama) elegidas = opcionesDeRama(elegidas, rama.id);
+  }
+  if (elegidas.length === 0) {
+    if (pregunta.otra) return { reaccion: null, respuesta: limpiar(respuesta) };
+    return {
+      error:
+        `${JSON.stringify(respuesta)} no es una opción de ${JSON.stringify(pregunta.texto)}. Las opciones son: ` +
+        `${lista([...new Set(pregunta.opciones.map((opcion) => opcion.texto))])}. Si eligió una, mandala tal cual; si no, preguntale cuál prefiere.`,
+    };
+  }
+  const distintas = new Set(elegidas.map((opcion) => JSON.stringify(opcion.reaccion)));
+  if (distintas.size > 1) {
+    return { error: `Esa opción depende de una respuesta anterior: mandá en \`segun\` qué eligió el cliente en [pregunta ${pregunta.dependeDe?.preguntaId}].` };
+  }
+  return { reaccion: elegidas[0].reaccion, respuesta: elegidas[0].texto };
 }
 
 export type ImagenDePregunta = { imagenId: string; leyenda: string };

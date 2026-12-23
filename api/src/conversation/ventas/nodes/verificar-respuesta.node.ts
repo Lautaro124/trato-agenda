@@ -13,6 +13,10 @@
  * También revisa que no repita, con su precio, los productos que ya le llegaron
  * en foto con el nombre y el precio al pie (el listado de ver_catalogo): se le
  * pide que corrija y, si insiste, se quitan esas líneas.
+ *
+ * Y que un texto fijo que el comercio definió para una respuesta
+ * (registrar_respuesta) salga tal cual: se pide una corrección y, si insiste,
+ * lo pone el código.
  */
 import { AIMessage, RemoveMessage, type BaseMessage, type ToolMessage } from '@langchain/core/messages';
 import { Logger } from '@nestjs/common';
@@ -20,11 +24,13 @@ import { avisarASentry } from '../../../observabilidad/aviso-a-sentry.js';
 import { mensajesVisibles } from '../../graph/ventana-historial.js';
 import { MENSAJE_CUAL_TE_INTERESA, MENSAJE_PRECIO_SIN_VERIFICAR } from '../../mensajes.js';
 import { imagenesDeLaVuelta } from '../imagenes-de-la-vuelta.js';
-import { preguntasSinHacer } from '../../../comercio/preguntas-pedido.rules.js';
+import { preguntasSinHacer, yaSeHizo } from '../../../comercio/preguntas-pedido.rules.js';
 import {
   correccionDeListaConFotos,
   correccionDeListaRepetida,
+  correccionDePreguntasDeInicio,
   correccionDePreguntasPendientes,
+  correccionDeTextoFijo,
   lineasDeListado,
   correccionDePrecios,
   ofreceCerrar,
@@ -33,7 +39,7 @@ import {
   sinLineasRepetidas,
   type FotoConLeyenda,
 } from '../reglas-ventas.js';
-import type { EstadoVentasUpdate, EstadoVentasValue } from '../state.js';
+import { SIN_REACCIONES, type EstadoVentasUpdate, type EstadoVentasValue } from '../state.js';
 
 function textoDe(mensaje: BaseMessage): string {
   return typeof mensaje.content === 'string' ? mensaje.content : JSON.stringify(mensaje.content);
@@ -111,13 +117,68 @@ export function crearNodoVerificarRespuesta() {
       .slice(state.inicioVisible ?? 0, -1)
       .filter((mensaje) => mensaje.getType() === 'ai')
       .map(textoDe);
-    const faltan = preguntasSinHacer(preguntas, [], anteriores);
+    const faltan = preguntasSinHacer(preguntas.filter((pregunta) => pregunta.momento !== 'cierre'), [], anteriores);
     if (faltan.length === 0) return {};
     logger.warn(`Cierre antes de las preguntas del pedido en la conversación ${state.contexto.conversation.id}: se le pide que pregunte.`);
     return { messages: [new RemoveMessage({ id })], correccion: correccionDePreguntasPendientes(faltan, preguntas) };
   }
 
+  /**
+   * Las preguntas para empezar la charla salen en los primeros mensajes: si la
+   * respuesta no trae ninguna y falta alguna, se le pide que la sume. Una vez
+   * por mensaje, y sólo al principio: en una charla ya avanzada no interrumpe
+   * (el bloqueo del pedido las exige antes de anotarlo).
+   */
+  function verificarPreguntasDeInicio(state: EstadoVentasValue, id: string, texto: string): EstadoVentasUpdate {
+    const deInicio = (state.contexto.preguntas ?? []).filter((pregunta) => pregunta.momento === 'inicio' && !pregunta.dependeDe);
+    if (state.correccion || state.reacciones?.derivada || deInicio.length === 0) return {};
+    const anteriores = state.messages
+      .slice(0, -1)
+      .filter((mensaje) => mensaje.getType() === 'ai')
+      .map(textoDe)
+      .filter((dicho) => dicho.trim() !== '');
+    if (anteriores.length > deInicio.length) return {};
+    // Pidió hablar con alguien y se avisó: no es momento de preguntarle nada.
+    const enLaVuelta = state.messages.slice(state.indiceDesde ?? 0);
+    if (enLaVuelta.some((mensaje) => mensaje.getType() === 'tool' && (mensaje as ToolMessage).name === 'derivar_consulta')) return {};
+    // Ya pregunta una de la cuenta (la que sigue o la que eligió una respuesta): va de a una por mensaje.
+    if ((state.contexto.preguntas ?? []).some((pregunta) => yaSeHizo(pregunta, [texto]))) return {};
+    const faltan = preguntasSinHacer(deInicio, [], anteriores);
+    if (faltan.length === 0) return {};
+    return {
+      messages: [new RemoveMessage({ id })],
+      correccion: correccionDePreguntasDeInicio(faltan, state.contexto.preguntas ?? []),
+    };
+  }
+
+  /** Los textos fijos de esta vuelta salen con las palabras del comercio, pase lo que pase con el modelo. */
+  function conTextosFijos(state: EstadoVentasValue, id: string, texto: string, revision: EstadoVentasUpdate): EstadoVentasUpdate {
+    const { textos, derivada } = state.reacciones ?? SIN_REACCIONES;
+    if (textos.length === 0) return revision;
+    const mensajes = (revision.messages ?? []) as BaseMessage[];
+    // La respuesta ya se descartó por otro motivo: se revisa la próxima.
+    if (mensajes.some((mensaje) => mensaje.getType() === 'remove')) return revision;
+    const reemplazo = mensajes.at(-1);
+    const final = reemplazo ? textoDe(reemplazo) : texto;
+    const juntar = (valor: string) => valor.replace(/\s+/g, ' ').trim();
+    const faltan = textos.filter((fijo) => !juntar(final).includes(juntar(fijo)));
+    // Al pasarle la charla a una persona, el texto del comercio es todo el mensaje.
+    if (derivada) return { messages: [new AIMessage({ id, content: textos.join('\n\n') })] };
+    if (faltan.length === 0) return revision;
+    if (!state.correccion) {
+      logger.warn(`Falta un texto fijo en la respuesta de la conversación ${state.contexto.conversation.id}: se le pide al modelo que corrija.`);
+      return { messages: [new RemoveMessage({ id })], correccion: correccionDeTextoFijo(faltan) };
+    }
+    return { messages: [new AIMessage({ id, content: [...faltan, final].join('\n\n') })] };
+  }
+
   return (state: EstadoVentasValue): EstadoVentasUpdate => {
+    const ultimo = state.messages.at(-1);
+    if (!ultimo || ultimo.getType() !== 'ai' || !ultimo.id) return {};
+    return conTextosFijos(state, ultimo.id, textoDe(ultimo), revisar(state));
+  };
+
+  function revisar(state: EstadoVentasValue): EstadoVentasUpdate {
     const ultimo = state.messages.at(-1);
     if (!ultimo || ultimo.getType() !== 'ai' || !ultimo.id) return {};
 
@@ -126,7 +187,9 @@ export function crearNodoVerificarRespuesta() {
     if (sinRespaldo.length === 0) {
       const fotos = verificarFotosRepetidas(state, ultimo.id, textoDe(ultimo));
       if (Object.keys(fotos).length > 0) return fotos;
-      return verificarPreguntasAntesDelCierre(state, ultimo.id, textoDe(ultimo));
+      const antesDelCierre = verificarPreguntasAntesDelCierre(state, ultimo.id, textoDe(ultimo));
+      if (Object.keys(antesDelCierre).length > 0) return antesDelCierre;
+      return verificarPreguntasDeInicio(state, ultimo.id, textoDe(ultimo));
     }
 
     const { conversation, agent } = state.contexto;
@@ -143,5 +206,5 @@ export function crearNodoVerificarRespuesta() {
     });
     // Mismo id: el reducer reemplaza la respuesta inventada en vez de sumar otra.
     return { messages: [new AIMessage({ id: ultimo.id, content: MENSAJE_PRECIO_SIN_VERIFICAR })] };
-  };
+  }
 }

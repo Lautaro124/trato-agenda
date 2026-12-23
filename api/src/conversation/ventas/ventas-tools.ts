@@ -12,6 +12,7 @@ import {
   LARGOS_RECOMENDACION,
   MAX_REGLAS_POR_CONSULTA,
 } from '../../comercio/recomendaciones.rules.js';
+import { LARGOS_PREGUNTA } from '../../comercio/preguntas-pedido.rules.js';
 import { LARGO_MAX_MENSAJE } from '../../seguimientos/seguimiento.rules.js';
 
 export const esquemaBuscarProductos = z.object({
@@ -306,6 +307,37 @@ export const ESQUEMA_IMAGENES_PREGUNTA: EsquemaHerramienta = {
 };
 
 /**
+ * Lo que el comercio definió para cada respuesta de una pregunta (qué se
+ * contesta y qué pasa después). La ve el modelo sólo si alguna lo tiene
+ * (ContextoVentas.preguntasConReaccion); el modelo dice qué contestó el
+ * cliente y el código resuelve el resto.
+ */
+export const HERRAMIENTA_RESPUESTA = 'registrar_respuesta';
+
+export const esquemaRegistrarRespuesta = z.object({
+  preguntaId: z.string().max(40).describe('El id [pregunta …] que contestó el cliente.'),
+  respuesta: z
+    .string()
+    .min(1)
+    .max(LARGOS_PREGUNTA.respuesta)
+    .describe('La opción que eligió, tal cual figura en la pregunta. En una de respuesta libre, lo que dijo.'),
+  segun: z
+    .string()
+    .max(LARGOS_PREGUNTA.opcion)
+    .optional()
+    .describe('Si la pregunta depende de otra: la opción que eligió el cliente en esa, tal cual. Si no, no la mandes.'),
+});
+
+export const ESQUEMA_RESPUESTA: EsquemaHerramienta = {
+  name: HERRAMIENTA_RESPUESTA,
+  description:
+    'Avisa que el cliente contestó una pregunta que dice "llamá registrar_respuesta" y devuelve qué definió el comercio ' +
+    'para esa respuesta: qué contestarle y qué hacer después. Usala apenas la conteste, antes de escribirle, y seguí lo ' +
+    'que te devuelva. No la uses si el cliente todavía no contestó ni para adivinar una respuesta.',
+  schema: esquemaRegistrarRespuesta,
+};
+
+/**
  * Recomendaciones del comercio (LAU-105): como la de envíos, no es una acción
  * del catálogo del agente; la ve el modelo sólo si la cuenta tiene alguna
  * activa (ContextoVentas.recomendacionesActivas).
@@ -426,6 +458,7 @@ export function accionesDeVentas(allowedActions: string[]): AccionVentasId[] {
 /**
  * Herramientas visibles para un agente de ventas: las habilitadas, la de
  * envíos si el módulo está activo, la de imágenes de preguntas si hay, la de
+ * respuestas si alguna tiene algo definido, la de
  * recomendaciones si hay alguna activa, las de seguimiento si la cuenta lo
  * activó, y las
  * del dueño si corresponde.
@@ -438,6 +471,7 @@ export function herramientasDeVentas(
   // El contexto llega tipado como el común de los grafos; el de ventas trae `enviosActivo`.
   const enviosActivo = (contexto as { enviosActivo?: unknown } | undefined)?.enviosActivo === true;
   const conImagenes = (contexto as { preguntasConImagenes?: unknown } | undefined)?.preguntasConImagenes === true;
+  const conReacciones = (contexto as { preguntasConReaccion?: unknown } | undefined)?.preguntasConReaccion === true;
   const conRecomendaciones = (contexto as { recomendacionesActivas?: unknown } | undefined)?.recomendacionesActivas === true;
   const conSeguimiento = (contexto as { seguimientoActivo?: unknown } | undefined)?.seguimientoActivo === true;
   const vende = accionesDeVentas(allowedActions).includes('crear_pedido');
@@ -445,6 +479,7 @@ export function herramientasDeVentas(
     ...accionesDeVentas(allowedActions).map((id) => ESQUEMAS_VENTAS[id]),
     ...(enviosActivo ? [ESQUEMA_ENVIO] : []),
     ...(conImagenes && vende ? [ESQUEMA_IMAGENES_PREGUNTA] : []),
+    ...(conReacciones ? [ESQUEMA_RESPUESTA] : []),
     ...(conRecomendaciones ? [ESQUEMA_RECOMENDACION] : []),
     ...(conSeguimiento ? [ESQUEMA_SEGUIMIENTO, ESQUEMA_CANCELAR_SEGUIMIENTO] : []),
     ...(esPropietario ? Object.values(ESQUEMAS_PROPIETARIO_VENTAS) : []),
