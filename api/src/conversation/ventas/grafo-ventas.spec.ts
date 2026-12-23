@@ -198,7 +198,7 @@ function correr(
     decisiones?: { ordenar: Mock<(pedido: unknown) => Promise<string[]>>; configurado: boolean };
     registro?: ReturnType<typeof crearRegistro>;
     envios?: { resolver: Mock };
-    preguntas?: { imagenesParaEnviar: Mock };
+    preguntas?: { imagenesParaEnviar: Mock; pasarAPersona?: Mock; etiquetarChat?: Mock };
     recomendaciones?: { consultar: Mock };
   },
   esPropietario = false,
@@ -1768,6 +1768,179 @@ describe('grafo de ventas', () => {
       await correr({ prisma: crearPrisma(), llm, busqueda: buscaMate(), registro }, true);
 
       for (const metodo of Object.values(registro)) expect(metodo).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('momento de las preguntas y qué pasa con cada respuesta', () => {
+    const uso = (reaccion: unknown, momento = 'inicio') => ({
+      id: 'uso',
+      texto: '¿Para quién es el regalo?',
+      tipo: 'opciones',
+      obligatoria: false,
+      alcance: 'global',
+      momento,
+      opciones: [
+        { id: 'papa', texto: 'Papá', reaccion },
+        { id: 'otro', texto: 'Otra persona' },
+      ],
+    });
+    const FIJO = '¡Qué lindo!\n\nTenemos envoltorio de regalo sin cargo.';
+    // Nueva cada vez: el grafo les pone id y marca de llegada a los mensajes.
+    const charla = () => [
+      conMarcaDeLlegada(new HumanMessage('hola'), new Date()),
+      new AIMessage('¡Hola! ¿Para quién es el regalo? Papá u Otra persona.'),
+      new HumanMessage('para papá'),
+    ];
+    const REGISTRAR = () => llamada('registrar_respuesta', { preguntaId: 'uso', respuesta: 'papá' });
+    const servicio = (paso = true) => ({
+      imagenesParaEnviar: vi.fn(),
+      pasarAPersona: vi.fn().mockResolvedValue(paso),
+      etiquetarChat: vi.fn().mockResolvedValue(true),
+    });
+    const contestar = (reaccion: unknown, llm: ReturnType<typeof crearModelo>, extra: object = {}, esPropietario = false, mas: unknown[] = []) =>
+      correr(
+        { prisma: crearPrisma({ preguntas: [uso(reaccion), ...mas] }), llm, busqueda: { buscar: vi.fn() }, preguntas: servicio(), ...extra },
+        esPropietario,
+        charla(),
+      );
+
+    it('si no hizo la pregunta del principio, se le pide que la sume', async () => {
+      const llm = crearModelo([new AIMessage('¡Hola! ¿En qué te ayudo?'), new AIMessage('¡Hola! ¿Para quién es el regalo?')]);
+      const resultado = await correr(
+        { prisma: crearPrisma({ preguntas: [uso(null)] }), llm, busqueda: { buscar: vi.fn() } },
+        false,
+        [new HumanMessage('hola')],
+      );
+      expect(resultado.messages.at(-1)?.content).toBe('¡Hola! ¿Para quién es el regalo?');
+      expect(sistemaDe(llm)).toContain('Preguntas para empezar la charla');
+      expect(sistemaDe(llm)).not.toContain('Preguntas del pedido:');
+      const [segunda] = llm.invoke.mock.calls[1] as unknown as [BaseMessage[]];
+      expect(String(segunda[0].content)).toContain('al empezar la charla. Contestale');
+    });
+
+    it('la de antes de cerrar no frena la charla, pero sí la creación del pedido', async () => {
+      const ventas = crearVentas();
+      const llm = crearModelo([
+        BUSCAR_MATE,
+        new AIMessage('Te anoto el mate de calabaza. ¿Querés algo más o te lo anoto así?'),
+      ]);
+      const cierre = [uso(null, 'cierre')];
+      const abierta = await correr({ prisma: crearPrisma({ preguntas: cierre }), llm, busqueda: buscaMate(), ventas });
+      expect(abierta.messages.at(-1)?.content).toContain('¿Querés algo más');
+
+      const cerrando = crearModelo([
+        BUSCAR_MATE,
+        llamada('crear_pedido', { nombreCliente: 'Juan', items: [{ productoId: 'p-1', cantidad: 1 }] }),
+        new AIMessage('¿Para quién es el regalo?'),
+      ]);
+      const resultado = await correr({ prisma: crearPrisma({ preguntas: cierre }), llm: cerrando, busqueda: buscaMate(), ventas });
+      expect(String(resultadoDe(resultado.messages, 'crear_pedido').content)).toContain('[pregunta uso]');
+      expect(ventas.crearPedido).not.toHaveBeenCalled();
+    });
+
+    it('un texto fijo sale tal cual aunque el modelo insista en cambiarlo', async () => {
+      const reaccion = { respuesta: { tipo: 'fija', texto: FIJO }, accion: { tipo: 'seguir' } };
+      const bien = crearModelo([REGISTRAR(), new AIMessage(`${FIJO}\n\n¿Qué le gusta?`)]);
+      expect((await contestar(reaccion, bien)).messages.at(-1)?.content).toBe(`${FIJO}\n\n¿Qué le gusta?`);
+      expect(bien.invoke).toHaveBeenCalledTimes(2);
+
+      const terco = crearModelo([REGISTRAR(), new AIMessage('Lo envolvemos gratis.'), new AIMessage('¿Qué le gusta?')]);
+      expect((await contestar(reaccion, terco)).messages.at(-1)?.content).toBe(`${FIJO}\n\n¿Qué le gusta?`);
+    });
+
+    it('con una intención contesta el asistente, y la intención le llega como dato', async () => {
+      const llm = crearModelo([REGISTRAR(), new AIMessage('Contame qué le gusta.')]);
+      const resultado = await contestar({ respuesta: { tipo: 'asistente', intencion: 'Ayudarlo a elegir' }, accion: null }, llm);
+      expect(String(resultadoDe(resultado.messages, 'registrar_respuesta').content)).toContain('"Ayudarlo a elegir"');
+      expect(resultado.messages.at(-1)?.content).toBe('Contame qué le gusta.');
+    });
+
+    it('le pasa la charla a una persona: avisa, manda sólo el texto fijo y no hace nada más', async () => {
+      const preguntas = servicio();
+      const notificaciones = crearNotificaciones();
+      const llm = crearModelo([
+        REGISTRAR(),
+        llamada('ver_catalogo', {}),
+        new AIMessage(`${FIJO} ¿Querés ver algo más?`),
+      ]);
+      const resultado = await contestar({ respuesta: { tipo: 'fija', texto: FIJO }, accion: { tipo: 'derivar' } }, llm, { preguntas, notificaciones });
+      expect(preguntas.pasarAPersona).toHaveBeenCalledWith('user-1', 'conv-1');
+      expect(notificaciones.avisar).toHaveBeenCalledTimes(1);
+      expect(String(resultadoDe(resultado.messages, 'ver_catalogo').content)).toContain('ya pasó a una persona');
+      expect(resultado.messages.at(-1)?.content).toBe(FIJO);
+    });
+
+    it('la imagen de la respuesta sale con el mensaje, sin pie, y no se repite', async () => {
+      const reaccion = { respuesta: { tipo: 'fija', texto: FIJO, imagenId: 'img-r' }, accion: { tipo: 'derivar' } };
+      const llm = crearModelo([REGISTRAR(), new AIMessage(FIJO)]);
+      const resultado = await contestar(reaccion, llm);
+      const foto = { imagenPreguntaId: 'img-r', nombre: 'Imagen de la respuesta', leyenda: '' };
+      expect(imagenesDeLaVuelta(resultado.messages)).toEqual([foto]);
+      expect(resultado.messages.at(-1)?.content).toBe(FIJO);
+
+      const otra = crearModelo([REGISTRAR(), new AIMessage(FIJO)]);
+      const repetida = await correr(
+        { prisma: crearPrisma({ preguntas: [uso(reaccion)] }), llm: otra, busqueda: { buscar: vi.fn() }, preguntas: servicio() },
+        false,
+        [
+          conMarcaDeLlegada(new HumanMessage('hola'), new Date()),
+          llamada('registrar_respuesta', { preguntaId: 'uso', respuesta: 'papá' }, 'vieja'),
+          new ToolMessage({ content: 'ok', tool_call_id: 'vieja', name: 'registrar_respuesta', artifact: [foto] }),
+          ...charla().slice(1),
+        ],
+      );
+      expect(imagenesDeLaVuelta(repetida.messages)).toEqual([]);
+    });
+
+    it('en el banco de pruebas del dueño no pasa la charla ni etiqueta', async () => {
+      const preguntas = servicio();
+      const notificaciones = crearNotificaciones();
+      for (const accion of [{ tipo: 'derivar' }, { tipo: 'etiqueta', etiquetaId: 'e-1' }]) {
+        const llm = crearModelo([REGISTRAR(), new AIMessage('Dale.')]);
+        await contestar({ respuesta: null, accion }, llm, { preguntas, notificaciones }, true);
+      }
+      expect(preguntas.pasarAPersona).not.toHaveBeenCalled();
+      expect(preguntas.etiquetarChat).not.toHaveBeenCalled();
+      expect(notificaciones.avisar).not.toHaveBeenCalled();
+    });
+
+    it('etiqueta el chat una sola vez aunque el modelo la registre dos', async () => {
+      const preguntas = servicio();
+      const llm = crearModelo([REGISTRAR(), REGISTRAR(), new AIMessage('¿Qué le gusta?')]);
+      await contestar({ respuesta: null, accion: { tipo: 'etiqueta', etiquetaId: 'e-1' } }, llm, { preguntas });
+      expect(preguntas.etiquetarChat).toHaveBeenCalledTimes(1);
+      expect(preguntas.etiquetarChat).toHaveBeenCalledWith('user-1', 'conv-1', 'e-1');
+    });
+
+    it('muestra los productos de la categoría y puede hacer otra pregunta', async () => {
+      const verCatalogo = vi.fn().mockResolvedValue({ tipo: 'vacio' });
+      const llm = crearModelo([REGISTRAR(), new AIMessage('Mirá estos.')]);
+      await contestar({ respuesta: null, accion: { tipo: 'productos', categoria: 'Mates' } }, llm, { sugerencias: { verCatalogo } });
+      expect(verCatalogo).toHaveBeenCalledWith('user-1', expect.anything(), 'Mates');
+
+      const grabado = { id: 'grabado', texto: '¿Querés un grabado?', tipo: 'texto', obligatoria: false, alcance: 'global' };
+      const otra = crearModelo([REGISTRAR(), new AIMessage('¿Querés un grabado?')]);
+      const resultado = await contestar({ respuesta: null, accion: { tipo: 'pregunta', preguntaId: 'grabado' } }, otra, {}, false, [grabado]);
+      expect(String(resultadoDe(resultado.messages, 'registrar_respuesta').content)).toContain('[pregunta grabado]');
+    });
+
+    it('no registra una respuesta a una pregunta que todavía no hizo', async () => {
+      const preguntas = servicio();
+      const llm = crearModelo([REGISTRAR(), new AIMessage('¿Para quién es el regalo?')]);
+      const resultado = await correr(
+        { prisma: crearPrisma({ preguntas: [uso({ respuesta: null, accion: { tipo: 'derivar' } })] }), llm, busqueda: { buscar: vi.fn() }, preguntas },
+        false,
+        [new HumanMessage('hola, busco algo para papá')],
+      );
+      expect(preguntas.pasarAPersona).not.toHaveBeenCalled();
+      expect(String(resultadoDe(resultado.messages, 'registrar_respuesta').content)).toContain('Todavía no se la hiciste');
+    });
+
+    it('sin reacciones, la herramienta no se ofrece', async () => {
+      const llm = crearModelo([new AIMessage('¿Para quién es el regalo?')]);
+      await correr({ prisma: crearPrisma({ preguntas: [uso(null)] }), llm, busqueda: { buscar: vi.fn() } });
+      const [herramientas] = llm.bindTools.mock.calls[0] as unknown as [Array<{ name: string }>];
+      expect(herramientas.map((h) => h.name)).not.toContain('registrar_respuesta');
     });
   });
 

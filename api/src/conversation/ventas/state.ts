@@ -26,11 +26,25 @@ export type ContextoVentas = {
   preguntasConImagenes?: boolean;
   /** Las preguntas del pedido de la cuenta (LAU-100): la validación exige haberlas hecho antes de avanzar el pedido. */
   preguntas?: PreguntaPedido[];
+  /** Alguna respuesta tiene algo definido por el comercio: se ofrece registrar_respuesta. */
+  preguntasConReaccion?: boolean;
   /** La cuenta tiene recomendaciones activas (LAU-105): se ofrece consultar_recomendacion. */
   recomendacionesActivas?: boolean;
   /** La cuenta activó una plantilla de seguimiento: se ofrecen programar_seguimiento y cancelar_seguimiento. */
   seguimientoActivo?: boolean;
 };
+
+/** Lo que dejaron las reacciones a las respuestas del cliente en esta vuelta (registrar_respuesta). */
+export type ReaccionesDeLaVuelta = {
+  /** Preguntas ya resueltas: una reacción no corre dos veces. */
+  hechas: string[];
+  /** Textos fijos del comercio que tienen que llegar tal cual (`verificar_respuesta` lo garantiza). */
+  textos: string[];
+  /** La charla ya es de una persona: el asistente se despide y no hace nada más. */
+  derivada: boolean;
+};
+
+export const SIN_REACCIONES: ReaccionesDeLaVuelta = { hechas: [], textos: [], derivada: false };
 
 export const EstadoVentas = new StateSchema({
   messages: MessagesValue,
@@ -47,6 +61,7 @@ export const EstadoVentas = new StateSchema({
    * salen del catálogo). Vacía = la respuesta todavía no se rechazó en esta vuelta.
    */
   correccion: new UntrackedValue<string>(undefined, { guard: false }),
+  reacciones: new UntrackedValue<ReaccionesDeLaVuelta>(undefined, { guard: false }),
   /** La vuelta que se puede descartar si el cliente manda otro mensaje (cancelacion.ts). Sólo por WhatsApp. */
   cancelacion: new UntrackedValue<Cancelacion>(undefined, { guard: false }),
 });

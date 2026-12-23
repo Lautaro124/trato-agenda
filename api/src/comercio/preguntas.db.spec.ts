@@ -110,6 +110,42 @@ describe.skipIf(!hayBaseDePrueba)('preguntas del pedido (Postgres real)', () => 
     });
     (conImagenAjena[0] as Record<string, unknown>).imagenId = imagenAjena.id;
     await expect(preguntas.guardar(dueno.id, conImagenAjena)).rejects.toThrow('Alguna imagen ya no está');
+    const enRespuesta = [
+      {
+        id: 'zona',
+        texto: '¿De qué zona sos?',
+        tipo: 'texto',
+        alcance: 'global',
+        reaccion: { respuesta: { tipo: 'fija', texto: 'Dale', imagenId: imagenAjena.id }, accion: null },
+      },
+    ];
+    await expect(preguntas.guardar(dueno.id, enRespuesta)).rejects.toThrow('Alguna imagen ya no está');
+  });
+
+  it('las reacciones sólo pueden usar etiquetas y categorías de la cuenta', async () => {
+    const con = (accion: Record<string, unknown>) => [
+      { id: 'zona', texto: '¿De qué zona sos?', tipo: 'texto', alcance: 'global', momento: 'inicio', reaccion: { respuesta: null, accion } },
+    ];
+    const ajena = await prisma.etiquetaChat.create({ data: { userId: otro.id, nombre: 'Ajena', color: 'gris' } });
+    const propia = await prisma.etiquetaChat.create({ data: { userId: dueno.id, nombre: 'Interior', color: 'gris' } });
+    await expect(preguntas.guardar(dueno.id, con({ tipo: 'etiqueta', etiquetaId: ajena.id }))).rejects.toThrow('ya no existe');
+    await expect(preguntas.guardar(dueno.id, con({ tipo: 'productos', categoria: 'No está' }))).rejects.toThrow('No está');
+    await prisma.producto.update({ where: { id: mesa }, data: { categoria: 'Mesas' } });
+    await expect(preguntas.guardar(dueno.id, con({ tipo: 'productos', categoria: 'mesas' }))).resolves.toHaveLength(1);
+    const [guardada] = await preguntas.guardar(dueno.id, con({ tipo: 'etiqueta', etiquetaId: propia.id }));
+    expect(guardada).toMatchObject({ momento: 'inicio', reaccion: { accion: { etiquetaId: propia.id } } });
+
+    const chat = await prisma.conversation.create({ data: { userId: dueno.id, remoteJid: '5491100000001@s.whatsapp.net' } });
+    const chatAjeno = await prisma.conversation.create({ data: { userId: otro.id, remoteJid: '5491100000002@s.whatsapp.net' } });
+    expect(await preguntas.etiquetarChat(dueno.id, chat.id, propia.id)).toBe(true);
+    expect(await preguntas.etiquetarChat(dueno.id, chat.id, propia.id)).toBe(true);
+    expect(await prisma.etiquetaDeChat.count({ where: { conversationId: chat.id } })).toBe(1);
+    expect(await preguntas.etiquetarChat(dueno.id, chat.id, ajena.id)).toBe(false);
+    expect(await preguntas.etiquetarChat(dueno.id, chatAjeno.id, propia.id)).toBe(false);
+
+    expect(await preguntas.pasarAPersona(dueno.id, chatAjeno.id)).toBe(false);
+    expect(await preguntas.pasarAPersona(dueno.id, chat.id)).toBe(true);
+    expect(await preguntas.pasarAPersona(dueno.id, chat.id)).toBe(false);
   });
 
   it('el pedido guarda la respuesta de opciones en el renglón y el pedido especial y el texto libre como notas', async () => {

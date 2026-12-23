@@ -1,6 +1,8 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { tomarChat } from '../chats/atencion.js';
+import { normalizarTexto } from './catalogo.rules.js';
 import { ImagenInvalidaError, MAX_IMAGENES_POR_MENSAJE, procesarImagen, type ImagenProcesada } from './imagenes.rules.js';
 import {
   imagenesDePregunta,
@@ -8,6 +10,7 @@ import {
   leerPreguntas,
   normalizarPreguntas,
   productosUsados,
+  usadoEnReacciones,
   type ImagenDePregunta,
   type PreguntaPedido,
 } from './preguntas-pedido.rules.js';
@@ -39,8 +42,8 @@ export class PreguntasService {
 
   /**
    * Reemplaza todas las preguntas. Valida la forma (normalizarPreguntas), que
-   * los productos sean del catálogo de la cuenta y que las imágenes sean
-   * suyas; después borra las imágenes que ya no usa ninguna pregunta.
+   * los productos y categorías sean del catálogo de la cuenta y que las
+   * imágenes y etiquetas sean suyas; después borra las imágenes que ya no usa ninguna pregunta.
    */
   async guardar(userId: string, entrada: unknown, ahora: Date = new Date()): Promise<PreguntaPedido[]> {
     const resultado = normalizarPreguntas(entrada);
@@ -61,6 +64,7 @@ export class PreguntasService {
         throw new UnprocessableEntityException('Alguna imagen ya no está. Volvé a subirla.');
       }
     }
+    await this.verificarReacciones(userId, preguntas);
 
     await this.prisma.$transaction([
       this.prisma.configuracionPreguntas.upsert({
@@ -73,6 +77,48 @@ export class PreguntasService {
       }),
     ]);
     return preguntas;
+  }
+
+  private async verificarReacciones(userId: string, preguntas: PreguntaPedido[]): Promise<void> {
+    const { etiquetas, categorias } = usadoEnReacciones(preguntas);
+    if (etiquetas.length > 0) {
+      const propias = await this.prisma.etiquetaChat.count({ where: { userId, id: { in: etiquetas } } });
+      if (propias !== etiquetas.length) {
+        throw new UnprocessableEntityException('Una de las etiquetas que ponen las preguntas ya no existe. Elegí otra.');
+      }
+    }
+    if (categorias.length > 0) {
+      const filas = await this.prisma.producto.findMany({
+        where: { userId, activo: true, categoria: { not: null } },
+        distinct: ['categoria'],
+        select: { categoria: true },
+      });
+      const propias = new Set(filas.map((fila) => normalizarTexto(fila.categoria ?? '')));
+      const falta = categorias.find((categoria) => !propias.has(normalizarTexto(categoria)));
+      if (falta) throw new UnprocessableEntityException(`Ya no hay productos en la categoría «${falta}». Elegí otra en la pregunta que la muestra.`);
+    }
+  }
+
+  /** Una respuesta le pasa la charla a una persona. false si ya la atendía una. */
+  pasarAPersona(userId: string, conversationId: string): Promise<boolean> {
+    return tomarChat(this.prisma, userId, conversationId, new Date());
+  }
+
+  /**
+   * Una respuesta le pone una etiqueta al chat, sin tocar las que tenía. La
+   * etiqueta pudo borrarse después de guardar la pregunta: ahí no hace nada.
+   */
+  async etiquetarChat(userId: string, conversationId: string, etiquetaId: string): Promise<boolean> {
+    const etiqueta = await this.prisma.etiquetaChat.findFirst({ where: { id: etiquetaId, userId }, select: { id: true } });
+    if (!etiqueta) return false;
+    // Tocar el chat (que tiene que ser de la cuenta) hace que la lista de Chats se entere.
+    const { count } = await this.prisma.conversation.updateMany({
+      where: { id: conversationId, userId },
+      data: { updatedAt: new Date() },
+    });
+    if (count === 0) return false;
+    await this.prisma.etiquetaDeChat.createMany({ data: [{ conversationId, etiquetaId }], skipDuplicates: true });
+    return true;
   }
 
   /** Sube una imagen para una pregunta u opción; queda sin usar hasta que se guarden las preguntas. */

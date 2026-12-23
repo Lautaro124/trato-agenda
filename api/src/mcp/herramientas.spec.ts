@@ -384,6 +384,35 @@ describe('envíos, preguntas, recomendaciones y anuncios', () => {
     expect(lista[0].opciones[1].id).toEqual(expect.any(String));
   });
 
+  it('editar una pregunta conserva el momento y lo que pasa con cada opción, y puede cambiarlos', async () => {
+    const reaccion = { respuesta: null, accion: { tipo: 'etiqueta', etiquetaId: 'e1' } };
+    const { deps, preguntas } = dependencias();
+    preguntas.obtener.mockResolvedValue([
+      { ...TELA, momento: 'producto', opciones: [
+        { ...TELA.opciones[0], reaccion },
+        { ...TELA.opciones[1], reaccion: { respuesta: { tipo: 'asistente', intencion: 'Contarle', imagenId: 'img-r' }, accion: { tipo: 'seguir' } } },
+      ] },
+    ] as never);
+    await cliente(deps)('tools/call', {
+      name: 'editar_pregunta',
+      arguments: {
+        id: 'q1',
+        opciones: [
+          { id: 'lino', texto: 'Lino fino' },
+          { id: 'pana', texto: 'Pana', al_contestar: { texto_fijo: 'Es la más suave.', despues: { tipo: 'productos', categoria: 'Sillones' } } },
+        ],
+      },
+    });
+    const [, lista] = preguntas.guardar.mock.calls[0] as unknown as [string, Array<Record<string, unknown>>];
+    expect(lista[0]).toMatchObject({
+      momento: 'producto',
+      opciones: [
+        { texto: 'Lino fino', reaccion },
+        { reaccion: { respuesta: { tipo: 'fija', texto: 'Es la más suave.', imagenId: 'img-r' }, accion: { tipo: 'productos', categoria: 'Sillones' } } },
+      ],
+    });
+  });
+
   it('una pregunta nueva va en la posición pedida', async () => {
     const { deps, preguntas } = dependencias();
     await cliente(deps)('tools/call', { name: 'crear_pregunta', arguments: { texto: '¿Talle?', tipo: 'texto', posicion: 1 } });

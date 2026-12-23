@@ -10,13 +10,19 @@ import { MAX_IMAGENES_POR_MENSAJE } from '../../../comercio/imagenes.rules.js';
 import type { EstadoDeFoto, ImagenesService } from '../../../comercio/imagenes.service.js';
 import { RangoInvalidoError } from '../../../comercio/historico.rules.js';
 import { leerDatosDeVenta, leerEntrega } from '../../../comercio/datos-cliente.rules.js';
-import type { RespuestaDelModelo } from '../../../comercio/preguntas-pedido.rules.js';
+import {
+  describirPregunta,
+  resolverReaccion,
+  yaSeHizo,
+  type AccionPregunta,
+  type RespuestaDelModelo,
+} from '../../../comercio/preguntas-pedido.rules.js';
 import type { PreguntasService } from '../../../comercio/preguntas.service.js';
 import type { ItemPedido, MedioDePago } from '../../../comercio/ventas.rules.js';
 import { telefonoDeJid } from '../../../comercio/ventas.rules.js';
 import { PedidoRechazadoError, type VentasService } from '../../../comercio/ventas.service.js';
 import type { SugerenciasService } from '../../../comercio/sugerencias.service.js';
-import { avisoConsultaDerivada } from '../../../notificaciones/avisos.js';
+import { avisoCharlaPasada, avisoConsultaDerivada } from '../../../notificaciones/avisos.js';
 import type { NotificacionesService } from '../../../notificaciones/notificaciones.service.js';
 import type { RegistroPerformanceService } from '../../../performance/registro.service.js';
 import type { Agent } from '../../../generated/prisma/client.js';
@@ -43,7 +49,8 @@ import {
   leyendaDeProducto,
   yaSeHablaronDescuentos,
 } from '../reglas-ventas.js';
-import type { EstadoVentasUpdate, EstadoVentasValue } from '../state.js';
+import { SIN_REACCIONES, type EstadoVentasUpdate, type EstadoVentasValue, type ReaccionesDeLaVuelta } from '../state.js';
+import { HERRAMIENTA_RESPUESTA } from '../ventas-tools.js';
 import type { EnviosService } from '../../../envios/envios.service.js';
 import { formatearResolucionEnvio } from '../../../envios/envios.respuesta.js';
 import type { ConsultaEnvio } from '../../../envios/envios.rules.js';
@@ -61,8 +68,11 @@ export type DepsCatalogo = {
   notificaciones: Pick<NotificacionesService, 'avisar' | 'consultaRecienteDe'>;
   historico: Pick<HistoricoVentasService, 'listar' | 'resumen'>;
   imagenes: Pick<ImagenesService, 'estadoDeFoto'>;
-  /** Preguntas del pedido (LAU-100): las imágenes de una pregunta. Sin él (evals), enviar_imagenes_pregunta no hace nada. */
-  preguntas?: Pick<PreguntasService, 'imagenesParaEnviar'>;
+  /**
+   * Preguntas (LAU-100): sus imágenes y lo que hace una respuesta con el chat
+   * (pasarlo a una persona, etiquetarlo). Sin él (evals), nada de eso pasa.
+   */
+  preguntas?: Pick<PreguntasService, 'imagenesParaEnviar'> & Partial<Pick<PreguntasService, 'pasarAPersona' | 'etiquetarChat'>>;
   /** Módulo de envíos (LAU-102): el resolvedor de tarifas. Sin él (evals), consultar_envio no se ofrece. */
   envios?: Pick<EnviosService, 'resolver'>;
   /** Recomendaciones del comercio (LAU-105). Sin él (evals), consultar_recomendacion sigue sin reglas. */
@@ -77,9 +87,9 @@ export type DepsCatalogo = {
 };
 
 /** Lo que vuelve al modelo y, si hay fotos aprobadas, lo que la fachada le manda al cliente. */
+type ConFotos = string | { texto: string; imagen: ImagenAEnviar | ImagenAEnviar[] };
 type Resultado =
-  | string
-  | { texto: string; imagen: ImagenAEnviar | ImagenAEnviar[] }
+  | ConFotos
   | { texto: string; artifact: ReturnType<typeof artifactDeEnvio> | ReturnType<typeof artifactDeRecomendacion> };
 
 /**
@@ -144,6 +154,23 @@ export const MENSAJE_CATALOGO_CAIDO =
 
 /** Las herramientas que cambian algo afuera del hilo (cancelacion.ts). */
 const CON_EFECTO = new Set(['crear_pedido', 'cancelar_pedido', 'derivar_consulta', 'programar_seguimiento', 'cancelar_seguimiento']);
+
+/** La reacción que corresponde a una llamada a registrar_respuesta (la validación ya vio que la pregunta existe). */
+function reaccionDe(state: EstadoVentasValue, args: OperacionPendiente['args']) {
+  const preguntas = state.contexto.preguntas ?? [];
+  const pregunta = preguntas.find((candidata) => candidata.id === args.preguntaId);
+  if (!pregunta) return null;
+  const segun = typeof args.segun === 'string' ? args.segun : undefined;
+  return { pregunta, preguntas, resultado: resolverReaccion(pregunta, String(args.respuesta), segun, preguntas) };
+}
+
+/** Si la llamada cambia algo afuera del hilo. Una respuesta sólo si pasa la charla o etiqueta el chat. */
+function tieneEfecto(state: EstadoVentasValue, operacion: OperacionPendiente): boolean {
+  if (operacion.nombre !== HERRAMIENTA_RESPUESTA) return CON_EFECTO.has(operacion.nombre);
+  const resultado = reaccionDe(state, operacion.args)?.resultado;
+  const accion = resultado && 'reaccion' in resultado ? resultado.reaccion?.accion.tipo : undefined;
+  return accion === 'derivar' || accion === 'etiqueta';
+}
 
 export function crearNodoCatalogo(deps: DepsCatalogo) {
   const logger = new Logger('CatalogoNode');
@@ -443,7 +470,135 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
     };
   }
 
-  async function ejecutar(state: EstadoVentasValue, operacion: OperacionPendiente, ofrecer: Ofrecer): Promise<Resultado> {
+  /** La imagen que el comercio le puso a una respuesta, sin pie; null si no tiene o ya le llegó en la charla. */
+  function fotoDeRespuesta(state: EstadoVentasValue, imagenId: string | null): FotoDePregunta | null {
+    if (!imagenId) return null;
+    const foto: FotoDePregunta = { imagenPreguntaId: imagenId, nombre: 'Imagen de la respuesta', leyenda: '' };
+    return fotosMandadas(mensajesVisibles(state.messages, state.inicioVisible ?? 0)).has(claveDeFoto(foto)) ? null : foto;
+  }
+
+  /** Lo que vuelve al modelo por la acción de una respuesta, ya hecha. */
+  async function hacerAccion(
+    state: EstadoVentasValue,
+    accion: AccionPregunta,
+    contestado: { pregunta: string; respuesta: string },
+    ofrecer: Ofrecer,
+    reacciones: ReaccionesDeLaVuelta,
+  ): Promise<ConFotos> {
+    const { conversation } = state.contexto;
+    const sigue = 'Después seguí la charla: si corresponde otra pregunta, hacela; si el cliente había pedido algo, contestáselo.';
+    switch (accion.tipo) {
+      case 'seguir':
+        return sigue;
+      case 'pregunta': {
+        const todas = state.contexto.preguntas ?? [];
+        const siguiente = todas.find((pregunta) => pregunta.id === accion.preguntaId);
+        const dichos = state.messages
+          .slice(state.inicioVisible ?? 0)
+          .filter((mensaje) => mensaje.getType() === 'ai' && typeof mensaje.content === 'string')
+          .map((mensaje) => mensaje.content as string);
+        if (!siguiente || yaSeHizo(siguiente, dichos)) return sigue;
+        return `Después, en el mismo mensaje, hacele esta pregunta y ninguna otra: ${describirPregunta(siguiente, todas)}`;
+      }
+      case 'productos': {
+        const listado = await verCatalogo(state, accion.categoria, ofrecer);
+        const antes = 'Después, en el mismo mensaje, mostrale estos productos:\n';
+        if (typeof listado === 'string') return antes + listado;
+        return { ...listado, texto: antes + listado.texto };
+      }
+      case 'etiqueta':
+        // En el banco de pruebas del dueño no hay un chat que etiquetar.
+        if (!state.esPropietario) {
+          await deps.preguntas?.etiquetarChat?.(state.ownerUserId, conversation.id, accion.etiquetaId);
+        }
+        return sigue;
+      case 'derivar': {
+        if (state.esPropietario) {
+          return '(Prueba: la charla no se pasa.) Con un cliente real, desde acá seguís vos. Decile que en un rato le escribe alguien del equipo y no le preguntes nada más.';
+        }
+        const paso = await deps.preguntas?.pasarAPersona?.(state.ownerUserId, conversation.id);
+        if (paso === undefined) return sigue;
+        reacciones.derivada = true;
+        if (paso) {
+          // El chat ya es de una persona: si el aviso falla, se ve igual en Chats.
+          await deps.notificaciones
+            .avisar(
+              state.ownerUserId,
+              avisoCharlaPasada({
+                conversationId: conversation.id,
+                nombreCliente: conversation.nombreCliente,
+                telefonoCliente: telefonoDeJid(state.remoteJid),
+                ...contestado,
+              }),
+            )
+            .catch((error: unknown) =>
+              logger.error(`No se pudo avisar que la conversación ${conversation.id} pasó a una persona: ${(error as Error).name}`),
+            );
+          await deps.registro?.marcarDerivado(state.ownerUserId, conversation.id);
+        }
+        return 'La charla pasa a una persona del equipo y éste es tu último mensaje: decile que en un rato le escribimos por este chat, sin preguntarle ni ofrecerle nada.';
+      }
+    }
+  }
+
+  /**
+   * Lo que el comercio definió para lo que contestó el cliente. La acción la
+   * hace el código acá; un texto fijo queda anotado para que
+   * `verificar_respuesta` garantice que sale tal cual.
+   */
+  async function registrarRespuesta(
+    state: EstadoVentasValue,
+    args: Args,
+    ofrecer: Ofrecer,
+    reacciones: ReaccionesDeLaVuelta,
+  ): Promise<Resultado> {
+    const encontrada = reaccionDe(state, args);
+    if (!encontrada) return 'Esa pregunta ya no existe: seguí la charla.';
+    const { pregunta, resultado } = encontrada;
+    if ('error' in resultado) return resultado.error;
+    if (reacciones.hechas.includes(pregunta.id)) return 'Esa respuesta ya la registraste: contestale al cliente.';
+    reacciones.hechas.push(pregunta.id);
+    const { reaccion, respuesta } = resultado;
+    if (!reaccion) return 'Para esa respuesta no hay nada definido: seguí la charla.';
+
+    const accion = await hacerAccion(state, reaccion.accion, { pregunta: pregunta.texto, respuesta }, ofrecer, reacciones);
+    let antes = '';
+    if (reaccion.respuesta?.tipo === 'fija') {
+      reacciones.textos.push(reaccion.respuesta.texto);
+      antes =
+        `Empezá tu mensaje con este texto del comercio, palabra por palabra: ${JSON.stringify(reaccion.respuesta.texto)}. ` +
+        (reacciones.derivada ? 'No agregues nada más. ' : 'No lo repitas con otras palabras. ');
+    } else if (reaccion.respuesta) {
+      antes =
+        'Contestale vos en este mensaje, con tus palabras y sin salirte de tus reglas ni del catálogo. Lo que busca el ' +
+        `comercio con esta respuesta: ${JSON.stringify(reaccion.respuesta.intencion)}. `;
+    }
+    const foto = fotoDeRespuesta(state, reaccion.respuesta?.imagenId ?? null);
+    if (foto) antes += 'Con tu mensaje le llega una imagen que eligió el comercio: no la describas ni pegues links. ';
+    const imagenes = [...(foto ? [foto] : []), ...(typeof accion === 'object' && 'imagen' in accion ? [accion.imagen].flat() : [])];
+    const texto = antes + (typeof accion === 'string' ? accion : accion.texto);
+    return imagenes.length > 0 ? { texto, imagen: imagenes } : texto;
+  }
+
+  async function verCatalogo(state: EstadoVentasValue, categoria: string | undefined, ofrecer: Ofrecer): Promise<ConFotos> {
+    const catalogo = await deps.sugerencias.verCatalogo(
+      state.ownerUserId,
+      { mensajesDelCliente: mensajesDelCliente(state), nombreCliente: state.contexto.conversation.nombreCliente },
+      categoria,
+    );
+    if (catalogo.tipo === 'listado') await registrar.vistos(state, catalogo.productos.map((producto) => producto.productoId));
+    const fotos = fotosDelListado(
+      catalogo,
+      fotosMandadas(mensajesVisibles(state.messages, state.inicioVisible ?? 0)),
+      state.contexto.agent,
+    );
+    const texto = formatearCatalogo(catalogo, state.contexto.agent, new Set(fotos.map((foto) => foto.productoId)));
+    if (catalogo.tipo === 'vacio') return texto;
+    const conOferta = await ofrecer(texto);
+    return fotos.length > 0 ? { texto: conOferta, imagen: fotos } : conOferta;
+  }
+
+  async function ejecutar(state: EstadoVentasValue, operacion: OperacionPendiente, ofrecer: Ofrecer, reacciones: ReaccionesDeLaVuelta): Promise<Resultado> {
     const { args } = operacion;
     switch (operacion.nombre) {
       case 'buscar_productos': {
@@ -462,24 +617,10 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
         const conOferta = await ofrecer(texto);
         return fotos.length > 0 ? { texto: conOferta, imagen: fotos } : conOferta;
       }
-      case 'ver_catalogo': {
-        const categoria = typeof args.categoria === 'string' ? args.categoria : undefined;
-        const catalogo = await deps.sugerencias.verCatalogo(
-          state.ownerUserId,
-          { mensajesDelCliente: mensajesDelCliente(state), nombreCliente: state.contexto.conversation.nombreCliente },
-          categoria,
-        );
-        if (catalogo.tipo === 'listado') await registrar.vistos(state, catalogo.productos.map((producto) => producto.productoId));
-        const fotos = fotosDelListado(
-          catalogo,
-          fotosMandadas(mensajesVisibles(state.messages, state.inicioVisible ?? 0)),
-          state.contexto.agent,
-        );
-        const texto = formatearCatalogo(catalogo, state.contexto.agent, new Set(fotos.map((foto) => foto.productoId)));
-        if (catalogo.tipo === 'vacio') return texto;
-        const conOferta = await ofrecer(texto);
-        return fotos.length > 0 ? { texto: conOferta, imagen: fotos } : conOferta;
-      }
+      case 'ver_catalogo':
+        return verCatalogo(state, typeof args.categoria === 'string' ? args.categoria : undefined, ofrecer);
+      case HERRAMIENTA_RESPUESTA:
+        return registrarRespuesta(state, args, ofrecer, reacciones);
       case 'ver_descuentos':
         return formatearDescuentos(await deps.sugerencias.descuentosVigentes(state.ownerUserId));
       case 'ver_formas_de_pago':
@@ -522,15 +663,17 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
 
   return async (state: EstadoVentasValue): Promise<EstadoVentasUpdate> => {
     // Un pedido o un aviso al dueño no se deshacen: desde acá la vuelta ya no se descarta.
-    if (state.pendientes.some((operacion) => CON_EFECTO.has(operacion.nombre))) state.cancelacion?.comprometer();
+    if (state.pendientes.some((operacion) => tieneEfecto(state, operacion))) state.cancelacion?.comprometer();
     const mensajes: ToolMessage[] = [];
     const ofrecer = crearOferta(state);
+    const previas = state.reacciones ?? SIN_REACCIONES;
+    const reacciones: ReaccionesDeLaVuelta = { ...previas, hechas: [...previas.hechas], textos: [...previas.textos] };
     // Una por una y en orden, a propósito: la oferta va en el primer resultado
     // que muestra productos, y los pedidos no tienen que correr en paralelo.
     for (const operacion of state.pendientes) {
       let resultado: Resultado;
       try {
-        resultado = await ejecutar(state, operacion, ofrecer);
+        resultado = await ejecutar(state, operacion, ofrecer, reacciones);
       } catch (error) {
         logger.error(`Falló ${operacion.nombre} en la conversación ${state.contexto.conversation.id}: ${(error as Error).message}`);
         resultado = MENSAJE_CATALOGO_CAIDO;
@@ -544,6 +687,6 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
       // `artifact` no lo ve el modelo: lo levanta la fachada (imagenes-de-la-vuelta.ts).
       mensajes.push(new ToolMessage({ content: texto, tool_call_id: operacion.id, name: operacion.nombre, artifact }));
     }
-    return { messages: mensajes, pendientes: [] };
+    return { messages: mensajes, pendientes: [], reacciones };
   };
 }

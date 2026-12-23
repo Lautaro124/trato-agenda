@@ -6,11 +6,12 @@ type PreguntaGuardada = {
   id: string;
   texto: string;
   tipo: 'opciones' | 'texto';
+  momento: 'inicio' | 'producto' | 'pedido' | 'cierre';
   obligatoria: boolean;
   alcance: 'global' | 'producto';
   productos: string[];
   dependeDe: { preguntaId: string; siRespuestas: string[] } | null;
-  opciones: Array<{ id: string; texto: string; soloSi: string[] }>;
+  opciones: Array<{ id: string; texto: string; soloSi: string[]; reaccion: unknown }>;
   otra: { etiqueta: string } | null;
   ayuda: string | null;
 };
@@ -27,50 +28,64 @@ test.describe('preguntas del pedido (LAU-100)', () => {
 
     await page.goto('/preguntas');
     await expect(page.getByRole('heading', { name: 'Preguntas', level: 1 })).toBeVisible();
-    await page.getByRole('button', { name: 'Crear la primera' }).click();
+    const guardar = async () => {
+      await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Preguntas', level: 1 })).toBeVisible();
+    };
+    const opcion = page.getByLabel('Opción', { exact: true });
 
-    // Tela: sólo para el sillón, con dos opciones.
-    await page.getByLabel('Pregunta', { exact: true }).fill('¿Qué tela querés?');
-    await page.getByText('Sólo con ciertos productos').click();
+    // Tela: sólo para el sillón, con dos opciones. Lino contesta un texto fijo y pasa la charla.
+    await page.getByRole('button', { name: 'Nueva pregunta' }).click();
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect(page.getByText('Escribí qué le pregunta el asistente.')).toBeVisible();
+    await page.getByLabel('Qué pregunta', { exact: true }).fill('¿Qué tela querés?');
+    await page.getByText('Más ajustes').click();
+    await page.getByText('Sólo con algunos').click();
     await page.getByLabel('Agregar producto').fill('nube');
     await page.getByRole('button', { name: '+ Sillón Nube' }).click();
     await expect(page.getByRole('list', { name: 'Productos elegidos' }).getByText('Sillón Nube')).toBeVisible();
-    for (const tela of ['Lino', 'Pana']) {
-      await page.getByLabel(/^Nueva opción/).fill(tela);
-      await page.getByLabel(/^Nueva opción/).press('Enter');
-    }
+    await opcion.fill('Lino');
+    await page.getByText('Un texto fijo').click();
+    await page.getByLabel('Texto, tal cual le llega').fill('El lino lo ve un vendedor.');
+    await page.getByLabel('Y después').selectOption({ label: 'Te pasa la charla a vos' });
+    await expect(page.getByText('Texto fijo y te pasa la charla')).toBeVisible();
+    await opcion.press('Enter');
+    await opcion.fill('Pana');
+    await page.getByText('Lo escribe el asistente').click();
+    await page.getByRole('button', { name: 'Contarle ventajas' }).click();
+    await guardar();
 
     // Color: depende de la tela; Lino ofrece Verde y Rojo, Pana sólo Gris; acepta un pedido especial.
-    await page.getByRole('button', { name: 'Nueva pregunta' }).click();
-    await page.getByLabel('Pregunta', { exact: true }).fill('¿Qué color querés?');
-    await page.getByLabel('¿Cuándo se pregunta?').selectOption({ label: 'Después de «¿Qué tela querés?»' });
+    await page.getByRole('button', { name: 'Agregar acá: Al armar el pedido' }).click();
+    await page.getByLabel('Qué pregunta', { exact: true }).fill('¿Qué color querés?');
+    await page.getByText('Más ajustes').click();
+    await page.getByLabel('Depende de otra pregunta').selectOption({ label: '¿Qué tela querés?' });
     await expect(page.getByText('En los mismos que «¿Qué tela querés?».')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Lino', pressed: true })).toBeVisible();
     for (const color of ['Verde', 'Rojo']) {
-      await page.getByLabel('Nueva opción para lino').fill(color);
-      await page.getByRole('button', { name: 'Agregar', exact: true }).click();
+      await page.getByRole('button', { name: 'Agregar opción' }).click();
+      await opcion.fill(color);
     }
-    await page.getByRole('button', { name: 'Pana' }).click();
-    await page.getByLabel('Nueva opción para pana').fill('Gris');
-    await page.getByLabel('Nueva opción para pana').press('Enter');
-    await page.getByRole('switch', { name: /Aceptar otra opción/ }).check();
+    await page.getByRole('button', { name: 'Pana', exact: true }).click();
+    await page.getByRole('button', { name: 'Agregar opción' }).click();
+    await opcion.fill('Gris');
+    await page.getByRole('switch', { name: /Aceptar otra respuesta/ }).check();
+    await guardar();
 
-    // Global de texto libre, que se puede saltear.
-    await page.getByRole('button', { name: 'Nueva pregunta' }).click();
-    await page.getByLabel('Pregunta', { exact: true }).fill('¿Querés agregar algo más al pedido?');
-    await page.getByText('Texto libre', { exact: true }).click();
+    // Al empezar, con sus palabras y sin ser obligatoria.
+    await page.getByRole('button', { name: 'Agregar acá: Al empezar' }).click();
+    await page.getByLabel('Qué pregunta', { exact: true }).fill('¿Qué andás buscando?');
+    await page.getByText('Con sus palabras', { exact: true }).click();
+    await page.getByText('Más ajustes').click();
     await page.getByLabel('Ayuda para el cliente (opcional)').fill('Ej.: es para regalo');
-    await page.getByRole('switch', { name: /Se puede saltear/ }).check();
-
-    await page.getByRole('button', { name: 'Guardar cambios' }).click();
-    await expect(page.getByText('Todo guardado.')).toBeVisible();
+    await guardar();
 
     const res = await context.request.get(`${API_URL}/preguntas`);
     expect(res.ok(), await res.text()).toBe(true);
     const { preguntas } = (await res.json()) as { preguntas: PreguntaGuardada[] };
-    expect(preguntas.map((p) => p.texto)).toEqual(['¿Qué tela querés?', '¿Qué color querés?', '¿Querés agregar algo más al pedido?']);
-    const [tela, color, aclaracion] = preguntas;
-    expect(tela).toMatchObject({ alcance: 'producto', productos: [sillon.id], tipo: 'opciones' });
+    expect(preguntas.map((p) => p.texto)).toEqual(['¿Qué andás buscando?', '¿Qué tela querés?', '¿Qué color querés?']);
+    const [inicio, tela, color] = preguntas;
+    expect(tela).toMatchObject({ momento: 'pedido', alcance: 'producto', productos: [sillon.id], tipo: 'opciones' });
     const lino = tela.opciones.find((o) => o.texto === 'Lino')?.id;
     const pana = tela.opciones.find((o) => o.texto === 'Pana')?.id;
     expect(color).toMatchObject({
@@ -84,19 +99,27 @@ test.describe('preguntas del pedido (LAU-100)', () => {
       ['Rojo', [lino]],
       ['Gris', [pana]],
     ]);
-    expect(aclaracion).toMatchObject({ tipo: 'texto', alcance: 'global', obligatoria: false, ayuda: 'Ej.: es para regalo' });
+    expect(tela.opciones.map((o) => o.reaccion)).toEqual([
+      { respuesta: { tipo: 'fija', texto: 'El lino lo ve un vendedor.', imagenId: null }, accion: { tipo: 'derivar' } },
+      { respuesta: { tipo: 'asistente', intencion: 'Contarle por qué esa opción le conviene', imagenId: null }, accion: { tipo: 'seguir' } },
+    ]);
+    expect(inicio).toMatchObject({ momento: 'inicio', tipo: 'texto', alcance: 'global', obligatoria: false, ayuda: 'Ej.: es para regalo' });
+
+    // El color depende de la tela: no se puede subir antes.
+    await page.getByRole('button', { name: 'Subir «¿Qué color querés?»' }).click();
+    await expect(page.getByText('Una pregunta que depende de otra va después de esa.')).toBeVisible();
 
     // Al volver, se ve lo guardado; el formulario del producto las muestra.
     await page.reload();
-    await expect(page.getByRole('button', { name: /¿Qué color querés\?/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^¿Qué color querés\?/ })).toBeVisible();
     await page.goto('/productos');
     await page.getByRole('button', { name: 'Editar Sillón Nube' }).click();
     const seccion = page.getByRole('region', { name: 'Preguntas al pedir' });
     await expect(seccion.getByText('¿Qué tela querés?')).toBeVisible();
-    await expect(seccion.getByText('hay 1 pregunta para todos los pedidos', { exact: false })).toBeVisible();
+    await expect(seccion.getByText('hay 1 pregunta para todos los productos', { exact: false })).toBeVisible();
   });
 
-  test('la lista se pagina y las etiquetas de más quedan plegadas', async ({ page, context, usuarioDev }) => {
+  test('con muchas, cada momento muestra cuatro y hay buscador, y las etiquetas de más quedan plegadas', async ({ page, context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
     await crearAgenteVentasPorApi(context.request);
     const productos: string[] = [];
@@ -112,7 +135,7 @@ test.describe('preguntas del pedido (LAU-100)', () => {
     }
     const res = await context.request.put(`${API_URL}/preguntas`, {
       data: {
-        preguntas: Array.from({ length: 6 }, (_, i) => ({
+        preguntas: Array.from({ length: 9 }, (_, i) => ({
           id: `p${i + 1}`,
           texto: `¿Pregunta ${i + 1}?`,
           tipo: 'texto',
@@ -125,9 +148,15 @@ test.describe('preguntas del pedido (LAU-100)', () => {
     expect(res.ok(), await res.text()).toBe(true);
 
     await page.goto('/preguntas');
-    await expect(page.getByText('Página 1 de 2')).toBeVisible();
     await expect(page.getByText('Sillón 1 y 9 más')).toBeVisible();
-    await expect(page.getByRole('button', { name: /¿Pregunta 6\?/ })).toHaveCount(0);
+    const novena = page.getByRole('button', { name: /^¿Pregunta 9\?/ });
+    await expect(novena).toHaveCount(0);
+    await page.getByRole('button', { name: 'Ver las 9: Al armar el pedido' }).click();
+    await expect(novena).toBeVisible();
+    await page.getByLabel('Buscar entre 9 preguntas').fill('sillon 10');
+    await expect(novena).toHaveCount(0);
+    await page.getByRole('button', { name: /^¿Pregunta 1\?/ }).click();
+    await page.getByText('Más ajustes').click();
 
     // Seis productos a la vista; el resto, a pedido.
     const quitar = page.getByRole('list', { name: 'Productos elegidos' }).getByRole('button', { name: /^Quitar/ });
@@ -136,18 +165,6 @@ test.describe('preguntas del pedido (LAU-100)', () => {
     await expect(quitar).toHaveCount(10);
     await page.getByRole('button', { name: 'Ver menos productos' }).click();
     await expect(quitar).toHaveCount(6);
-
-    // Pasar de página no cambia lo que se edita, y se puede volver.
-    await page.getByRole('button', { name: 'Página siguiente' }).click();
-    await expect(page.getByRole('button', { name: /¿Pregunta 6\?/ })).toBeVisible();
-    await expect(page.getByLabel('Pregunta', { exact: true })).toHaveValue('¿Pregunta 1?');
-    await page.getByRole('button', { name: 'Estás editando la 1. Volver a ella' }).click();
-    await expect(page.getByText('Página 1 de 2')).toBeVisible();
-
-    // Bajar la última de la página la pasa a la siguiente, y la lista la sigue.
-    await page.getByRole('button', { name: 'Bajar la pregunta 5' }).click();
-    await expect(page.getByText('Página 2 de 2')).toBeVisible();
-    await expect(page.getByRole('button', { name: /¿Pregunta 5\?/ })).toBeVisible();
 
     await page.goto('/recomendaciones');
     await page.getByRole('button', { name: 'Crear la primera' }).click();
