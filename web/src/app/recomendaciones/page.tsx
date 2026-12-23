@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
-import { SEGMENTO, type ProductoElegible } from "@/components/preguntas/EditorPregunta";
+import type { ProductoElegible } from "@/components/preguntas/EditorPregunta";
+import { SEGMENTO } from "@/components/preguntas/segmento";
 import { EditorRecomendacion } from "@/components/recomendaciones/EditorRecomendacion";
 import { ProbadorRecomendaciones } from "@/components/recomendaciones/ProbadorRecomendaciones";
 import { SugerenciasAprendidas } from "@/components/recomendaciones/SugerenciasAprendidas";

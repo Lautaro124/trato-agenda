@@ -359,15 +359,15 @@
   {
     "slug": "preguntas",
     "tema": "productos",
-    "titulo": "Preguntas al armar el pedido",
-    "resumen": "Lo que el asistente le pregunta al cliente mientras arma el pedido.",
+    "titulo": "Preguntas al cliente",
+    "resumen": "Qué pregunta el asistente, en qué momento y qué pasa con cada respuesta.",
     "minutos": 2,
     "acceso": "catalogo",
     "para": "ventas",
     "bloques": [
       {
         "tipo": "parrafo",
-        "texto": "En «Productos» › «Preguntas» armás lo que el asistente le pregunta al cliente mientras arma el pedido. Las opciones pueden cambiar según una respuesta anterior. Las preguntas no cambian el precio."
+        "texto": "En «Productos» › «Preguntas» armás lo que el asistente le pregunta al cliente y en qué momento: al empezar, al ver un producto, al armar el pedido o antes de cerrar. Las opciones pueden cambiar según una respuesta anterior. Las preguntas no cambian el precio."
       },
       {
         "tipo": "lista",
@@ -375,6 +375,10 @@
           "Por ejemplo: «¿Qué tela querés?» para tus sillones, con colores distintos según la tela.",
           "O «¿Querés agregar algo más al pedido?» en todos los pedidos."
         ]
+      },
+      {
+        "tipo": "parrafo",
+        "texto": "Para cada respuesta elegís qué le contesta (nada, un texto fijo o lo que escriba el asistente con la intención que le des, con una imagen si querés) y qué pasa después: sigue la charla, hace otra pregunta, muestra productos de una categoría, te pasa la charla a vos o le pone una etiqueta al chat."
       }
     ]
   },
