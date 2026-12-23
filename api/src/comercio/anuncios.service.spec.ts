@@ -252,7 +252,7 @@ describe('AnunciosService.asociar', () => {
     await expect(service.asociar('u-1', 'a-1', 'p-ajeno')).rejects.toThrow('no está en tu catálogo');
     expect(prisma.producto.findFirst).toHaveBeenCalledWith({
       where: { id: 'p-ajeno', userId: 'u-1', activo: true },
-      select: { id: true },
+      select: { suscripcion: true },
     });
     expect(prisma.anuncio.updateMany).not.toHaveBeenCalled();
   });
@@ -372,7 +372,7 @@ describe('AnunciosService.crear', () => {
 
   it('con el ID de Meta queda confirmado con el producto, sin chats todavía', async () => {
     const { service, prisma } = crear();
-    prisma.producto.findFirst.mockResolvedValue({ id: 'p-1' });
+    prisma.producto.findFirst.mockResolvedValue({ suscripcion: null });
     prisma.anuncio.create.mockResolvedValue(FILA);
 
     const anuncio = await service.crear('u-1', '120210000000000001', 'p-1', 'Promo\nrinconero');
@@ -401,9 +401,16 @@ describe('AnunciosService.crear', () => {
     expect(prisma.anuncio.create).not.toHaveBeenCalled();
   });
 
+  it('una suscripción no se elige: el asistente todavía no la ofrece', async () => {
+    const { service, prisma } = crear();
+    prisma.producto.findFirst.mockResolvedValue({ suscripcion: { frecuencia: 'mensual' } });
+    await expect(service.crear('u-1', 'fb.me/abc', 'p-1', null)).rejects.toThrow('suscripciones');
+    expect(prisma.anuncio.create).not.toHaveBeenCalled();
+  });
+
   it('uno que ya está en la lista no se duplica', async () => {
     const { service, prisma } = crear();
-    prisma.producto.findFirst.mockResolvedValue({ id: 'p-1' });
+    prisma.producto.findFirst.mockResolvedValue({ suscripcion: null });
     prisma.anuncio.create.mockRejectedValue(conflicto());
     await expect(service.crear('u-1', 'fb.me/abc', 'p-1', null)).rejects.toBeInstanceOf(ConflictException);
   });

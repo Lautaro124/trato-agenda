@@ -15,6 +15,7 @@ import {
   type ResultadoRecomendacion,
 } from './recomendaciones.rules.js';
 import { reservadasPorProducto } from './reservas.js';
+import { SOLO_PAGO_UNICO } from './suscripcion-producto.rules.js';
 
 const SELECCION = { recomendaciones: true, propiedades: true, sinCoincidencia: true } as const;
 
@@ -85,7 +86,7 @@ export class RecomendacionesService {
     const productos = new Map<string, ProductoParaRecomendar>();
     if (ids.size > 0) {
       const filas = await this.prisma.producto.findMany({
-        where: { userId, activo: true, id: { in: [...ids] } },
+        where: { userId, activo: true, id: { in: [...ids] }, ...SOLO_PAGO_UNICO },
         select: { id: true, nombre: true, stock: true, disponible: true, activo: true },
       });
       const reservadas = await reservadasPorProducto(this.prisma, filas.map((fila) => fila.id));

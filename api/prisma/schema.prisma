@@ -550,6 +550,10 @@ model Producto {
   /// o { modo: "precios", planes: [{ cuotas, totalCentavos }] }; null = en un pago.
   /// Reglas en comercio/condiciones-pago.rules.ts.
   cuotas     Json?
+  /// Servicio por suscripción: { frecuencia: "mensual", cobros: 6 | null,
+  /// diasPrueba: 7 | null }, y `precioCentavos` es el de cada cobro. Null = pago
+  /// único. Reglas en comercio/suscripcion-producto.rules.ts.
+  suscripcion Json?
 
   /// Importación rápida (LAU-31): de dónde salió el producto, como clave
   /// estable ("ml:MLA123", "web:<hash>"). Con ella reimportar el mismo enlace

@@ -19,6 +19,7 @@ import { mejorDescuento, type DescuentoAplicado } from './descuentos.rules.js';
 import { descuentosActivos } from './descuentos.types.js';
 import { EmbeddingsClient, literalVector } from './embeddings.client.js';
 import { reservadasPorProducto } from './reservas.js';
+import { SOLO_PAGO_UNICO } from './suscripcion-producto.rules.js';
 
 /** Productos que devuelve una búsqueda del asistente: los que entran en un mensaje de WhatsApp. */
 export const RESULTADOS_POR_BUSQUEDA = 8;
@@ -143,7 +144,8 @@ export function coincidenPorTexto(
  *   mi vieja que toma mate").
  *
  * Si OpenRouter no responde, la búsqueda sigue con las tres primeras. Todas
- * filtran por `userId` en SQL: nada de otro comercio puede aparecer.
+ * filtran por `userId` en SQL: nada de otro comercio puede aparecer. Las
+ * suscripciones tampoco salen: todavía no se pueden vender por el chat.
  */
 @Injectable()
 export class BusquedaService {
@@ -185,7 +187,7 @@ export class BusquedaService {
     const tokens = [texto, ...texto.split(' ')].map((token) => token.replace(/[¿?¡!,;:()"']/g, '')).filter(Boolean);
     const filas = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT p."id" FROM "Producto" p
-      WHERE p."userId" = ${userId} AND p."activo" AND lower(p."codigo") = ANY(${tokens})
+      WHERE p."userId" = ${userId} AND p."activo" AND p."suscripcion" IS NULL AND lower(p."codigo") = ANY(${tokens})
       LIMIT 5
     `;
     return filas.map((fila) => fila.id);
@@ -196,7 +198,7 @@ export class BusquedaService {
     if (!tsquery) return [];
     const filas = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT p."id" FROM "Producto" p
-      WHERE p."userId" = ${userId} AND p."activo"
+      WHERE p."userId" = ${userId} AND p."activo" AND p."suscripcion" IS NULL
         AND (${categoria}::text IS NULL OR lower(p."categoria") = lower(${categoria}::text))
         AND p."busqueda" @@ to_tsquery('spanish', ${tsquery})
       ORDER BY ts_rank_cd(p."busqueda", to_tsquery('spanish', ${tsquery})) DESC, p."id"
@@ -236,7 +238,7 @@ export class BusquedaService {
     if (palabras.length === 0) return [];
     const filas = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT p."id" FROM "Producto" p, unnest(${palabras}::text[]) AS palabra
-      WHERE p."userId" = ${userId} AND p."activo"
+      WHERE p."userId" = ${userId} AND p."activo" AND p."suscripcion" IS NULL
         AND (${categoria}::text IS NULL OR lower(p."categoria") = lower(${categoria}::text))
       GROUP BY p."id"
       HAVING max(word_similarity(palabra, p."textoBusqueda")) >= ${UMBRAL_TRIGRAMAS}
@@ -260,7 +262,7 @@ export class BusquedaService {
     // aproximado global filtrado después por userId devolvería de menos.
     const filas = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT p."id" FROM "Producto" p
-      WHERE p."userId" = ${userId} AND p."activo" AND p."embedding" IS NOT NULL
+      WHERE p."userId" = ${userId} AND p."activo" AND p."suscripcion" IS NULL AND p."embedding" IS NOT NULL
         AND (${categoria}::text IS NULL OR lower(p."categoria") = lower(${categoria}::text))
         AND (p."embedding" <=> ${literalVector(vector)}::vector) <= ${DISTANCIA_MAXIMA}
       ORDER BY p."embedding" <=> ${literalVector(vector)}::vector, p."id"
@@ -278,7 +280,7 @@ export class BusquedaService {
     if (ids.length === 0) return [];
     const [productos, descuentos, configPreguntas, promocionesCuotas] = await Promise.all([
       this.prisma.producto.findMany({
-        where: { id: { in: ids }, userId, activo: true },
+        where: { id: { in: ids }, userId, activo: true, ...SOLO_PAGO_UNICO },
         // Sólo si existe: los bytes nunca vienen en una búsqueda.
         include: { _count: { select: { imagenes: true } } },
       }),

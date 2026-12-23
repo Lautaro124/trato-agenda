@@ -14,6 +14,15 @@ import {
   type TipoDescuento,
 } from "@/lib/descuentos";
 import { armarCuotas, cuotasDesdeProducto, SeccionCuotas, type CuotasEnEdicion } from "@/components/productos/SeccionCuotas";
+import {
+  armarSuscripcion,
+  AvisoMercadoPago,
+  ElegirTipoDeCobro,
+  SeccionSuscripcion,
+  suscripcionDesdeProducto,
+  type SuscripcionEnEdicion,
+  useMercadoPago,
+} from "@/components/productos/SeccionSuscripcion";
 import { PreguntasDelProducto } from "@/components/productos/PreguntasDelProducto";
 import {
   centavosParaInput,
@@ -118,7 +127,8 @@ function armarDisponibilidad(
 
 /**
  * Alta o edición completa de un producto, en su propia pantalla
- * (/productos/nuevo o /productos/[id]): datos, fotos, precio, stock y descuento.
+ * (/productos/nuevo o /productos/[id]): datos, fotos y cómo se cobra. De pago
+ * único lleva stock, descuento y cuotas; por suscripción, cada cuánto se cobra.
  */
 export function EditorProducto({
   producto: productoInicial,
@@ -142,12 +152,19 @@ export function EditorProducto({
   const [nombre, setNombre] = useState(productoInicial?.nombre ?? "");
   const [categoria, setCategoria] = useState(productoInicial?.categoria ?? "");
   const [descripcion, setDescripcion] = useState(productoInicial?.descripcion ?? "");
+  const yaEsSuscripcion = productoInicial?.suscripcion != null;
+  const [esSuscripcion, setEsSuscripcion] = useState(yaEsSuscripcion);
+  const mercadoPago = useMercadoPago();
+  const mpSinConectar = mercadoPago !== null && mercadoPago !== "desconocido" && !mercadoPago.conectada;
+  const [suscripcion, setSuscripcion] = useState<SuscripcionEnEdicion>(() =>
+    suscripcionDesdeProducto(productoInicial?.suscripcion),
+  );
   const [moneda, setMoneda] = useState<Moneda>(productoInicial?.moneda ?? "ARS");
   const [cuotas, setCuotas] = useState<CuotasEnEdicion>(() => cuotasDesdeProducto(productoInicial?.cuotas));
   const [precio, setPrecio] = useState(productoInicial ? centavosParaInput(productoInicial.precioCentavos) : "");
   // Un producto existente sin cantidad es a demanda; uno nuevo arranca con stock.
   const [modoStock, setModoStock] = useState<ModoStock>(
-    productoInicial?.stock === null ? "demanda" : "stock",
+    productoInicial?.stock === null && !productoInicial.suscripcion ? "demanda" : "stock",
   );
   const [stock, setStock] = useState(textoDeNumero(productoInicial?.stock));
   const [plazoEntrega, setPlazoEntrega] = useState(
@@ -169,6 +186,8 @@ export function EditorProducto({
       nombre,
       categoria,
       descripcion,
+      esSuscripcion,
+      suscripcion,
       moneda,
       cuotas,
       precio,
@@ -193,6 +212,29 @@ export function EditorProducto({
     if (nombre.trim().length < 2) return "Poné el nombre del producto.";
     const precioCentavos = leerCentavos(precio);
     if (precioCentavos === null) return "Revisá el precio.";
+    const datos = {
+      codigo: codigo.trim(),
+      nombre: nombre.trim(),
+      categoria: categoria.trim() || null,
+      descripcion: descripcion.trim(),
+      precioCentavos,
+      disponible,
+    };
+    if (esSuscripcion) {
+      if (precioCentavos === 0) return "Poné el precio de cada cobro.";
+      const suscripcionArmada = armarSuscripcion(suscripcion);
+      if (typeof suscripcionArmada === "string") return suscripcionArmada;
+      return {
+        ...datos,
+        suscripcion: suscripcionArmada,
+        moneda: "ARS",
+        stock: null,
+        stockMinimo: null,
+        plazoEntregaDias: null,
+        cuotas: null,
+        descuento: null,
+      };
+    }
     const disponibilidad = armarDisponibilidad(modoStock, stock, stockMinimo, plazoEntrega);
     if (typeof disponibilidad === "string") return disponibilidad;
     const descuentoArmado = armarDescuento(descuento, precioCentavos);
@@ -200,15 +242,11 @@ export function EditorProducto({
     const cuotasArmadas = armarCuotas(cuotas, precioCentavos, moneda);
     if (typeof cuotasArmadas === "string") return cuotasArmadas;
     return {
-      codigo: codigo.trim(),
-      nombre: nombre.trim(),
-      categoria: categoria.trim() || null,
-      descripcion: descripcion.trim(),
+      ...datos,
+      ...disponibilidad,
+      suscripcion: null,
       moneda,
       cuotas: cuotasArmadas,
-      precioCentavos,
-      ...disponibilidad,
-      disponible,
       descuento: descuentoArmado,
     };
   };
@@ -260,7 +298,7 @@ export function EditorProducto({
       onCerrar={onCerrar}
       onGuardar={guardar}
     >
-      {/* En pantallas grandes, dos columnas: datos y fotos a la izquierda; precio, stock y descuento a la derecha. */}
+      {/* En pantallas grandes, dos columnas: datos y fotos a la izquierda; cómo se cobra a la derecha. */}
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start lg:gap-6">
         <div className="flex flex-col gap-4">
           <div className="grid gap-3 sm:grid-cols-[160px_1fr]">
@@ -331,136 +369,154 @@ export function EditorProducto({
         </div>
 
         <div className="flex flex-col gap-4">
-          <fieldset className="flex flex-col gap-3">
-            <legend className={LABEL}>Precio y stock</legend>
-            <div role="radiogroup" aria-label="Moneda del precio">
-              <span className={LABEL} aria-hidden="true">
-                Moneda
-              </span>
-              <div className="flex gap-1 rounded-md border border-line bg-sunken p-1">
-                {MONEDAS.map((opcion) => (
-                  <label
-                    key={opcion}
-                    className={cn(SEGMENTO, moneda === opcion ? "bg-card text-ink shadow-sm" : "text-ink-secondary")}
-                  >
-                    <input
-                      type="radio"
-                      name="moneda-producto"
-                      value={opcion}
-                      checked={moneda === opcion}
-                      onChange={() => setMoneda(opcion)}
-                      className="sr-only"
-                    />
-                    {NOMBRE_MONEDA[opcion]}
-                  </label>
-                ))}
-              </div>
-              {moneda === "USD" && (
-                <p className="mt-1.5 text-[12.5px] text-muted">
-                  El asistente lo ofrece en dólares y esos pedidos se cobran a mano: Mercado Pago cobra en pesos, por eso no hay cuotas.
-                </p>
-              )}
-            </div>
-            <div className="grid gap-3 rounded-md bg-sunken p-3 sm:grid-cols-2">
-              <div role="radiogroup" aria-label="Disponibilidad" className="sm:col-span-2">
-                <span className={LABEL} aria-hidden="true">
-                  Disponibilidad
-                </span>
-                <div className="flex gap-1 rounded-md border border-line bg-card p-1">
-                  {MODOS_STOCK.map(({ modo, etiqueta }) => (
-                    <label
-                      key={modo}
-                      className={cn(SEGMENTO, "relative", modoStock === modo ? "bg-sunken text-ink shadow-sm" : "text-ink-secondary")}
-                    >
-                      <input
-                        type="radio"
-                        name="modo-stock-producto"
-                        value={modo}
-                        checked={modoStock === modo}
-                        onChange={() => setModoStock(modo)}
-                        className="absolute inset-0 m-0 cursor-pointer opacity-0"
-                      />
-                      {etiqueta}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label htmlFor={`${idCampos}-precio`} className={LABEL}>
-                  Precio
-                </label>
-                <div className="flex items-center gap-2">
-                  <span className="text-[13px] text-muted">{moneda === "USD" ? "US$" : "$"}</span>
-                  <CampoNumero
-                    id={`${idCampos}-precio`}
-                    decimales
-                    value={precio}
-                    placeholder="0"
-                    onValueChange={setPrecio}
-                    className={INPUT}
-                  />
-                </div>
-              </div>
-              {modoStock === "demanda" ? (
-                <div>
-                  <label htmlFor={`${idCampos}-plazo`} className={LABEL}>
-                    Tiempo de entrega <span className="font-normal text-muted">(días)</span>
-                  </label>
-                  <input
-                    id={`${idCampos}-plazo`}
-                    inputMode="numeric"
-                    value={plazoEntrega}
-                    placeholder="Ej. 7"
-                    aria-describedby={`${idCampos}-plazo-ayuda`}
-                    onChange={(e) => setPlazoEntrega(e.target.value)}
-                    className={INPUT}
-                  />
-                </div>
-              ) : (
-                <div>
-                  <label htmlFor={`${idCampos}-stock`} className={LABEL}>
-                    Stock (unidades)
-                  </label>
-                  <CampoNumero
-                    id={`${idCampos}-stock`}
-                    value={stock}
-                    placeholder="0"
-                    onValueChange={setStock}
-                    className={INPUT}
-                  />
-                </div>
-              )}
-              {modoStock === "demanda" ? (
-                <p id={`${idCampos}-plazo-ayuda`} className="text-[12.5px] text-muted sm:col-span-2">
-                  Lo preparás cuando te lo piden: el asistente le avisa al cliente en cuántos días se entrega.
-                </p>
-              ) : (
-                <div className="sm:col-span-2">
-                  <label htmlFor={`${idCampos}-minimo`} className={LABEL}>
-                    Avisarme cuando queden menos de <span className="font-normal text-muted">(unidades)</span>
-                  </label>
-                  <CampoNumero
-                    id={`${idCampos}-minimo`}
-                    value={stockMinimo}
-                    placeholder="Opcional"
-                    onValueChange={setStockMinimo}
-                    className={INPUT}
-                  />
-                </div>
-              )}
-            </div>
-          </fieldset>
-
-          <SeccionDescuento
-            descuento={descuento}
-            moneda={moneda}
-            precioCentavos={leerCentavos(precio)}
-            onCambio={(cambios) => setDescuento((actual) => ({ ...actual, ...cambios }))}
+          <ElegirTipoDeCobro
+            esSuscripcion={esSuscripcion}
+            suscripcionBloqueada={!yaEsSuscripcion && (mercadoPago === null || mpSinConectar)}
+            onCambio={setEsSuscripcion}
           />
+          {mpSinConectar && <AvisoMercadoPago disponible={mercadoPago.disponible} yaEsSuscripcion={yaEsSuscripcion} />}
+          {esSuscripcion && (
+            <SeccionSuscripcion
+              suscripcion={suscripcion}
+              precio={precio}
+              onPrecio={setPrecio}
+              onCambio={(cambios) => setSuscripcion((actual) => ({ ...actual, ...cambios }))}
+            />
+          )}
+          {!esSuscripcion && (
+            <>
+              <fieldset className="flex flex-col gap-3">
+                <legend className={LABEL}>Precio y stock</legend>
+                <div role="radiogroup" aria-label="Moneda del precio">
+                  <span className={LABEL} aria-hidden="true">
+                    Moneda
+                  </span>
+                  <div className="flex gap-1 rounded-md border border-line bg-sunken p-1">
+                    {MONEDAS.map((opcion) => (
+                      <label
+                        key={opcion}
+                        className={cn(SEGMENTO, moneda === opcion ? "bg-card text-ink shadow-sm" : "text-ink-secondary")}
+                      >
+                        <input
+                          type="radio"
+                          name="moneda-producto"
+                          value={opcion}
+                          checked={moneda === opcion}
+                          onChange={() => setMoneda(opcion)}
+                          className="sr-only"
+                        />
+                        {NOMBRE_MONEDA[opcion]}
+                      </label>
+                    ))}
+                  </div>
+                  {moneda === "USD" && (
+                    <p className="mt-1.5 text-[12.5px] text-muted">
+                      El asistente lo ofrece en dólares y esos pedidos se cobran a mano: Mercado Pago cobra en pesos, por eso no hay cuotas.
+                    </p>
+                  )}
+                </div>
+                <div className="grid gap-3 rounded-md bg-sunken p-3 sm:grid-cols-2">
+                  <div role="radiogroup" aria-label="Disponibilidad" className="sm:col-span-2">
+                    <span className={LABEL} aria-hidden="true">
+                      Disponibilidad
+                    </span>
+                    <div className="flex gap-1 rounded-md border border-line bg-card p-1">
+                      {MODOS_STOCK.map(({ modo, etiqueta }) => (
+                        <label
+                          key={modo}
+                          className={cn(SEGMENTO, "relative", modoStock === modo ? "bg-sunken text-ink shadow-sm" : "text-ink-secondary")}
+                        >
+                          <input
+                            type="radio"
+                            name="modo-stock-producto"
+                            value={modo}
+                            checked={modoStock === modo}
+                            onChange={() => setModoStock(modo)}
+                            className="absolute inset-0 m-0 cursor-pointer opacity-0"
+                          />
+                          {etiqueta}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor={`${idCampos}-precio`} className={LABEL}>
+                      Precio
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] text-muted">{moneda === "USD" ? "US$" : "$"}</span>
+                      <CampoNumero
+                        id={`${idCampos}-precio`}
+                        decimales
+                        value={precio}
+                        placeholder="0"
+                        onValueChange={setPrecio}
+                        className={INPUT}
+                      />
+                    </div>
+                  </div>
+                  {modoStock === "demanda" ? (
+                    <div>
+                      <label htmlFor={`${idCampos}-plazo`} className={LABEL}>
+                        Tiempo de entrega <span className="font-normal text-muted">(días)</span>
+                      </label>
+                      <input
+                        id={`${idCampos}-plazo`}
+                        inputMode="numeric"
+                        value={plazoEntrega}
+                        placeholder="Ej. 7"
+                        aria-describedby={`${idCampos}-plazo-ayuda`}
+                        onChange={(e) => setPlazoEntrega(e.target.value)}
+                        className={INPUT}
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label htmlFor={`${idCampos}-stock`} className={LABEL}>
+                        Stock (unidades)
+                      </label>
+                      <CampoNumero
+                        id={`${idCampos}-stock`}
+                        value={stock}
+                        placeholder="0"
+                        onValueChange={setStock}
+                        className={INPUT}
+                      />
+                    </div>
+                  )}
+                  {modoStock === "demanda" ? (
+                    <p id={`${idCampos}-plazo-ayuda`} className="text-[12.5px] text-muted sm:col-span-2">
+                      Lo preparás cuando te lo piden: el asistente le avisa al cliente en cuántos días se entrega.
+                    </p>
+                  ) : (
+                    <div className="sm:col-span-2">
+                      <label htmlFor={`${idCampos}-minimo`} className={LABEL}>
+                        Avisarme cuando queden menos de <span className="font-normal text-muted">(unidades)</span>
+                      </label>
+                      <CampoNumero
+                        id={`${idCampos}-minimo`}
+                        value={stockMinimo}
+                        placeholder="Opcional"
+                        onValueChange={setStockMinimo}
+                        className={INPUT}
+                      />
+                    </div>
+                  )}
+                </div>
+              </fieldset>
+
+              <SeccionDescuento
+                descuento={descuento}
+                moneda={moneda}
+                precioCentavos={leerCentavos(precio)}
+                onCambio={(cambios) => setDescuento((actual) => ({ ...actual, ...cambios }))}
+              />
+            </>
+          )}
         </div>
       </div>
 
-      {moneda === "ARS" && (
+      {!esSuscripcion && moneda === "ARS" && (
         <SeccionCuotas
           cuotas={cuotas}
           baseCentavos={precioConDescuento}

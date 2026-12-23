@@ -18,6 +18,7 @@ import { DecisionesClient } from './decisiones.client.js';
 import { LARGO_MAX_ESTADO, MAX_OPCIONES_DECISION } from './sugerencias.rules.js';
 import { procesarImagen } from './imagenes.rules.js';
 import { VisionClient } from './vision.client.js';
+import { SOLO_PAGO_UNICO } from './suscripcion-producto.rules.js';
 
 /** Lo que ve el dueño de un anuncio en el panel: sin los bytes de la miniatura. */
 export type AnuncioPublico = {
@@ -272,7 +273,7 @@ export class AnunciosService {
     if (estados.length === 0 || !this.decisiones.configurado) return null;
     try {
       let candidatos = await this.prisma.producto.findMany({
-        where: { userId, activo: true },
+        where: { userId, activo: true, ...SOLO_PAGO_UNICO },
         select: { id: true, nombre: true, descripcion: true },
         orderBy: { id: 'asc' },
         take: MAX_OPCIONES_DECISION + 1,
@@ -356,9 +357,12 @@ export class AnunciosService {
   private async validarProducto(userId: string, productoId: string): Promise<void> {
     const producto = await this.prisma.producto.findFirst({
       where: { id: productoId, userId, activo: true },
-      select: { id: true },
+      select: { suscripcion: true },
     });
     if (!producto) throw new UnprocessableEntityException('Ese producto no está en tu catálogo.');
+    if (producto.suscripcion !== null) {
+      throw new UnprocessableEntityException('El asistente todavía no ofrece suscripciones: elegí un producto de pago único.');
+    }
   }
 
   /** El dueño elige el producto del anuncio (`null`: el anuncio no es de un producto). */

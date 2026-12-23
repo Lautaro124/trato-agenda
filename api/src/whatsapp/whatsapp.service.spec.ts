@@ -32,6 +32,7 @@ import { CanalesWhatsapp } from './proveedor/canales.service.js';
 import { huella, PREFIJO_CITA } from './mensajes-citados.js';
 import type { ContenidoEntrante, ContenidoSaliente, EntranteCanal, MediaEntrante, SesionCanal } from './proveedor/proveedor.js';
 import type { HorarioAtencionService } from '../horario-atencion/horario-atencion.service.js';
+import { SOLO_PAGO_UNICO } from '../comercio/suscripcion-producto.rules.js';
 
 // sharp corre fuera del event loop y no se lleva con los timers falsos: la imagen pasa tal cual.
 vi.mock('../comercio/imagenes.rules.js', async (original) => ({
@@ -703,7 +704,7 @@ describe('WhatsappService — mensajes de clientes', () => {
     await recibirMensaje(service, socketDeChat(), 'hola', 'm-1');
     await vi.runAllTimersAsync();
 
-    expect(prisma.producto.count).toHaveBeenCalledWith({ where: { userId: 'user-1', activo: true }, take: 1 });
+    expect(prisma.producto.count).toHaveBeenCalledWith({ where: { userId: 'user-1', activo: true, ...SOLO_PAGO_UNICO }, take: 1 });
     expect(conversationService.responder).toHaveBeenCalled();
   });
 

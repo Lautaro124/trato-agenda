@@ -3,7 +3,7 @@
  * trigramas, la búsqueda vectorial y el upsert de la importación son SQL que
  * un Prisma de mentira no prueba. Ver test/base-de-prueba.ts.
  */
-import { ConflictException } from '@nestjs/common';
+import { UnprocessableEntityException, BadRequestException, ConflictException } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { User } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -108,7 +108,7 @@ describe.skipIf(!hayBaseDePrueba)('catálogo (Postgres real)', () => {
       expect(sin.productos.map((producto) => producto.codigo)).toEqual(['BOMB-01', 'REM-01-L']);
       const bajo = await productos.listar(dueno.id, { estado: 'bajo' });
       expect(bajo.productos.map((producto) => producto.codigo)).toEqual(['BUZO-01']);
-      expect(await productos.resumen(dueno.id)).toEqual({ total: 5, stockBajo: 1, sinStock: 2 });
+      expect(await productos.resumen(dueno.id)).toEqual({ total: 5, suscripciones: 0, stockBajo: 1, sinStock: 2 });
 
       const porPrecio = await productos.listar(dueno.id, { orden: 'precio' });
       expect(porPrecio.productos.map((producto) => producto.codigo)).toEqual(['BOMB-01', 'MATE-01', 'REM-01-L', 'REM-01-M', 'BUZO-01']);
@@ -192,6 +192,96 @@ describe.skipIf(!hayBaseDePrueba)('catálogo (Postgres real)', () => {
       expect(otraVez).toMatchObject({ moneda: 'ARS', descuento: { tipo: 'porcentaje' } });
 
       await productos.eliminar(dueno.id, creado.id);
+    });
+
+    describe('suscripciones', () => {
+      const dto = { codigo: 'PILA-SUS', nombre: 'Clases de pilates', precioCentavos: 4_500_000 };
+      const suscripcion = { frecuencia: 'mensual', cobros: null, diasPrueba: 7 };
+      const conectarMp = (userId: string) =>
+        prisma.cuentaMercadoPago.create({
+          data: { userId, mpUserId: '1', accessToken: 'cifrado', refreshToken: 'cifrado', expiraAt: new Date('2100-01-01') },
+        });
+
+      beforeAll(() => conectarMp(dueno.id));
+      afterAll(() => prisma.cuentaMercadoPago.deleteMany({ where: { userId: dueno.id } }));
+
+      it('sin Mercado Pago conectado no se crea ni se convierte; la que ya existía se sigue editando', async () => {
+        // La cuenta de otro comercio no alcanza: `dueno` la tiene conectada.
+        await expect(productos.crear(otroDueno.id, { ...dto, suscripcion })).rejects.toBeInstanceOf(UnprocessableEntityException);
+        expect(await prisma.producto.count({ where: { userId: otroDueno.id, codigo: dto.codigo } })).toBe(0);
+
+        const creado = await productos.crear(otroDueno.id, { ...dto, stock: 3 });
+        try {
+          await expect(productos.actualizar(otroDueno.id, creado.id, { ...dto, suscripcion })).rejects.toBeInstanceOf(UnprocessableEntityException);
+          expect(await productos.obtener(otroDueno.id, creado.id)).toMatchObject({ suscripcion: null, stock: 3 });
+
+          await conectarMp(otroDueno.id);
+          await productos.actualizar(otroDueno.id, creado.id, { ...dto, suscripcion });
+          await prisma.cuentaMercadoPago.deleteMany({ where: { userId: otroDueno.id } });
+          expect(await productos.actualizar(otroDueno.id, creado.id, { ...dto, nombre: 'Pilates', suscripcion })).toMatchObject({ nombre: 'Pilates', suscripcion });
+        } finally {
+          await prisma.cuentaMercadoPago.deleteMany({ where: { userId: otroDueno.id } });
+          await prisma.producto.delete({ where: { id: creado.id } });
+        }
+      });
+
+      it('un producto pasa a suscripción sin arrastrar stock, cuotas ni descuento, y vuelve a pago único', async () => {
+        const creado = await productos.crear(dueno.id, {
+          ...dto,
+          stock: 3,
+          stockMinimo: 5,
+          descuento: { tipo: 'porcentaje', valor: 10 },
+          cuotas: { modo: 'recargo', recargoPorcentaje: 0, planes: [3] },
+        });
+        expect(creado.suscripcion).toBeNull();
+        const promo = await prisma.descuento.create({ data: { userId: dueno.id, tipo: 'porcentaje', valor: 20 } });
+        try {
+          const comoSuscripcion = await productos.actualizar(dueno.id, creado.id, { ...dto, suscripcion });
+          // La promo de todo el catálogo tampoco le toca.
+          expect(comoSuscripcion).toMatchObject({
+            suscripcion, stock: null, stockMinimo: null, cuotas: null, descuento: null, descuentoAplicado: null, precioFinalCentavos: 4_500_000,
+          });
+
+          // Un cliente que no la manda no la toca, y se sigue validando con ella.
+          expect(await productos.actualizar(dueno.id, creado.id, { ...dto, nombre: 'Pilates' })).toMatchObject({ nombre: 'Pilates', suscripcion });
+          await expect(productos.actualizar(dueno.id, creado.id, { ...dto, stock: 2 })).rejects.toBeInstanceOf(BadRequestException);
+          await expect(productos.actualizar(dueno.id, creado.id, { ...dto, moneda: 'USD' })).rejects.toBeInstanceOf(BadRequestException);
+          await expect(productos.actualizarStock(dueno.id, creado.id, { stock: 2 })).rejects.toBeInstanceOf(BadRequestException);
+
+          expect(await productos.actualizar(dueno.id, creado.id, { ...dto, stock: 2, suscripcion: null })).toMatchObject({ suscripcion: null, stock: 2 });
+        } finally {
+          await prisma.descuento.delete({ where: { id: promo.id } });
+          await productos.eliminar(dueno.id, creado.id);
+        }
+      });
+
+      it('se filtra y se cuenta aparte, no entra en "sin stock", el asistente no la encuentra y la planilla no la pisa', async () => {
+        const creado = await productos.crear(dueno.id, { ...dto, disponible: false, suscripcion });
+        await indexador.esperar();
+        await indexador.pasada();
+        try {
+          const codigos = async (query: Parameters<typeof productos.listar>[1]) =>
+            (await productos.listar(dueno.id, query)).productos.map((producto) => producto.codigo);
+          expect(await codigos({ tipo: 'suscripcion' })).toEqual(['PILA-SUS']);
+          expect(await codigos({ tipo: 'unico' })).not.toContain('PILA-SUS');
+          expect(await codigos({ estado: 'sin' })).not.toContain('PILA-SUS');
+          expect(await productos.resumen(dueno.id)).toMatchObject({ suscripciones: 1, sinStock: 2 });
+
+          for (const consulta of ['PILA-SUS', 'clases de pilates', 'pilatez']) {
+            expect((await busqueda.buscar(dueno.id, consulta)).map((producto) => producto.codigo)).not.toContain('PILA-SUS');
+          }
+
+          const resumen = await productos.importar(dueno.id, [{ codigo: 'PILA-SUS', nombre: 'Pilates', precio: '10', stock: '4' }], true);
+          expect(resumen).toMatchObject({ nuevos: 0, actualizados: 0, totalErrores: 1 });
+          expect(await productos.obtener(dueno.id, creado.id)).toMatchObject({ suscripcion, stock: null, precioCentavos: 4_500_000 });
+        } finally {
+          await productos.eliminar(dueno.id, creado.id);
+        }
+        // Dada de baja, la planilla la trae de vuelta como un producto común.
+        await productos.importar(dueno.id, [{ codigo: 'PILA-SUS', nombre: 'Pilates', precio: '10', stock: '4' }], true);
+        expect(await productos.obtener(dueno.id, creado.id)).toMatchObject({ suscripcion: null, stock: 4 });
+        await productos.eliminar(dueno.id, creado.id);
+      });
     });
 
     it('guarda las cuotas validadas contra el precio, la importación no las pisa y null las borra', async () => {

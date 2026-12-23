@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { descripcionDescuento, origenDescuento } from "@/lib/descuentos";
 import { urlImagenProducto } from "@/lib/imagenes";
 import { etiquetaStock, formatearMonto, unidades, type Producto } from "@/lib/productos";
+import { condicionesDe, periodoDe } from "@/lib/suscripcion-producto";
 
 /** Cuánto queda a la vista el "Guardado" después de guardar. */
 const MS_AVISO_GUARDADO = 3000;
@@ -38,6 +39,14 @@ const ICONO = {
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7v5l3 2" />
+    </svg>
+  ),
+  repetir: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="m17 2 4 4-4 4" />
+      <path d="M3 11V9a3 3 0 0 1 3-3h15" />
+      <path d="m7 22-4-4 4-4" />
+      <path d="M21 13v2a3 3 0 0 1-3 3H3" />
     </svg>
   ),
   check: (
@@ -73,6 +82,15 @@ const COLOR_ESTADO = {
 } as const;
 
 function LineaStock({ producto, compacta = false }: Readonly<{ producto: Producto; compacta?: boolean }>) {
+  // Una suscripción no tiene stock: en su lugar, que el asistente todavía no la vende.
+  if (producto.suscripcion) {
+    return (
+      <span className={cn("flex items-center gap-1.5 font-semibold text-ink-secondary", compacta ? "text-[12.5px]" : "text-[13px]")}>
+        <span aria-hidden className="size-2 flex-none rounded-full bg-muted" />
+        Todavía no se ofrece por chat
+      </span>
+    );
+  }
   const estado = estadoDeStock(producto);
   const color = estado.demanda ? { texto: "text-[var(--color-semantic-info-text)]", punto: "" } : COLOR_ESTADO[estado.tono];
   return (
@@ -92,7 +110,7 @@ function textoCuotas(cuotas: Producto["cuotas"]): string | null {
   return cuotas.modo === "recargo" && cuotas.recargoPorcentaje === 0 ? `${maximo} cuotas sin interés` : `Hasta ${maximo} cuotas`;
 }
 
-/** Precio final grande; con descuento, el de lista tachado al lado. */
+/** Precio final grande; con descuento, el de lista tachado al lado; en una suscripción, cada cuánto se cobra. */
 function Precio({ producto, compacto = false }: Readonly<{ producto: Producto; compacto?: boolean }>) {
   const conDescuento = producto.descuentoAplicado !== null && producto.precioFinalCentavos !== producto.precioCentavos;
   return (
@@ -106,6 +124,11 @@ function Precio({ producto, compacto = false }: Readonly<{ producto: Producto; c
       >
         {formatearMonto(conDescuento ? producto.precioFinalCentavos : producto.precioCentavos, producto.moneda)}
       </span>
+      {producto.suscripcion && (
+        <span className={cn("font-semibold text-ink-secondary", compacto ? "text-[12.5px]" : "text-[13px]")}>
+          {periodoDe(producto.suscripcion.frecuencia)}
+        </span>
+      )}
       {conDescuento && (
         <span className="text-[12.5px] text-ink-secondary line-through">
           {formatearMonto(producto.precioCentavos, producto.moneda)}
@@ -136,7 +159,8 @@ function Foto({ producto, className }: Readonly<{ producto: Producto; className:
 
 /**
  * Un producto del catálogo, como tarjeta o como fila. "Precio y stock" abre
- * un modal para cambiarlos sin entrar a la pantalla del producto.
+ * un modal para cambiarlos sin entrar a la pantalla del producto; una
+ * suscripción se edita siempre en su pantalla.
  */
 export function FilaProducto({
   producto,
@@ -169,16 +193,29 @@ export function FilaProducto({
   const aplicado = producto.descuentoAplicado;
   const propioInactivo = !aplicado && producto.descuento;
   const cuotas = textoCuotas(producto.cuotas);
-  const sinStock = etiquetaStock(producto).tono === "danger";
+  const { suscripcion } = producto;
+  const sinStock = !suscripcion && etiquetaStock(producto).tono === "danger";
+  // El asistente no la ofrece: no hay nada que preparar.
+  const preparando = !producto.indexado && !suscripcion;
 
-  const botonEdicion = (
+  const botonEdicion = suscripcion ? (
+    <Button
+      variant="secondary"
+      size="sm"
+      onClick={onEditar}
+      aria-label={`Editar suscripción de ${producto.nombre}`}
+      className={cn("min-h-10", vista === "tarjetas" ? "min-w-0 flex-1" : "min-w-[140px]")}
+    >
+      Editar suscripción
+    </Button>
+  ) : (
     <Button
       variant="secondary"
       size="sm"
       aria-haspopup="dialog"
       onClick={() => setEditando(true)}
       aria-label={`Precio y stock de ${producto.nombre}`}
-      className={cn("min-h-10", vista === "tarjetas" && "min-w-0 flex-1")}
+      className={cn("min-h-10", vista === "tarjetas" ? "min-w-0 flex-1" : "min-w-[140px]")}
     >
       {sinStock && producto.stock !== null ? "Reponer stock" : "Precio y stock"}
     </Button>
@@ -218,7 +255,8 @@ export function FilaProducto({
                 {producto.codigo}
                 {producto.categoria ? ` · ${producto.categoria}` : ""}
                 {aplicado && <span className="font-bold text-primary-active"> · {aplicado.etiqueta}</span>}
-                {!producto.indexado && " · preparándolo para el asistente…"}
+                {suscripcion && <span className="font-bold text-primary-active"> · Suscripción {suscripcion.frecuencia}</span>}
+                {preparando && " · preparándolo para el asistente…"}
               </p>
             </div>
           </div>
@@ -244,6 +282,12 @@ export function FilaProducto({
       <div className="relative">
         <Foto producto={producto} className={cn("aspect-[4/3] w-full", sinStock && "opacity-60")} />
         <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+          {suscripcion && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-card px-2 py-0.5 text-xs leading-[1.4] font-semibold text-primary-active shadow-sm">
+              {ICONO.repetir}
+              Suscripción {suscripcion.frecuencia}
+            </span>
+          )}
           {aplicado && (
             <span className="rounded-full bg-primary px-2 py-0.5 text-xs leading-[1.4] font-semibold text-primary-on">
               {descripcionDescuento(aplicado)}
@@ -264,6 +308,7 @@ export function FilaProducto({
         {producto.descripcion && <p className="line-clamp-2 text-[13px] leading-[1.5] text-ink-secondary">{producto.descripcion}</p>}
         <div className="mt-auto flex flex-col gap-2 pt-1">
           <Precio producto={producto} />
+          {suscripcion && <span className="text-[12.5px] text-ink-secondary">{condicionesDe(suscripcion)}</span>}
           {aplicado && <span className="text-[12px] text-ink-secondary">{origenDescuento(aplicado)}</span>}
           {propioInactivo && (
             <span className="self-start">
@@ -271,7 +316,7 @@ export function FilaProducto({
             </span>
           )}
           <LineaStock producto={producto} />
-          {!producto.indexado && (
+          {preparando && (
             <span className="self-start">
               <Badge tone="neutral">Preparándolo para el asistente…</Badge>
             </span>

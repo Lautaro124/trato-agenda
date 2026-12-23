@@ -23,7 +23,7 @@ export function ColumnaVentas() {
   const [condiciones, setCondiciones] = useState<CondicionesPago | null>(null);
 
   useEffect(() => {
-    listarProductos({})
+    listarProductos({ tipo: "unico" })
       .then((listado) => setProductos(listado.total))
       .catch(() => setProductos(null));
     apiFetch("/whatsapp/status")

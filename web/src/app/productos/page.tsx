@@ -39,7 +39,11 @@ const ORDENES: { valor: OrdenProductos; texto: string }[] = [
   { valor: "stock", texto: "Menos stock" },
 ];
 
-const SIN_RESULTADOS: Record<EstadoStock, string> = {
+/** Los recuadros de arriba: por estado del stock o sólo las suscripciones. */
+type FiltroCatalogo = EstadoStock | "suscripciones";
+
+const SIN_RESULTADOS: Record<FiltroCatalogo, string> = {
+  suscripciones: "Todavía no tenés suscripciones.",
   bajo: "No hay productos con stock bajo.",
   sin: "No hay productos sin stock.",
 };
@@ -85,7 +89,7 @@ function Catalogo() {
   const [consulta, setConsulta] = useState("");
   const [consultaAplicada, setConsultaAplicada] = useState("");
   const [categoria, setCategoria] = useState("");
-  const [estado, setEstado] = useState<EstadoStock | null>(null);
+  const [estado, setEstado] = useState<FiltroCatalogo | null>(null);
   const [orden, setOrden] = useState<OrdenProductos>("nombre");
   const [vista, setVista] = useState<VistaCatalogo>(vistaGuardada);
   const [resumen, setResumen] = useState<ResumenCatalogo | null>(null);
@@ -112,7 +116,8 @@ function Catalogo() {
 
   useEffect(() => {
     const ctrl = { cancelado: false };
-    listarProductos({ q: consultaAplicada, categoria, pagina, estado, orden })
+    const filtro = estado === "suscripciones" ? { tipo: "suscripcion" as const } : { estado };
+    listarProductos({ q: consultaAplicada, categoria, pagina, orden, ...filtro })
       .then((datos) => {
         if (ctrl.cancelado) return;
         setListado(datos);
@@ -154,7 +159,7 @@ function Catalogo() {
     }
   };
 
-  const filtrar = (cambio: { estado?: EstadoStock | null; categoria?: string }) => {
+  const filtrar = (cambio: { estado?: FiltroCatalogo | null; categoria?: string }) => {
     if (cambio.estado !== undefined) setEstado(cambio.estado);
     if (cambio.categoria !== undefined) setCategoria(cambio.categoria);
     setPagina(1);
@@ -178,8 +183,9 @@ function Catalogo() {
 
   const totalPaginas = listado ? Math.max(1, Math.ceil(listado.total / listado.porPagina)) : 1;
   const catalogoVacio = listado !== null && listado.total === 0 && !consultaAplicada && !categoria && !estado;
-  const tarjetasEstado: { id: EstadoStock | null; texto: string; cantidad: number | undefined; punto: string }[] = [
+  const tarjetasEstado: { id: FiltroCatalogo | null; texto: string; cantidad: number | undefined; punto: string }[] = [
     { id: null, texto: "Todos", cantidad: resumen?.total, punto: "bg-muted" },
+    { id: "suscripciones", texto: "Suscripciones", cantidad: resumen?.suscripciones, punto: "bg-primary" },
     { id: "bajo", texto: "Stock bajo", cantidad: resumen?.stockBajo, punto: "bg-warning" },
     { id: "sin", texto: "Sin stock", cantidad: resumen?.sinStock, punto: "bg-danger" },
   ];
@@ -217,8 +223,8 @@ function Catalogo() {
         </div>
 
         {!catalogoVacio && (
-          <fieldset className="m-0 grid min-w-0 grid-cols-3 gap-3 border-0 p-0">
-            <legend className="sr-only">Filtrar por estado del stock</legend>
+          <fieldset className="m-0 grid min-w-0 grid-cols-2 gap-3 md:grid-cols-4 border-0 p-0">
+            <legend className="sr-only">Filtrar el catálogo</legend>
             {tarjetasEstado.map((t) => {
               const activa = estado === t.id;
               return (
