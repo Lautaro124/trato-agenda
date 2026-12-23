@@ -153,7 +153,8 @@ function Preguntas() {
     const hasta = desde + delta;
     const vecina = preguntas[hasta];
     if (!vecina || vecina.momento !== preguntas[desde].momento) return;
-    const copia = [...preguntas];
+    const previas = preguntas;
+    const copia = [...previas];
     [copia[desde], copia[hasta]] = [copia[hasta], copia[desde]];
     const [primera, segunda] = delta === 1 ? [vecina, preguntas[desde]] : [preguntas[desde], vecina];
     if (primera.dependeDe?.preguntaId === segunda.id) {
@@ -162,7 +163,7 @@ function Preguntas() {
     }
     // Se ve al instante; si no se pudo guardar, vuelve a como estaba.
     setPreguntas(copia);
-    if (!(await guardarLista(copia))) setPreguntas(preguntas);
+    if (!(await guardarLista(copia))) setPreguntas(previas);
   };
 
   if (edicion) {

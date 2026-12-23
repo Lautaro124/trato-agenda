@@ -22,6 +22,7 @@ import {
 import { QuePasa, resumenDeReaccion, type OpcionesDeAccion } from "./QuePasa";
 import { SEGMENTO } from "./segmento";
 import { SlotImagen } from "./SlotImagen";
+import { useFocoAlAbrir } from "./useFocoAlAbrir";
 
 export type ProductoElegible = { id: string; nombre: string };
 
@@ -143,6 +144,7 @@ function FilaOpcion({
   onOtra: () => void;
 }>) {
   const id = useId();
+  const campoNombre = useFocoAlAbrir(abierta && enfocar);
   const nombre = opcion.texto.trim() || "Opción sin nombre";
   return (
     <li className={cn("rounded-md border", abierta ? "border-line-strong" : "border-line")}>
@@ -172,10 +174,10 @@ function FilaOpcion({
                 Opción
               </label>
               <input
+                ref={campoNombre}
                 id={`${id}-nombre`}
                 value={opcion.texto}
                 maxLength={LARGOS.opcion}
-                autoFocus={enfocar}
                 onChange={(e) => onCambio({ ...opcion, texto: e.target.value })}
                 onKeyDown={(e) => {
                   if (e.key !== "Enter" || !opcion.texto.trim()) return;
@@ -240,6 +242,7 @@ export function EditorPregunta({
   const [abierta, setAbierta] = useState<string | null>(() => pregunta.opciones.find((opcion) => !opcion.texto)?.id ?? null);
   const [agregada, setAgregada] = useState<string | null>(null);
   const [nacioVacia] = useState(!pregunta.texto);
+  const campoTexto = useFocoAlAbrir(nacioVacia);
   const cambiar = (cambios: Partial<PreguntaPedido>) => onCambio({ ...pregunta, ...cambios });
 
   const posibles = posiblesAnteriores(pregunta, todas);
@@ -290,11 +293,11 @@ export function EditorPregunta({
               Qué pregunta
             </label>
             <input
+              ref={campoTexto}
               id={`${id}-texto`}
               value={pregunta.texto}
               maxLength={LARGOS.texto}
               placeholder="¿Qué color querés?"
-              autoFocus={nacioVacia}
               onChange={(e) => cambiar({ texto: e.target.value })}
               className={cn(INPUT, "font-semibold")}
             />
@@ -311,7 +314,7 @@ export function EditorPregunta({
             {MOMENTOS.map((momento) => {
               const antes = padre !== undefined && MOMENTOS.findIndex((m) => m.id === padre.momento) > MOMENTOS.findIndex((m) => m.id === momento.id);
               return (
-                <label key={momento.id} className={cn(SEGMENTO, "py-3 has-disabled:cursor-not-allowed has-disabled:opacity-50")}>
+                <label key={momento.id} className={cn(SEGMENTO, "flex-col items-start! gap-0.5! py-3 has-disabled:cursor-not-allowed has-disabled:opacity-50")}>
                   <input
                     type="radio"
                     name={`${id}-momento`}
@@ -320,10 +323,8 @@ export function EditorPregunta({
                     onChange={() => cambiar({ momento: momento.id })}
                     className="sr-only"
                   />
-                  <span className="flex flex-col gap-0.5">
-                    <span>{momento.titulo}</span>
-                    <span className="text-[13px] leading-[1.4] font-normal text-ink-secondary">{momento.ayuda}</span>
-                  </span>
+                  {momento.titulo}
+                  <span className="text-[13px] leading-[1.4] font-normal text-ink-secondary">{momento.ayuda}</span>
                 </label>
               );
             })}

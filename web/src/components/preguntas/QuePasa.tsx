@@ -10,6 +10,7 @@ import { conCambio, LARGOS, type AccionPregunta, type PreguntaPedido, type Reacc
 import { ErrorDeApi } from "@/lib/productos";
 import { SEGMENTO } from "./segmento";
 import { SlotImagen } from "./SlotImagen";
+import { useFocoAlAbrir } from "./useFocoAlAbrir";
 
 /** Lo que se puede elegir en «Y después», además de las otras preguntas. */
 export type OpcionesDeAccion = Readonly<{
@@ -245,6 +246,7 @@ function ElegirEtiqueta({
   const { avisar } = useAvisos();
   const { etiquetas, onEtiquetaNueva } = opciones;
   const [creando, setCreando] = useState(false);
+  const campoNombre = useFocoAlAbrir(creando);
   const [nombre, setNombre] = useState("");
   const [guardando, setGuardando] = useState(false);
 
@@ -272,11 +274,11 @@ function ElegirEtiqueta({
             Etiqueta nueva
           </label>
           <input
+            ref={campoNombre}
             id={id}
             value={nombre}
             maxLength={30}
             placeholder="Mayorista"
-            autoFocus
             onChange={(e) => setNombre(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") void crear();
