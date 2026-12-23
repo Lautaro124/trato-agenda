@@ -39,6 +39,7 @@ import { estadoDeLaCharla, etapaDesdeOrden, pedidoDeEtapa } from '../etapa-de-co
 import { esPruebaDeRecomendaciones } from '../recomendaciones-de-la-vuelta.js';
 import type { ContextoVentas, EstadoVentasUpdate, EstadoVentasValue } from '../state.js';
 import type { RegistroPerformanceService } from '../../../performance/registro.service.js';
+import { SOLO_PAGO_UNICO } from '../../../comercio/suscripcion-producto.rules.js';
 
 export type DepsContextoVentas = {
   prisma: PrismaService;
@@ -182,11 +183,11 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
       await Promise.all([
       deps.prisma.producto.groupBy({
         by: ['categoria'],
-        where: { userId: state.ownerUserId, activo: true, categoria: { not: null } },
+        where: { userId: state.ownerUserId, activo: true, categoria: { not: null }, ...SOLO_PAGO_UNICO },
         _count: { _all: true },
         orderBy: { _count: { categoria: 'desc' } },
       }),
-      deps.prisma.producto.count({ where: { userId: state.ownerUserId, activo: true } }),
+      deps.prisma.producto.count({ where: { userId: state.ownerUserId, activo: true, ...SOLO_PAGO_UNICO } }),
       deps.prisma.cuentaMercadoPago.findUnique({ where: { userId: state.ownerUserId }, select: { id: true } }),
       deps.prisma.venta.findMany({
         where: { conversationId: conversation.id },
@@ -206,7 +207,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
               titulo: true,
               cuerpo: true,
               descripcionMiniatura: true,
-              producto: { select: { id: true, nombre: true, activo: true } },
+              producto: { select: { id: true, nombre: true, activo: true, suscripcion: true } },
             },
           })
         : null,
@@ -239,7 +240,10 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
     const deRecomendaciones = bloqueRecomendaciones(recomendaciones, preguntas, nombres, enProbador);
     // Sin el módulo (o sin envíos) el asistente sigue como siempre: coordina el envío por el chat.
     const enviosActivo = agent.haceEnvios && filaEnvios?.activo === true;
-    const delAnuncio = bloqueAnuncio(anuncio);
+    // Una suscripción no se ofrece por el chat todavía: su anuncio va como el de un producto que no está.
+    const delAnuncio = bloqueAnuncio(
+      anuncio?.producto?.suscripcion ? { ...anuncio, producto: { ...anuncio.producto, activo: false } } : anuncio,
+    );
     const condicionesPago = leerCondiciones(filaCondiciones);
     // Si el dueño eligió cobrar sólo por transferencia u otro canal, el asistente no ofrece el link.
     const mpConectado = cobraConLink(condicionesPago, cuentaMp !== null);

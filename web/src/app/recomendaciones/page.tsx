@@ -64,7 +64,7 @@ export default function RecomendacionesPage() {
 async function todosLosProductos(): Promise<ProductoElegible[]> {
   const productos: ProductoElegible[] = [];
   for (let pagina = 1; pagina <= 50; pagina++) {
-    const listado = await listarProductos({ pagina });
+    const listado = await listarProductos({ pagina, tipo: "unico" });
     productos.push(...listado.productos.map((producto) => ({ id: producto.id, nombre: producto.nombre })));
     if (pagina * listado.porPagina >= listado.total || listado.productos.length === 0) break;
   }

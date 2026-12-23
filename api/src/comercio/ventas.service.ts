@@ -137,6 +137,8 @@ type ProductoBloqueado = {
   moneda: string;
   /** Las cuotas guardadas, sin validar (leerCuotasProducto). */
   cuotas: unknown;
+  /** No null = se cobra por suscripción: no se vende en un pedido. */
+  suscripcion: unknown;
 };
 
 /** Lo que hace falta de un producto para ponerle precio a un renglón. */
@@ -226,6 +228,19 @@ function recargoDelPedido(
 /** Un pedido es de una sola moneda: el link de Mercado Pago y los totales no mezclan. */
 const PEDIDO_CON_DOS_MONEDAS =
   'No se pueden mezclar productos en pesos y en dólares en un mismo pedido: hacé un pedido para cada moneda.';
+
+/**
+ * Una suscripción no se vende en un pedido: el link de pago la cobraría una
+ * sola vez. Se chequea acá aunque la búsqueda ya no la muestre, porque pudo
+ * pasar a suscripción después de que el cliente la viera.
+ */
+function rechazarSuscripciones(productos: Array<{ nombre: string; suscripcion: unknown }>): void {
+  const una = productos.find((producto) => producto.suscripcion !== null);
+  if (!una) return;
+  throw new PedidoRechazadoError(
+    `${JSON.stringify(una.nombre)} se cobra por suscripción y todavía no se puede vender en un pedido.`,
+  );
+}
 
 /** Estados desde los que el dueño (o el cliente) puede cancelar un pedido. */
 const ESTADOS_CANCELABLES = ['pendiente_pago', 'vencida'] as const;
@@ -383,8 +398,9 @@ export class VentasService {
     const items = agruparItems(pedido);
     const productos = await this.prisma.producto.findMany({
       where: { id: { in: items.map((item) => item.productoId) }, userId, activo: true },
-      select: { id: true, codigo: true, nombre: true, categoria: true, moneda: true, cuotas: true, precioCentavos: true },
+      select: { id: true, codigo: true, nombre: true, categoria: true, moneda: true, cuotas: true, precioCentavos: true, suscripcion: true },
     });
+    rechazarSuscripciones(productos);
     const porId = new Map<string, ProductoConPrecio>(productos.map((producto) => [producto.id, producto]));
     if (items.some((item) => !porId.has(item.productoId))) {
       throw new PedidoRechazadoError('Alguno de los productos ya no está en el catálogo. Volvé a buscarlo.');
@@ -457,7 +473,7 @@ export class VentasService {
     // Orden fijo de bloqueo (por id): dos pedidos con los mismos productos no se traban entre sí.
     const productos = await tx.$queryRaw<ProductoBloqueado[]>`
       SELECT p."id", p."codigo", p."nombre", p."precioCentavos", p."stock", p."disponible", p."plazoEntregaDias", p."activo",
-             p."categoria", p."moneda", p."cuotas"
+             p."categoria", p."moneda", p."cuotas", p."suscripcion"
       FROM "Producto" p
       WHERE p."id" = ANY(${ids}) AND p."userId" = ${input.userId} AND p."activo"
       ORDER BY p."id"
@@ -469,6 +485,7 @@ export class VentasService {
         'Alguno de los productos ya no está en el catálogo (o el id no es de una búsqueda). Volvé a buscarlo.',
       );
     }
+    rechazarSuscripciones(productos);
     // Si el dueño cambió la moneda entre la lectura de arriba y este bloqueo, se
     // rechaza en vez de cobrar en la que no era.
     if (productos.some((producto) => monedaDe(producto.moneda) !== moneda)) {

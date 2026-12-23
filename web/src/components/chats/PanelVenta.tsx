@@ -201,7 +201,7 @@ function FormularioTicket({
   const buscar = async () => {
     const q = busqueda.trim();
     if (!q) return;
-    const listado = await listarProductos({ q }).catch(() => null);
+    const listado = await listarProductos({ q, tipo: "unico" }).catch(() => null);
     setResultados(listado?.productos.filter((producto) => producto.activo).slice(0, 5) ?? []);
   };
 

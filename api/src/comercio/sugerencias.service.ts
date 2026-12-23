@@ -5,6 +5,7 @@ import { DecisionesClient } from './decisiones.client.js';
 import { descuentosParaElCliente, mejorDescuento, type DescuentosVigentes } from './descuentos.rules.js';
 import { descuentosActivos } from './descuentos.types.js';
 import { reservadasPorProducto } from './reservas.js';
+import { SOLO_PAGO_UNICO } from './suscripcion-producto.rules.js';
 import {
   agruparPorCategoria,
   categoriaVisible,
@@ -134,7 +135,7 @@ export class SugerenciasService {
   /** Los productos activos con su precio de lista y si hay stock, y los descuentos que pueden tocarles. */
   private async conStock(userId: string) {
     const productos = await this.prisma.producto.findMany({
-      where: { userId, activo: true },
+      where: { userId, activo: true, ...SOLO_PAGO_UNICO },
       select: {
         id: true,
         nombre: true,

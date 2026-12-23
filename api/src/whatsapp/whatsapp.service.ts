@@ -50,6 +50,7 @@ import {
 import { conCita, textoCitado } from './mensajes-citados.js';
 import { PREFIJO_TIEMPOS, demoraDeEntrega, resumenDeRafaga } from './metricas.js';
 import type { WhatsappStatus } from './whatsapp.types.js';
+import { SOLO_PAGO_UNICO } from '../comercio/suscripcion-producto.rules.js';
 
 /** Lo que recibe un chat ya iniciado que escribe fuera del horario de atención (LAU-37). */
 export const AVISO_FUERA_DE_HORARIO = 'El vendedor que te atendió no está disponible.';
@@ -767,14 +768,14 @@ export class WhatsappService implements ReceptorCanal, OnModuleDestroy {
 
   /**
    * Si el asistente ya puede atender a clientes: terminó el onboarding (tiene
-   * agente) y, siendo de ventas, cargó al menos un producto activo. Hasta
+   * agente) y, siendo de ventas, cargó al menos un producto activo que se pueda vender (no una suscripción). Hasta
    * entonces no atiende nada, aunque el WhatsApp ya esté vinculado.
    */
   private async asistenteListo(userId: string): Promise<boolean> {
     const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true } });
     if (!agent) return false;
     if (tipoAsistenteDe(agent) !== 'ventas') return true;
-    return (await this.prisma.producto.count({ where: { userId, activo: true }, take: 1 })) > 0;
+    return (await this.prisma.producto.count({ where: { userId, activo: true, ...SOLO_PAGO_UNICO }, take: 1 })) > 0;
   }
 
   /**

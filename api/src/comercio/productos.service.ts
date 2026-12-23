@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma, type Producto } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
@@ -13,6 +13,14 @@ import {
 import { normalizarCuotasProducto, type CuotasProducto } from './condiciones-pago.rules.js';
 import { finDeVigencia, inicioDeVigencia, problemaDeDescuento, type TipoDescuento } from './descuentos.rules.js';
 import { descuentosActivos, type DescuentoProductoDto } from './descuentos.types.js';
+import {
+  leerSuscripcion,
+  normalizarSuscripcion,
+  problemaDeSuscripcion,
+  SOLO_PAGO_UNICO,
+  SOLO_SUSCRIPCIONES,
+  type SuscripcionProducto,
+} from './suscripcion-producto.rules.js';
 import { ORDEN_FOTOS } from './imagenes.service.js';
 import { IndexadorService } from './indexador.service.js';
 import {
@@ -64,6 +72,8 @@ type ProductoAGuardar = {
   descuento?: DescuentoAGuardar | null;
   /** Las cuotas, ya validadas (null = en un pago); undefined (la importación) no las toca. */
   cuotas?: CuotasProducto | null;
+  /** Ausente = pago único: las importaciones no pisan una suscripción activa (la rechazan antes). */
+  suscripcion?: SuscripcionProducto | null;
   /** De dónde se importó (LAU-31); undefined no lo toca. */
   origen?: { id: string; url: string };
 };
@@ -127,7 +137,11 @@ export class ProductosService {
       // `textoBusqueda` ya está normalizado: un contains sobre él encuentra
       // "cafe" en "Café" y lo resuelve el índice de trigramas.
       ...(consulta ? { textoBusqueda: { contains: consulta } } : {}),
-      ...(query.estado ? this.filtroDeStock(query.estado) : {}),
+      // En AND: el filtro de stock ya excluye las suscripciones con la misma clave.
+      AND: [
+        ...(query.estado ? [this.filtroDeStock(query.estado)] : []),
+        ...(query.tipo ? [query.tipo === 'suscripcion' ? SOLO_SUSCRIPCIONES : SOLO_PAGO_UNICO] : []),
+      ],
     };
 
     const [total, productos, promociones] = await Promise.all([
@@ -151,25 +165,27 @@ export class ProductosService {
     };
   }
 
-  /** Cuántos productos activos hay, y cuántos con stock bajo o sin stock. */
+  /** Cuántos productos activos hay, cuántos son suscripciones y cuántos con stock bajo o sin stock. */
   async resumen(userId: string): Promise<ResumenCatalogo> {
     const base: Prisma.ProductoWhereInput = { userId, activo: true };
-    const [total, stockBajo, sinStock] = await Promise.all([
+    const [total, suscripciones, stockBajo, sinStock] = await Promise.all([
       this.prisma.producto.count({ where: base }),
+      this.prisma.producto.count({ where: { ...base, ...SOLO_SUSCRIPCIONES } }),
       this.prisma.producto.count({ where: { ...base, ...this.filtroDeStock('bajo') } }),
       this.prisma.producto.count({ where: { ...base, ...this.filtroDeStock('sin') } }),
     ]);
-    return { total, stockBajo, sinStock };
+    return { total, suscripciones, stockBajo, sinStock };
   }
 
   /**
    * El mismo criterio que la etiqueta de stock del panel: "sin" es cero
    * unidades o, a demanda, marcado sin stock; "bajo" quedan unidades pero no
-   * más que el mínimo (sin mínimo cargado nunca es bajo).
+   * más que el mínimo (sin mínimo cargado nunca es bajo). Una suscripción no
+   * tiene stock: nunca entra.
    */
   private filtroDeStock(estado: EstadoStock): Prisma.ProductoWhereInput {
-    if (estado === 'sin') return { OR: [{ stock: 0 }, { stock: null, disponible: false }] };
-    return { stock: { gt: 0, lte: this.prisma.producto.fields.stockMinimo } };
+    if (estado === 'sin') return { ...SOLO_PAGO_UNICO, OR: [{ stock: 0 }, { stock: null, disponible: false }] };
+    return { ...SOLO_PAGO_UNICO, stock: { gt: 0, lte: this.prisma.producto.fields.stockMinimo } };
   }
 
   async categorias(userId: string): Promise<Array<{ nombre: string; cantidad: number }>> {
@@ -191,6 +207,7 @@ export class ProductosService {
       throw new ConflictException(`Ya hay un producto con el código ${dto.codigo.trim()}.`);
     }
     const datos = desdeDto(dto);
+    if (datos.suscripcion) await this.exigirMercadoPago(userId);
     const id = await this.prisma.$transaction((tx) => this.escribir(tx, userId, datos));
     await this.refrescarBusqueda([id]);
     return this.obtener(userId, id);
@@ -198,7 +215,10 @@ export class ProductosService {
 
   async actualizar(userId: string, id: string, dto: GuardarProductoDto): Promise<ProductoPublico> {
     const actual = await this.buscarPropio(userId, id);
-    const datos = desdeDto(dto);
+    // Quien no manda la suscripción (un cliente viejo) no la toca, pero lo demás se valida con ella.
+    const datos = desdeDto(dto, leerSuscripcion(actual.suscripcion));
+    // La que ya era suscripción se puede seguir editando aunque después haya desconectado la cuenta.
+    if (datos.suscripcion && actual.suscripcion === null) await this.exigirMercadoPago(userId);
     if (datos.codigo !== actual.codigo) {
       const otro = await this.prisma.producto.findUnique({
         where: { userId_codigo: { userId, codigo: datos.codigo } },
@@ -211,7 +231,11 @@ export class ProductosService {
   }
 
   async actualizarStock(userId: string, id: string, dto: ActualizarStockDto): Promise<ProductoPublico> {
-    await this.buscarPropio(userId, id);
+    const actual = await this.buscarPropio(userId, id);
+    if (actual.suscripcion !== null) {
+      if (dto.stock != null || dto.stockMinimo != null) throw new BadRequestException('Una suscripción no lleva stock.');
+      if (dto.precioCentavos === 0) throw new BadRequestException('Poné el precio de cada cobro de la suscripción.');
+    }
     await this.prisma.producto.update({
       where: { id },
       data: {
@@ -265,11 +289,18 @@ export class ProductosService {
 
     const encontrados = await this.prisma.producto.findMany({
       where: { userId, activo: true, codigo: { in: reconocidos.productos.map((producto) => producto.codigo) } },
-      select: { codigo: true, descripcion: true, categoria: true },
+      select: { codigo: true, descripcion: true, categoria: true, suscripcion: true },
     });
     const porCodigo = new Map(encontrados.map((producto) => [producto.codigo, producto]));
+    // La planilla trae stock y precio de venta: una suscripción se edita en su pantalla.
+    const deSuscripcion: ErrorDeFila[] = [];
+    const importables = reconocidos.productos.filter((producto) => {
+      if (porCodigo.get(producto.codigo)?.suscripcion == null) return true;
+      deSuscripcion.push({ fila: producto.fila, mensaje: `${producto.codigo} es una suscripción: editala desde el catálogo` });
+      return false;
+    });
     // Lo que la planilla no trae (descripción, categoría) queda como estaba; uno nuevo nace vacío.
-    const productos = reconocidos.productos.map((producto) => {
+    const productos = importables.map((producto) => {
       const existente = porCodigo.get(producto.codigo);
       return {
         ...producto,
@@ -277,7 +308,7 @@ export class ProductosService {
         categoria: producto.categoria !== undefined ? producto.categoria : (existente?.categoria ?? null),
       };
     });
-    const errores = [...agrupados.errores, ...reconocidos.errores].sort((a, b) => a.fila - b.fila);
+    const errores = [...agrupados.errores, ...reconocidos.errores, ...deSuscripcion].sort((a, b) => a.fila - b.fila);
 
     const resumen: ResumenImportacion = {
       nuevos: productos.filter((producto) => !porCodigo.has(producto.codigo)).length,
@@ -396,6 +427,9 @@ export class ProductosService {
           return { estado: 'salteado', productoId: otroConElCodigo.id, motivo: `Ya hay un producto con el código ${datos.codigo}.` };
         }
         const existente = porOrigen ?? (porCodigo?.activo ? porCodigo : null);
+        if (existente?.activo && existente.suscripcion !== null) {
+          return { estado: 'salteado', productoId: existente.id, motivo: 'Es una suscripción: editala desde el catálogo.' };
+        }
         const id = await this.escribir(tx, userId, datos, porOrigen?.id ?? existente?.id);
         // Uno dado de baja que vuelve es, para el dueño, uno nuevo.
         return { estado: existente?.activo ? 'actualizado' : 'creado', productoId: id };
@@ -412,6 +446,12 @@ export class ProductosService {
       }
       throw error;
     }
+  }
+
+  /** Las suscripciones las cobra Mercado Pago: sin la cuenta del comercio conectada no se puede crear una. */
+  private async exigirMercadoPago(userId: string): Promise<void> {
+    const cuenta = await this.prisma.cuentaMercadoPago.findUnique({ where: { userId }, select: { id: true } });
+    if (!cuenta) throw new UnprocessableEntityException('Conectá Mercado Pago para crear una suscripción.');
   }
 
   private async buscarPropio(userId: string, id: string): Promise<Producto> {
@@ -450,6 +490,7 @@ export class ProductosService {
       ...(datos.moneda !== undefined && { moneda: datos.moneda }),
       // Sólo si vino: la importación no lo manda y no tiene que pisarlo.
       ...(datos.cuotas !== undefined && { cuotas: datos.cuotas === null ? Prisma.DbNull : datos.cuotas }),
+      suscripcion: datos.suscripcion ?? Prisma.DbNull,
       ...(datos.origen !== undefined && { origenId: datos.origen.id, origenUrl: datos.origen.url, importadoAt: new Date() }),
     };
     const producto = id
@@ -489,12 +530,17 @@ export class ProductosService {
   }
 }
 
-/** DTO del formulario → la misma forma que sale de una importación. */
+/**
+ * DTO del formulario → la misma forma que sale de una importación.
+ * `suscripcionActual` vale cuando el DTO no trae la suscripción.
+ */
 export function desdeDto(
   dto: Pick<GuardarProductoDto, 'codigo' | 'nombre' | 'descripcion' | 'categoria' | 'moneda' | 'precioCentavos'> &
-    Partial<Pick<GuardarProductoDto, 'stock' | 'stockMinimo' | 'disponible' | 'plazoEntregaDias' | 'descuento' | 'cuotas'>>,
+    Partial<Pick<GuardarProductoDto, 'stock' | 'stockMinimo' | 'disponible' | 'plazoEntregaDias' | 'descuento' | 'cuotas' | 'suscripcion'>>,
+  suscripcionActual: SuscripcionProducto | null = null,
 ): ProductoAGuardar {
-  return {
+  const suscripcion = dto.suscripcion === undefined ? suscripcionActual : suscripcionDesdeDto(dto.suscripcion);
+  const datos: ProductoAGuardar = {
     codigo: dto.codigo.trim(),
     nombre: dto.nombre.trim(),
     descripcion: (dto.descripcion ?? '').trim(),
@@ -507,7 +553,27 @@ export function desdeDto(
     plazoEntregaDias: dto.plazoEntregaDias,
     descuento: dto.descuento === undefined ? undefined : dto.descuento && descuentoDesdeDto(dto.descuento),
     cuotas: dto.cuotas === undefined ? undefined : cuotasDesdeDto(dto.cuotas, dto.precioCentavos, dto.moneda ?? 'ARS'),
+    suscripcion,
   };
+  if (!suscripcion) return datos;
+  const problema = problemaDeSuscripcion({
+    moneda: datos.moneda ?? 'ARS',
+    precioCentavos: datos.precioCentavos,
+    stock: datos.stock,
+    stockMinimo: datos.stockMinimo,
+    plazoEntregaDias: datos.plazoEntregaDias ?? null,
+    cuotas: datos.cuotas,
+    descuento: datos.descuento,
+  });
+  if (problema) throw new BadRequestException(problema);
+  // Explícitos: lo que tenía cuando era de pago único se borra.
+  return { ...datos, moneda: 'ARS', plazoEntregaDias: null, cuotas: null, descuento: null };
+}
+
+function suscripcionDesdeDto(entrada: unknown): SuscripcionProducto | null {
+  const resultado = normalizarSuscripcion(entrada);
+  if ('error' in resultado) throw new BadRequestException(resultado.error);
+  return resultado.suscripcion;
 }
 
 /** Las cuotas del formulario, validadas contra el precio y la moneda del mismo formulario. */

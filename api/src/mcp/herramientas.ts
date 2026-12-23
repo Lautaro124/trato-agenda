@@ -44,6 +44,11 @@ export function productoParaIA(p: ProductoPublico) {
     plazo_entrega_dias: p.plazoEntregaDias,
     stock_minimo: p.stockMinimo,
     disponible: p.disponible,
+    suscripcion: p.suscripcion && {
+      frecuencia: p.suscripcion.frecuencia,
+      cobros: p.suscripcion.cobros,
+      dias_prueba: p.suscripcion.diasPrueba,
+    },
     fotos: p.imagenes.map((foto) => foto.id),
   };
 }
@@ -248,7 +253,8 @@ export function construirServidor(deps: DependenciasHerramientas, acceso: Acceso
     {
       title: 'Editar un producto',
       description:
-        'Cambia sólo los campos que se manden; el resto queda como está.',
+        'Cambia sólo los campos que se manden; el resto queda como está. Si el producto es una suscripción, precio es el ' +
+        'de cada cobro y no admite stock, dólares, cuotas ni descuento; cómo se cobra se cambia desde la web.',
       inputSchema: esquemaProducto.partial().extend({ id: z.string().min(1).max(64) }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
