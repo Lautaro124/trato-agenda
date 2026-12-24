@@ -1,5 +1,8 @@
 /** Avisos contra Postgres real: la deduplicación por clave y los contadores. */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.js';
+import type { EmailService } from '../email/email.service.js';
 import type { User } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../../test/base-de-prueba.js';
@@ -14,7 +17,11 @@ describe.skipIf(!hayBaseDePrueba)('notificaciones (Postgres real)', () => {
   beforeAll(async () => {
     prisma = crearPrismaDePrueba();
     await prisma.$connect();
-    servicio = new NotificacionesService(prisma);
+    servicio = new NotificacionesService(
+      prisma,
+      { enviar: vi.fn().mockResolvedValue(true) } as unknown as EmailService,
+      { get: () => 'https://trato.test' } as unknown as ConfigService<Env, true>,
+    );
     dueno = await crearUsuarioDePrueba(prisma);
     otro = await crearUsuarioDePrueba(prisma);
   });

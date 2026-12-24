@@ -1,4 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.js';
+import { EmailService } from '../email/email.service.js';
 import type { Notificacion } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { textoParaWhatsapp, type Aviso } from './avisos.js';
@@ -43,8 +46,11 @@ export type ListadoNotificaciones = {
 /**
  * Avisos al dueño. Siempre quedan en la base (la campanita del panel) y, si
  * hay un canal registrado y WhatsApp está vinculado, también le llegan a su
- * propio chat. Mandarlo por WhatsApp es best effort: si falla, el aviso
- * igual está en el panel.
+ * propio chat. Los de ventas (`cuerpoEmail`) salen además por email. Las dos
+ * cosas son best effort: si fallan, el aviso igual está en el panel.
+ *
+ * Con la API oficial el chat propio no existe (`CloudProveedor` devuelve
+ * false), así que hoy el email es lo único que llega con el panel cerrado.
  *
  * El canal se registra desde afuera (whatsapp/avisos-por-whatsapp.ts) para
  * que este módulo no dependa de WhatsappModule: WhatsApp depende de la
@@ -57,7 +63,11 @@ export class NotificacionesService {
   private canalCliente: CanalCliente | null = null;
   private canalDePago: CanalDePago | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly emails: EmailService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
 
   usarCanal(canal: CanalPropio): void {
     this.canal = canal;
@@ -117,12 +127,34 @@ export class NotificacionesService {
         clave: aviso.clave ?? null,
       },
     });
+    // Sin esperarlo: un SMTP lento no puede demorar la respuesta al cliente ni el webhook del pago.
+    if (aviso.cuerpoEmail) void this.mandarPorEmail(userId, aviso, aviso.cuerpoEmail);
     if (this.canal) {
       await this.canal(userId, textoParaWhatsapp(aviso)).catch((error: unknown) =>
         this.logger.warn(`No se pudo mandar el aviso por WhatsApp a ${userId}: ${(error as Error).message}`),
       );
     }
     return notificacion;
+  }
+
+  /**
+   * Al email con el que el dueño entra con Google o, si la cuenta es de
+   * WhatsApp, al de recuperación (verificado). Sin ninguno, no sale. Nunca lanza.
+   */
+  private async mandarPorEmail(userId: string, aviso: Aviso, cuerpo: string): Promise<void> {
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, emailRecuperacion: true },
+      });
+      const para = user?.email ?? user?.emailRecuperacion;
+      if (!para) return;
+      const link = aviso.enlace ? `\n\nVelo en Trato: ${this.config.get('FRONTEND_URL', { infer: true })}${aviso.enlace}` : '';
+      // Si falla, EmailService ya deja el código del error en el log.
+      await this.emails.enviar({ para, asunto: aviso.titulo, texto: `${cuerpo}${link}` });
+    } catch (error) {
+      this.logger.warn(`No se pudo mandar el aviso por email a ${userId}: ${(error as Error).name}`);
+    }
   }
 
   /**

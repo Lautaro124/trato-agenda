@@ -1,6 +1,7 @@
 /**
  * Textos de los avisos al dueño, como funciones puras: el mismo texto va a la
- * campanita del panel y a su propio chat de WhatsApp.
+ * campanita del panel y a su propio chat de WhatsApp. Los de ventas llevan
+ * además una versión para el email, sin los datos del cliente.
  */
 import { formatearMonto } from '../comercio/catalogo.rules.js';
 import { detalleDeRenglones, fechaYHora, type RenglonVenta } from '../comercio/ventas.rules.js';
@@ -30,6 +31,11 @@ export type Aviso = {
   enlace?: string;
   /** Con clave, no se repite mientras haya uno igual sin leer. */
   clave?: string;
+  /**
+   * Si además sale por email, su cuerpo (el asunto es el título). Sin nombre ni
+   * teléfono del cliente: lo que queda en una casilla no se puede borrar después.
+   */
+  cuerpoEmail?: string;
 };
 
 /** Tope de lo que el cliente escribió que llega a un aviso (consultas derivadas). */
@@ -68,8 +74,11 @@ function entrega(venta: Pick<VentaAvisable, 'entrega'>): string {
   return '';
 }
 
+/** Quién compró, en un aviso que no lleva los datos del cliente. */
+const CLIENTE_SIN_DATOS = 'Un cliente';
+
 function quien(venta: Pick<VentaAvisable, 'nombreCliente' | 'telefonoCliente'>): string {
-  const nombre = venta.nombreCliente?.trim() || 'Un cliente';
+  const nombre = venta.nombreCliente?.trim() || CLIENTE_SIN_DATOS;
   return venta.telefonoCliente ? `${nombre} (+${venta.telefonoCliente})` : nombre;
 }
 
@@ -81,26 +90,30 @@ export function avisoVentaPagada(venta: VentaAvisable): Aviso {
   const alerta = venta.sinStockAlPagar
     ? ' Atención: se pagó cuando ya no había stock para cubrirlo (la reserva había vencido). Devolvé el pago o reponé.'
     : '';
+  const cuerpo = (cliente: string) =>
+    `${cliente} pagó ${detalleDeRenglones(venta.items, venta.moneda)} por Mercado Pago. ` +
+    `Coordiná la entrega por WhatsApp.${entrega(venta)}${alerta}`;
   return {
     tipo: 'venta_pagada',
     titulo: `${prueba(venta)}Venta pagada: ${formatearMonto(venta.totalCentavos ?? 0, venta.moneda)}`,
-    cuerpo:
-      `${quien(venta)} pagó ${detalleDeRenglones(venta.items, venta.moneda)} por Mercado Pago. ` +
-      `Coordiná la entrega por WhatsApp.${entrega(venta)}${alerta}`,
+    cuerpo: cuerpo(quien(venta)),
     enlace: `/ventas?venta=${venta.id}`,
+    ...(venta.dePrueba ? {} : { cuerpoEmail: cuerpo(CLIENTE_SIN_DATOS) }),
   };
 }
 
 export function avisoPedidoManual(venta: VentaAvisable): Aviso {
+  const cuerpo = (cliente: string) =>
+    `${cliente} pidió ${detalleDeRenglones(venta.items, venta.moneda)}.` +
+    (venta.reservaVenceAt ? ` Queda reservado hasta el ${fechaYHora(venta.reservaVenceAt)}.` : '') +
+    `${formaDePago(venta)} Cobrale por WhatsApp y marcalo pagado en Ventas.${entrega(venta)}` +
+    (venta.atencion === 'humana' ? ` ${PAUSA_HASTA_QUE_ACTUES}` : '');
   return {
     tipo: 'pedido_manual',
     titulo: `${prueba(venta)}Pedido para cobrar: ${formatearMonto(venta.totalCentavos ?? 0, venta.moneda)}`,
-    cuerpo:
-      `${quien(venta)} pidió ${detalleDeRenglones(venta.items, venta.moneda)}.` +
-      (venta.reservaVenceAt ? ` Queda reservado hasta el ${fechaYHora(venta.reservaVenceAt)}.` : '') +
-      `${formaDePago(venta)} Cobrale por WhatsApp y marcalo pagado en Ventas.${entrega(venta)}` +
-      (venta.atencion === 'humana' ? ` ${PAUSA_HASTA_QUE_ACTUES}` : ''),
+    cuerpo: cuerpo(quien(venta)),
     enlace: `/ventas?venta=${venta.id}`,
+    ...(venta.dePrueba ? {} : { cuerpoEmail: cuerpo(CLIENTE_SIN_DATOS) }),
   };
 }
 

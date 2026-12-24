@@ -28,7 +28,18 @@ describe('avisos', () => {
       titulo: 'Venta pagada: $ 16.000',
       cuerpo: 'Juan (+5491122334455) pagó 2 × Mate ($ 16.000) por Mercado Pago. Coordiná la entrega por WhatsApp.',
       enlace: '/ventas?venta=venta-1',
+      cuerpoEmail: 'Un cliente pagó 2 × Mate ($ 16.000) por Mercado Pago. Coordiná la entrega por WhatsApp.',
     });
+  });
+
+  it('por email van las ventas reales, sin el nombre ni el teléfono del cliente', () => {
+    for (const armar of [avisoVentaPagada, avisoPedidoManual]) {
+      const { cuerpoEmail } = armar(VENTA);
+      expect(cuerpoEmail).toContain('2 × Mate');
+      expect(cuerpoEmail).not.toContain('Juan');
+      expect(cuerpoEmail).not.toContain('5491122334455');
+      expect(armar({ ...VENTA, dePrueba: true }).cuerpoEmail).toBeUndefined();
+    }
   });
 
   it('marca las de prueba y alerta cuando se pagó sin stock', () => {
