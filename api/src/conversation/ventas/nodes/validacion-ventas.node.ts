@@ -12,6 +12,7 @@ import { describirPregunta, preguntasSinHacer, tieneReaccion, yaSeHizo, type Res
 import { agruparItems, problemaDeForma, type ItemPedido } from '../../../comercio/ventas.rules.js';
 import { LARGO_MAX_CONSULTA } from '../../../notificaciones/avisos.js';
 import type { EsquemaHerramienta } from '../../conversation-tools.js';
+import { filtrosResueltos } from '../../derivacion.rules.js';
 import { llamadasDe, type OperacionPendiente } from '../../graph/state.js';
 import { mensajesVisibles } from '../../graph/ventana-historial.js';
 import { mensajeDeSeguimiento, programar } from '../../../seguimientos/seguimiento.rules.js';
@@ -87,7 +88,8 @@ function bloqueoPorPreguntas(
     alCrear ? todas : todas.filter((pregunta) => pregunta.momento !== 'cierre'),
     items.map((item) => item.productoId),
     historial.mensajesDelAsistente ?? [],
-    new Set(respuestas.map((respuesta) => respuesta.preguntaId)),
+    // La pregunta filtro ya la resolvió la derivación, aunque nunca se la hayan hecho.
+    new Set([...respuestas.map((respuesta) => respuesta.preguntaId), ...filtrosResueltos(state.equipo)]),
   );
   if (sinHacer.length === 0) return null;
   return (

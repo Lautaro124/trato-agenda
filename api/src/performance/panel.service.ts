@@ -2,6 +2,7 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { leerPanelGuardado, validarPanel, type PanelRendimiento } from './panel.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
 
 /**
  * El panel de rendimiento a medida de cada cuenta: sus vistas y tarjetas. Es
@@ -32,8 +33,8 @@ export class PanelRendimientoService {
   }
 
   private async exigirVentas(userId: string): Promise<void> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true } });
-    if (agent?.tipoAsistente !== 'ventas') {
+    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: SELECT_ASISTENTES });
+    if (!tieneAsistente(agent, 'ventas')) {
       throw new ConflictException('El rendimiento de productos es para las cuentas que venden.');
     }
   }

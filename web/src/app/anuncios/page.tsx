@@ -14,6 +14,7 @@ import {
   type Anuncio,
   type Asociacion,
 } from "@/lib/anuncios";
+import { tiene } from "@/lib/asistentes";
 import { buscarComoElAsistente, ErrorDeApi, type ProductoEncontrado } from "@/lib/productos";
 import { useRequireSession } from "@/lib/session";
 
@@ -38,7 +39,7 @@ function Cargando() {
 export default function AnunciosPage() {
   const { user, status } = useRequireSession();
   const router = useRouter();
-  const vende = user?.tipoAsistente === "ventas";
+  const vende = tiene(user, "ventas");
 
   // Los anuncios se asocian a productos: una cuenta de agenda vuelve a su pantalla.
   useEffect(() => {

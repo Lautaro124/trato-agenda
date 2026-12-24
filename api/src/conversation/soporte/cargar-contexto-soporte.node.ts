@@ -1,0 +1,67 @@
+import type { PrismaService } from '../../prisma/prisma.service.js';
+import type { SoporteService } from '../../soporte/soporte.service.js';
+import { bloqueEquipo } from '../derivacion.rules.js';
+import { bloqueAtencionHumana, ultimaAtencionHumana } from '../graph/atencion-humana.js';
+import { yaSePresento } from '../graph/saludo.js';
+import type { AgentConUser } from '../graph/state.js';
+import { prepararHistorial, VENTANA_POR_DEFECTO_MS } from '../graph/ventana-historial.js';
+import { formatearPedidos } from '../ventas/reglas-ventas.js';
+import { promptDeSoporte } from './reglas-soporte.js';
+import type { EstadoSoporteUpdate, EstadoSoporteValue } from './state.js';
+
+export type DepsContextoSoporte = {
+  prisma: PrismaService;
+  soporte: Pick<SoporteService, 'tipos' | 'abiertosDe'>;
+  /** Hasta cuánto para atrás ve el modelo el historial (HISTORIAL_IA_VENTANA). Por defecto, 14 días. */
+  ventanaHistorialMs?: number;
+};
+
+/** Primer nodo, todo código: los tipos de ticket, los pedidos y los tickets del chat, y el system prompt. */
+export function crearNodoCargarContextoSoporte(deps: DepsContextoSoporte) {
+  return async (state: EstadoSoporteValue): Promise<EstadoSoporteUpdate> => {
+    const { ownerUserId: userId, remoteJid } = state;
+    const agent = (await deps.prisma.agent.findUnique({ where: { userId }, include: { user: true } })) as AgentConUser | null;
+    if (!agent) throw new Error(`El usuario ${userId} no tiene un Agent configurado.`);
+
+    const ventanaMs = deps.ventanaHistorialMs ?? VENTANA_POR_DEFECTO_MS;
+    const historial = prepararHistorial(state.messages, new Date(), ventanaMs);
+    const guardada = await deps.prisma.conversation.findUniqueOrThrow({ where: { userId_remoteJid: { userId, remoteJid } } });
+    // Mismo criterio que los otros: con historial fuera de la ventana, tampoco el resumen.
+    const conversation = historial.hayHistorialOculto ? { ...guardada, resumen: null } : guardada;
+
+    const [tipos, abiertos, pedidos, devolucion] = await Promise.all([
+      deps.soporte.tipos(userId),
+      deps.soporte.abiertosDe(conversation.id),
+      deps.prisma.venta.findMany({
+        where: { conversationId: conversation.id },
+        include: { items: true },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+      }),
+      ultimaAtencionHumana(deps.prisma, guardada, new Date(Date.now() - ventanaMs)),
+    ]);
+    const prompt = promptDeSoporte({
+      agent,
+      conversation,
+      esPropietario: state.esPropietario,
+      yaSePresento: yaSePresento(historial.visibles),
+      tipos,
+      abiertos,
+      pedidos: formatearPedidos(pedidos),
+    });
+    const atencionHumana = bloqueAtencionHumana(devolucion);
+
+    return {
+      ...(historial.marcado ? { messages: [historial.marcado] } : {}),
+      contexto: {
+        agent,
+        conversation,
+        tipos,
+        abiertos,
+        bloqueSistema: prompt + bloqueEquipo(state.equipo) + (atencionHumana ? `\n\n${atencionHumana}` : ''),
+      },
+      indiceDesde: Math.max(state.messages.length - 1, 0),
+      inicioVisible: historial.inicio,
+    };
+  };
+}

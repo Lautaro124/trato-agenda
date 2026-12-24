@@ -34,6 +34,7 @@ import type {
   ZonaPerformance,
 } from './performance.types.js';
 import { SIN_ZONA, ZONAS, esZona } from './zona.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
 
 /** La condición sobre EtapaChat (alias `e`) para filtrar por zona; vacía sin filtro. */
 function condicionDeZona(zona: FiltroZona | null): Prisma.Sql {
@@ -434,8 +435,8 @@ export class LecturaPerformanceService {
   }
 
   private async exigirVentas(userId: string): Promise<{ haceEnvios: boolean }> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true, haceEnvios: true } });
-    if (!agent || agent.tipoAsistente !== 'ventas') {
+    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { ...SELECT_ASISTENTES, haceEnvios: true } });
+    if (!agent || !tieneAsistente(agent, 'ventas')) {
       throw new ConflictException('El rendimiento de productos es para las cuentas que venden.');
     }
     return { haceEnvios: agent.haceEnvios };

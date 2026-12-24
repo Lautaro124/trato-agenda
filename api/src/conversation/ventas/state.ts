@@ -9,6 +9,7 @@ import type { CondicionesPago } from '../../comercio/condiciones-pago.rules.js';
 import type { PreguntaPedido } from '../../comercio/preguntas-pedido.rules.js';
 import type { Conversation } from '../../generated/prisma/client.js';
 import type { Cancelacion } from '../cancelacion.js';
+import type { Equipo } from '../derivacion.rules.js';
 import type { AgentConUser, OperacionPendiente } from '../graph/state.js';
 
 /** Lo que `cargar_contexto_ventas` deja listo para el resto del grafo. */
@@ -62,6 +63,8 @@ export const EstadoVentas = new StateSchema({
    */
   correccion: new UntrackedValue<string>(undefined, { guard: false }),
   reacciones: new UntrackedValue<ReaccionesDeLaVuelta>(undefined, { guard: false }),
+  /** Con varios asistentes prendidos (derivacion.rules.ts). Sin esto, la cuenta tiene uno solo. */
+  equipo: new UntrackedValue<Equipo>(undefined, { guard: false }),
   /** La vuelta que se puede descartar si el cliente manda otro mensaje (cancelacion.ts). Sólo por WhatsApp. */
   cancelacion: new UntrackedValue<Cancelacion>(undefined, { guard: false }),
 });

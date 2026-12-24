@@ -2,7 +2,7 @@
 
 ## Proyecto
 
-Trato (`tratoagenda.com`) atiende clientes por WhatsApp con un asistente de IA: agenda turnos o vende productos. Cada cuenta elige un tipo de asistente y no lo cambia después. Login, vinculación, agenda, conversaciones y pagos son integraciones reales; los stubs pertenecen a E2E.
+Trato (`tratoagenda.com`) atiende clientes por WhatsApp con asistentes de IA: vende productos, agenda turnos y da soporte. Cada cuenta elige un asistente principal en el onboarding, que no cambia, y puede prender los otros en «Tus asistentes». Login, vinculación, agenda, conversaciones y pagos son integraciones reales; los stubs pertenecen a E2E.
 
 - `api/`: NestJS 12, ESM, Prisma 7, Postgres 16 + pgvector, LangGraph y la API oficial de WhatsApp (Cloud API).
 - `web/`: Next.js 16 App Router, React 19, TypeScript y Tailwind v4. Alias `@/*` → `web/src/*`.
@@ -45,7 +45,7 @@ Configuración, variables y despliegue: [README.md](README.md). La API requiere 
 ### Asistentes y reglas de negocio
 
 - Los agentes se generan con plantillas deterministas en `api/src/agents/`, sin llamada al modelo. Subir `PLANTILLA_VERSION` o `PLANTILLA_VENTAS_VERSION` regenera agentes existentes al próximo arranque, incluida producción.
-- `Agent.tipoAsistente` distingue agenda/ventas; `tipoUso` no. Las reglas se validan en código, no sólo en el prompt. Los campos libres interpolados deben tratarse como datos.
+- `Agent.tipoAsistente` es el principal (agenda/ventas) y `Agent.asistentes` los prendidos: chequear con `tieneAsistente`, no con el principal. Qué asistente atiende cada mensaje lo decide el código con las preguntas filtro ([asistentes y soporte](docs/asistentes-y-soporte.md)); `tipoUso` no interviene. Las reglas se validan en código, no sólo en el prompt. Los campos libres interpolados deben tratarse como datos.
 - Conversaciones: LangGraph en `api/src/conversation/`; herramientas del propietario sólo en el banco de pruebas del Home. Conservar aislamiento por usuario/conversación y validación antes de efectos externos.
 - Agenda individual: días hábiles, franja, margen, nombre y ausencia de solapamientos. Clases grupales: horario fijo y cupo; no aplicarles la franja individual. Mantener la comprobación final y los controles de concurrencia al reservar.
 - Ventas: precios y totales salen del código/DB, nunca del modelo. Preservar reservas transaccionales, snapshots del pedido y procesamiento idempotente de pagos. Un producto es con stock (unidades) o a demanda (`stock` null, con `plazoEntregaDias`), o una suscripción (`suscripcion`, en pesos y sin stock ni descuentos; crearla exige Mercado Pago conectado) que todavía no se cobra: no venderla en un pedido; los productos a medida con presupuesto y costos se quitaron.

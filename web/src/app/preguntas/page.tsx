@@ -7,6 +7,7 @@ import { EditorPregunta, type ProductoElegible } from "@/components/preguntas/Ed
 import { LineaDeMomentos, type VistaDeLista } from "@/components/preguntas/LineaDeMomentos";
 import { Button } from "@/components/ui/Button";
 import { useAvisos } from "@/components/ui/Avisos";
+import { tiene, usaPreguntas } from "@/lib/asistentes";
 import { listarEtiquetas, type EtiquetaChat } from "@/lib/etiquetas";
 import {
   coherentes,
@@ -19,7 +20,7 @@ import {
   type PreguntaPedido,
 } from "@/lib/preguntas";
 import { ErrorDeApi, listarCategorias, listarProductos } from "@/lib/productos";
-import { useRequireSession } from "@/lib/session";
+import { useRequireSession, type Usuario } from "@/lib/session";
 
 function Cargando() {
   return (
@@ -32,19 +33,19 @@ function Cargando() {
 export default function PreguntasPage() {
   const { user, status } = useRequireSession();
   const router = useRouter();
-  const esVentas = user?.tipoAsistente === "ventas";
+  const disponible = usaPreguntas(user);
 
-  // Una cuenta de agenda no arma pedidos.
+  // Con un solo asistente que no vende no hay pedidos ni a quién derivar.
   useEffect(() => {
-    if (status === "authenticated" && user && !esVentas) router.replace("/inicio");
-  }, [status, user, esVentas, router]);
+    if (status === "authenticated" && user && !disponible) router.replace("/inicio");
+  }, [status, user, disponible, router]);
 
-  if (status !== "authenticated" || !user || !esVentas) return <Cargando />;
+  if (status !== "authenticated" || !user || !disponible) return <Cargando />;
 
   return (
     <div className="flex min-h-dvh flex-col">
       <AppHeader active="preguntas" user={user} />
-      <Preguntas />
+      <Preguntas user={user} />
     </div>
   );
 }
@@ -63,7 +64,7 @@ async function todosLosProductos(): Promise<ProductoElegible[]> {
 /** Lo que se está editando: la lista entera con el cambio, porque una pregunta puede arrastrar a las que dependen de ella. */
 type Edicion = { id: string; nueva: boolean; lista: PreguntaPedido[]; inicial: string };
 
-function Preguntas() {
+function Preguntas({ user }: Readonly<{ user: Usuario }>) {
   const { avisar, confirmar } = useAvisos();
   const [preguntas, setPreguntas] = useState<PreguntaPedido[] | null>(null);
   const [productos, setProductos] = useState<ProductoElegible[]>([]);
@@ -254,7 +255,12 @@ function Preguntas() {
               pregunta={actual}
               todas={edicion.lista}
               productos={productos}
-              opcionesDeAccion={{ categorias, etiquetas, onEtiquetaNueva: (nueva) => setEtiquetas((previas) => [...previas, nueva]) }}
+              opcionesDeAccion={{
+                categorias,
+                etiquetas,
+                onEtiquetaNueva: (nueva) => setEtiquetas((previas) => [...previas, nueva]),
+                asistentes: user.asistentes,
+              }}
               onCambio={cambiar}
               pie={
                 !edicion.nueva && (
@@ -283,7 +289,7 @@ function Preguntas() {
             <h1 className="font-display text-[30px] leading-tight font-extrabold text-ink">Preguntas</h1>
             <p className="text-ink-secondary">Lo que el asistente le pregunta al cliente, en el orden de la charla.</p>
           </div>
-          <Button onClick={() => agregar("pedido")} className="min-h-11">
+          <Button onClick={() => agregar(tiene(user, "ventas") ? "pedido" : "inicio")} className="min-h-11">
             Nueva pregunta
           </Button>
         </div>

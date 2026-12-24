@@ -22,6 +22,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { RetentionModule } from './retention/retention.module.js';
 import { NovedadesModule } from './novedades/novedades.module.js';
 import { AdminModule } from './admin/admin.module.js';
+import { SoporteModule } from './soporte/soporte.module.js';
 import { SubscriptionModule } from './subscription/subscription.module.js';
 import { WhatsappModule } from './whatsapp/whatsapp.module.js';
 
@@ -38,6 +39,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module.js';
     EnviosModule,
     ImportacionModule,
     ConversationModule,
+    SoporteModule,
     NotificacionesModule,
     EquipoModule,
     MejorasModule,

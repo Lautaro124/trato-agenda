@@ -3,8 +3,10 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { User } from '../generated/prisma/client.js';
 import { AgentsService } from './agents.service.js';
+import { AsistentesService, type PanelAsistentes } from './asistentes.service.js';
 import {
   aAgentPublico,
+  ActualizarAsistentesDto,
   ActualizarDatosClienteDto,
   ActualizarLocalDto,
   ActualizarMensajesDto,
@@ -18,7 +20,10 @@ import { LECTURA_COMUN, Seccion } from '../equipo/permisos.js';
 @Controller('agents')
 @UseGuards(JwtAuthGuard)
 export class AgentsController {
-  constructor(private readonly agentsService: AgentsService) {}
+  constructor(
+    private readonly agentsService: AgentsService,
+    private readonly asistentes: AsistentesService,
+  ) {}
 
   /** Le permite al front saber si este usuario ya completó el onboarding. */
   @Seccion(LECTURA_COMUN)
@@ -26,6 +31,19 @@ export class AgentsController {
   async me(@CurrentUser() user: User): Promise<AgentPublico | null> {
     const agent = await this.agentsService.findByUserId(user.id);
     return agent ? aAgentPublico(agent) : null;
+  }
+
+  /** «Tus asistentes»: cuáles atienden en el WhatsApp de la cuenta y qué le falta a cada uno. */
+  @Seccion('asistente')
+  @Get('me/asistentes')
+  panelDeAsistentes(@CurrentUser() user: User): Promise<PanelAsistentes> {
+    return this.asistentes.panel(user.id);
+  }
+
+  @Seccion('asistente')
+  @Put('me/asistentes')
+  actualizarAsistentes(@CurrentUser() user: User, @Body() dto: ActualizarAsistentesDto): Promise<PanelAsistentes> {
+    return this.asistentes.guardar(user.id, dto.asistentes, dto.porDefecto ?? null);
   }
 
   @Post('generate')
@@ -48,7 +66,7 @@ export class AgentsController {
     @CurrentUser() user: User,
     @Body() dto: ActualizarTiposEventoDto,
   ): Promise<AgentPublico> {
-    const agent = await this.agentsService.actualizarTiposEvento(user.id, dto.tiposEvento);
+    const agent = await this.agentsService.actualizarTiposEvento(user.id, dto.tiposEvento, dto);
     return aAgentPublico(agent);
   }
 

@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { API_URL, apiFetch } from "./api";
+import type { Asistente } from "./asistentes";
 import { primerDestino, puedeVerRuta, type Permisos } from "./equipo";
 import type { ClaveTutorial } from "./tutoriales";
 
@@ -30,8 +31,10 @@ export type Usuario = {
   tienePassword: boolean;
   /** Cuenta de WhatsApp que todavía no eligió contraseña. */
   debePonerPassword: boolean;
-  /** Qué hace su asistente: define la navegación. null antes del onboarding. */
+  /** El asistente principal, con el que se configuró la cuenta. null antes del onboarding. */
   tipoAsistente: "agenda" | "ventas" | null;
+  /** Los prendidos en «Tus asistentes»: definen la navegación. Vacío antes del onboarding. */
+  asistentes: Asistente[];
   /** Recorridos guiados que ya vio o salteó: no se vuelven a abrir solos. */
   tutorialesVistos: ClaveTutorial[];
   /** Email verificado para recuperar el acceso sin WhatsApp (LAU-109). Distinto de `email`, que es el de Google. */

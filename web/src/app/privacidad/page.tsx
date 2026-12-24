@@ -376,6 +376,12 @@ export default function PrivacidadPage() {
             escribinos.
           </p>
           <p>
+            Si tenés más de un asistente prendido, en cada mensaje del cliente el modelo de decisiones
+            que se describe abajo lee los últimos mensajes de la charla, con el mismo filtro y la misma
+            configuración de no retención, para elegir cuál lo atiende según las respuestas que
+            configuraste en Preguntas. Guardamos en el chat qué asistente lo sigue y qué respuesta lo eligió.
+          </p>
+          <p>
             Cuando un cliente pregunta qué vendés y tu catálogo es grande, el asistente le sugiere las
             categorías (o los productos) que más le pueden interesar. Para elegirlas usa{" "}
             <Scope>morph/reflex</Scope>, un modelo de decisiones (no genera texto) al que también
@@ -641,6 +647,11 @@ export default function PrivacidadPage() {
               que dio el cliente (dirección, email y los que hayas pedido), las notas del pedido
               con lo que escribió en las preguntas, el motivo escrito de
               la derivación y tus notas. Los productos, los montos y las fechas quedan.
+            </Punto>
+            <Punto>
+              <Fuerte>Tickets de soporte:</Fuerte> si prendés Soporte, guardamos qué problema tuvo el
+              cliente y los datos que vos elegiste pedirle. De la foto del problema guardamos sólo una
+              descripción, no la imagen. Se borran a los 12 meses, o antes si se borra el chat.
             </Punto>
             <Punto>
               <Fuerte>Rendimiento de tus productos:</Fuerte> el paso al que llegó cada chat, los

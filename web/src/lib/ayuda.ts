@@ -1,3 +1,4 @@
+import { tiene, type Asistente } from "./asistentes";
 import { puedeVer, type SeccionEquipo } from "./equipo";
 import guiasJson from "./ayuda-guias.json";
 import type { Usuario } from "./session";
@@ -40,16 +41,16 @@ export type Guia = {
   resumen: string;
   minutos: number;
   acceso: Acceso;
-  /** Sólo para cuentas de ese tipo de asistente. */
-  para?: "agenda" | "ventas";
+  /** Sólo para cuentas con ese asistente prendido. */
+  para?: Asistente;
   bloques: Bloque[];
 };
 
-const TEMAS: Array<Tema & { para?: "agenda" | "ventas" }> = [
+const TEMAS: Array<Tema & { para?: Asistente }> = [
   { clave: "primeros-pasos", nombre: "Primeros pasos", detalle: "Dónde está cada cosa y cómo saber si tu asistente atiende." },
   { clave: "whatsapp", nombre: "WhatsApp", detalle: "Conectar tu número y elegir en qué horario atiende el asistente." },
   { clave: "chats", nombre: "Chats", detalle: "Quién contesta cada chat, cómo tomarlo y tus etiquetas." },
-  { clave: "asistente", nombre: "Tu asistente", detalle: "Qué dice, cómo lo dice y los mensajes para retomar." },
+  { clave: "asistente", nombre: "Tus asistentes", detalle: "Cuáles atienden, qué dicen, los tickets y los mensajes para retomar." },
   { clave: "agenda", nombre: "Agenda", detalle: "Tu calendario y los tipos de reunión que ofrece el asistente.", para: "agenda" },
   {
     clave: "productos",
@@ -67,8 +68,13 @@ const TEMAS: Array<Tema & { para?: "agenda" | "ventas" }> = [
  */
 const GUIAS = guiasJson as Guia[];
 
+/** Antes del onboarding no hay asistentes: se muestra todo. */
+function corresponde(user: Usuario, para: Asistente | undefined): boolean {
+  return !para || user.asistentes.length === 0 || tiene(user, para);
+}
+
 function aplica(user: Usuario, g: Guia): boolean {
-  if (g.para && user.tipoAsistente && g.para !== user.tipoAsistente) return false;
+  if (!corresponde(user, g.para)) return false;
   if (g.acceso === "todos") return true;
   if (g.acceso === "duenio") return !user.miembro;
   return puedeVer(user, g.acceso);
@@ -81,7 +87,7 @@ export function guiasPara(user: Usuario): Guia[] {
 
 /** Los temas que tienen al menos una guía para esta persona, con cuántas. */
 export function temasPara(user: Usuario, guias: Guia[]): Array<Tema & { cantidad: number }> {
-  return TEMAS.filter((t) => !t.para || !user.tipoAsistente || t.para === user.tipoAsistente)
+  return TEMAS.filter((t) => corresponde(user, t.para))
     .map(({ clave, nombre, detalle }) => ({ clave, nombre, detalle, cantidad: guias.filter((g) => g.tema === clave).length }))
     .filter((t) => t.cantidad > 0);
 }

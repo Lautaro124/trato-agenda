@@ -14,6 +14,7 @@ import {
   type PreguntaPedido,
   type ReaccionPregunta,
 } from '../comercio/preguntas-pedido.rules.js';
+import { ASISTENTES } from '../agents/asistentes.rules.js';
 import type { DependenciasHerramientas } from './herramientas.js';
 import { capturar, error, ok } from './herramientas-comunes.js';
 
@@ -32,6 +33,7 @@ function reaccionParaIA(reaccion: ReaccionPregunta | null) {
       tipo: accion.tipo,
       ...(accion.tipo === 'pregunta' ? { pregunta_id: accion.preguntaId } : {}),
       ...(accion.tipo === 'productos' ? { categoria: accion.categoria } : {}),
+      ...(accion.tipo === 'asistente' ? { asistente: accion.asistente } : {}),
       ...(accion.tipo === 'etiqueta' ? { etiqueta_id: accion.etiquetaId } : {}),
     },
   };
@@ -67,14 +69,16 @@ const alContestar = z
     despues: z
       .object({
         tipo: z
-          .enum(['seguir', 'pregunta', 'productos', 'derivar', 'etiqueta'])
+          .enum(['seguir', 'pregunta', 'productos', 'derivar', 'asistente', 'etiqueta'])
           .describe(
             'seguir: sigue la charla. pregunta: hace otra. productos: muestra una categoría. derivar: le pasa la charla al ' +
-              'dueño y el asistente deja de contestar en ese chat. etiqueta: le pone una etiqueta al chat (los ids se ven ' +
+              'dueño y el asistente deja de contestar en ese chat. asistente: sigue la charla otro de los asistentes de la ' +
+              'cuenta (se prenden en la web, en Tus asistentes). etiqueta: le pone una etiqueta al chat (los ids se ven ' +
               'en ver_preguntas; una nueva se elige desde la web).',
           ),
         pregunta_id: idLocal.optional().describe('Con pregunta: cuál.'),
         categoria: z.string().max(LARGOS_PREGUNTA.categoria).optional().describe('Con productos: una de listar_categorias.'),
+        asistente: z.enum(ASISTENTES).optional().describe('Con asistente: cuál. agenda es el de Calendario.'),
         etiqueta_id: idLocal.optional().describe('Con etiqueta: cuál.'),
       })
       .optional(),
@@ -141,7 +145,7 @@ type PreguntaEntrada = z.infer<typeof esquemaPregunta>;
 function reaccionGuardada(entrada: AlContestar, base: ReaccionPregunta | null): ReaccionPregunta | null {
   if (entrada === undefined) return base;
   if (entrada === null) return null;
-  const { tipo = 'seguir', pregunta_id = '', categoria = '', etiqueta_id = '' } = entrada.despues ?? {};
+  const { tipo = 'seguir', pregunta_id = '', categoria = '', etiqueta_id = '', asistente } = entrada.despues ?? {};
   // La imagen se carga en la web: cambiar el texto o la intención no la saca.
   const imagenId = base?.respuesta?.imagenId ?? null;
   let respuesta: ReaccionPregunta['respuesta'] = null;
@@ -152,6 +156,9 @@ function reaccionGuardada(entrada: AlContestar, base: ReaccionPregunta | null): 
       return { respuesta, accion: { tipo, preguntaId: pregunta_id } };
     case 'productos':
       return { respuesta, accion: { tipo, categoria } };
+    case 'asistente':
+      // Sin decir cuál no hay a quién pasarla: sigue la charla.
+      return { respuesta, accion: asistente ? { tipo, asistente } : { tipo: 'seguir' } };
     case 'etiqueta':
       return { respuesta, accion: { tipo, etiquetaId: etiqueta_id } };
     default:

@@ -8,6 +8,7 @@ import { ListaMensajes } from "@/components/asistente/ListaMensajes";
 import { VistaPreviaMensaje } from "@/components/asistente/VistaPreviaMensaje";
 import { Button } from "@/components/ui/Button";
 import { apiFetch } from "@/lib/api";
+import type { Asistente } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import { guardarCondicionesPago, obtenerCondicionesPago } from "@/lib/condiciones-pago";
 import {
@@ -15,7 +16,7 @@ import {
   MENSAJE_COBRO_OTRO_CANAL,
   conFotos,
   datosDeEjemplo,
-  mensajesDe,
+  mensajesDeVarios,
   validarMensaje,
   type ClaveItem,
   type MensajeConfigurado,
@@ -69,13 +70,21 @@ export default function AsistentePage() {
   return (
     <div className="flex min-h-dvh flex-col">
       <AppHeader active="asistente" user={user} />
-      <Mensajes agent={agent} onGuardado={setAgent} />
+      <Mensajes asistentes={user.asistentes} agent={agent} onGuardado={setAgent} />
     </div>
   );
 }
 
-function Mensajes({ agent, onGuardado }: { agent: AgentGuardado; onGuardado: (agent: AgentGuardado) => void }) {
-  const esVentas = agent.tipoAsistente === "ventas";
+function Mensajes({
+  asistentes,
+  agent,
+  onGuardado,
+}: {
+  asistentes: Asistente[];
+  agent: AgentGuardado;
+  onGuardado: (agent: AgentGuardado) => void;
+}) {
+  const esVentas = asistentes.includes("ventas");
   const guardados = agent.mensajes ?? {};
   const [borrador, setBorrador] = useState<MensajesAgente>(guardados);
   // Con el cobro en "Otro canal" hay un mensaje más (de las condiciones de pago, no de Agent.mensajes).
@@ -84,10 +93,10 @@ function Mensajes({ agent, onGuardado }: { agent: AgentGuardado; onGuardado: (ag
   const [cobroBorrador, setCobroBorrador] = useState("");
   const definiciones = useMemo(
     () => [
-      ...mensajesDe(agent.tipoAsistente ?? "agenda"),
+      ...mensajesDeVarios(agent.tipoAsistente ?? "agenda", asistentes),
       ...(cobroGuardado === null ? [] : [MENSAJE_COBRO_OTRO_CANAL]),
     ],
-    [agent.tipoAsistente, cobroGuardado],
+    [agent.tipoAsistente, asistentes, cobroGuardado],
   );
   const [seleccion, setSeleccion] = useState<ClaveItem>(definiciones[0].clave);
   // En el celular se ve la lista o un mensaje, nunca los dos.
@@ -202,7 +211,7 @@ function Mensajes({ agent, onGuardado }: { agent: AgentGuardado; onGuardado: (ag
       <div className="mx-auto flex max-w-[1240px] flex-col gap-6">
         <div className={cn("flex-wrap items-end justify-between gap-4", abiertoEnMovil ? "hidden md:flex" : "flex")}>
           <div className="max-w-[640px]">
-            <p className="mb-1 text-[13px] font-bold tracking-[0.04em] text-primary-hover uppercase">Tu asistente</p>
+            <p className="mb-1 text-[13px] font-bold tracking-[0.04em] text-primary-hover uppercase">Tus asistentes</p>
             <h1 className="mb-1.5 font-display text-[27px] leading-[1.15] font-bold tracking-[-0.025em] text-ink md:text-[32px]">
               Mensajes de {nombreBot}
             </h1>

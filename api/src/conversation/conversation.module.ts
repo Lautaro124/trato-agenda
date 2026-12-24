@@ -7,10 +7,12 @@ import { EnviosModule } from '../envios/envios.module.js';
 import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { PerformanceModule } from '../performance/performance.module.js';
 import { SeguimientosModule } from '../seguimientos/seguimientos.module.js';
+import { SoporteModule } from '../soporte/soporte.module.js';
+import { DerivadorService } from './derivador.service.js';
 import { SubscriptionModule } from '../subscription/subscription.module.js';
 import { CheckpointerService } from './checkpointer.provider.js';
 import { ConversationController } from './conversation.controller.js';
-import { grafoProvider, grafoVentasProvider } from './conversation.providers.js';
+import { grafoProvider, grafoSoporteProvider, grafoVentasProvider } from './conversation.providers.js';
 import { ProbadorEnviosController } from './probador-envios.controller.js';
 import { ProbadorRecomendacionesController } from './probador-recomendaciones.controller.js';
 import { ConversationService } from './conversation.service.js';
@@ -26,11 +28,12 @@ import { llmProvider } from './llm.provider.js';
     NotificacionesModule,
     PerformanceModule,
     SeguimientosModule,
+    SoporteModule,
     SubscriptionModule,
     PassportModule.register({ session: false }),
   ],
   controllers: [ConversationController, ProbadorEnviosController, ProbadorRecomendacionesController],
-  providers: [ConversationService, CheckpointerService, llmProvider, grafoProvider, grafoVentasProvider],
+  providers: [ConversationService, CheckpointerService, llmProvider, grafoProvider, grafoVentasProvider, grafoSoporteProvider, DerivadorService],
   // CheckpointerService se exporta para que el borrado de cuenta pueda limpiar
   // los threads de LangGraph, que están fuera del cascade de Prisma.
   exports: [ConversationService, CheckpointerService],

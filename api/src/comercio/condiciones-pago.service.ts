@@ -6,6 +6,7 @@ import {
   normalizarCondiciones,
   type CondicionesPago,
 } from './condiciones-pago.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
 
 export class CondicionesInvalidasError extends Error {}
 
@@ -57,8 +58,8 @@ export class CondicionesPagoService {
   }
 
   private async exigirVentas(userId: string): Promise<void> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true } });
-    if (!agent || agent.tipoAsistente !== 'ventas') {
+    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: SELECT_ASISTENTES });
+    if (!tieneAsistente(agent, 'ventas')) {
       throw new ConflictException('Las formas de pago son para las cuentas que venden.');
     }
   }

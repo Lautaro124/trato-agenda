@@ -5,6 +5,7 @@ import { INPUT, LABEL } from "@/components/productos/EditorProducto";
 import { Button } from "@/components/ui/Button";
 import { useAvisos } from "@/components/ui/Avisos";
 import { chip } from "@/components/ui/chip";
+import { NOMBRE_ASISTENTE, type Asistente } from "@/lib/asistentes";
 import { crearEtiqueta, type EtiquetaChat } from "@/lib/etiquetas";
 import { conCambio, LARGOS, type AccionPregunta, type PreguntaPedido, type ReaccionPregunta, type RespuestaAlCliente } from "@/lib/preguntas";
 import { ErrorDeApi } from "@/lib/productos";
@@ -17,6 +18,8 @@ export type OpcionesDeAccion = Readonly<{
   categorias: string[];
   etiquetas: EtiquetaChat[];
   onEtiquetaNueva: (etiqueta: EtiquetaChat) => void;
+  /** Los prendidos en «Tus asistentes»; con uno solo no hay a quién pasarla. */
+  asistentes: Asistente[];
 }>;
 
 const INTENCIONES = [
@@ -33,6 +36,7 @@ const accionInicial: Record<AccionPregunta["tipo"], AccionPregunta> = {
   pregunta: { tipo: "pregunta", preguntaId: "" },
   productos: { tipo: "productos", categoria: "" },
   derivar: { tipo: "derivar" },
+  asistente: { tipo: "asistente", asistente: "" },
   etiqueta: { tipo: "etiqueta", etiquetaId: "" },
 };
 
@@ -44,6 +48,7 @@ export function resumenDeReaccion(reaccion: ReaccionPregunta | null, etiquetas: 
   if (accion.tipo === "pregunta") despues = "hace otra pregunta";
   if (accion.tipo === "productos") despues = accion.categoria ? `muestra ${accion.categoria}` : "muestra productos";
   if (accion.tipo === "derivar") despues = "te pasa la charla";
+  if (accion.tipo === "asistente") despues = accion.asistente ? `lo atiende ${NOMBRE_ASISTENTE[accion.asistente]}` : "lo atiende otro asistente";
   if (accion.tipo === "etiqueta") {
     const nombre = etiquetas.find((etiqueta) => etiqueta.id === accion.etiquetaId)?.nombre;
     despues = nombre ? `le pone «${nombre}»` : "le pone una etiqueta";
@@ -168,6 +173,9 @@ export function QuePasa({
             <option value="pregunta">Hace otra pregunta</option>
             <option value="productos">Muestra productos</option>
             <option value="derivar">Te pasa la charla a vos</option>
+            {(opciones.asistentes.length > 1 || accion.tipo === "asistente") && (
+              <option value="asistente">Lo atiende otro asistente</option>
+            )}
             <option value="etiqueta">Le pone una etiqueta al chat</option>
           </select>
         </div>
@@ -193,6 +201,33 @@ export function QuePasa({
           <ElegirEtiqueta etiquetaId={accion.etiquetaId} opciones={opciones} onCambio={(etiquetaId) => hacer({ tipo: "etiqueta", etiquetaId })} />
         )}
       </div>
+      {accion.tipo === "asistente" && (
+        <fieldset>
+          <legend className={LABEL}>Qué asistente</legend>
+          <div className="flex flex-wrap gap-2">
+            {opciones.asistentes.map((asistente) => (
+              <label key={asistente} className={SEGMENTO}>
+                <input
+                  type="radio"
+                  name={`${id}-asistente`}
+                  className="sr-only"
+                  checked={accion.asistente === asistente}
+                  onChange={() => hacer({ tipo: "asistente", asistente })}
+                />
+                {NOMBRE_ASISTENTE[asistente]}
+              </label>
+            ))}
+          </div>
+          {accion.asistente && !opciones.asistentes.includes(accion.asistente) && (
+            <p className="mt-2 text-[13px] font-semibold text-warning-text">
+              {NOMBRE_ASISTENTE[accion.asistente]} está apagado: por ahora sigue el que venía atendiendo.
+            </p>
+          )}
+          <p className="mt-2 text-[13px] text-ink-secondary">
+            Sigue con ese asistente hasta que se resuelva. Si después pide otra cosa, vuelve a esta pregunta.
+          </p>
+        </fieldset>
+      )}
       {accion.tipo === "derivar" && (
         <p className="text-[13px] text-ink-secondary">
           Te avisamos y el asistente no contesta más en ese chat hasta que se lo devuelvas desde Chats.

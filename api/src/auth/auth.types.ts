@@ -1,4 +1,5 @@
 import { tipoAsistenteDe } from '../agents/agent-catalog.js';
+import { asistentesDe, type Asistente, type ConAsistentes } from '../agents/asistentes.rules.js';
 import type { User } from '../generated/prisma/client.js';
 import type { MiembroDeSesion, Permisos } from '../equipo/permisos.js';
 import { tutorialesVistos, type Tutorial } from './tutoriales.js';
@@ -41,8 +42,10 @@ export type UsuarioPublico = Pick<User, 'id' | 'email' | 'name' | 'avatarUrl' | 
   tienePassword: boolean;
   /** Cuenta de WhatsApp (sin Google) que todavía no eligió contraseña. */
   debePonerPassword: boolean;
-  /** Qué hace su asistente (define la navegación del panel); null sin onboarding. */
+  /** El asistente principal, con el que se configuró la cuenta; null sin onboarding. */
   tipoAsistente: 'agenda' | 'ventas' | null;
+  /** Los prendidos en «Tus asistentes»: definen la navegación del panel. */
+  asistentes: Asistente[];
   /** Recorridos guiados ya vistos: la web no los vuelve a abrir solos. */
   tutorialesVistos: Tutorial[];
   /** Si la API puede mandar emails y la cuenta tiene WhatsApp: sin eso la web no ofrece sumar uno de recuperación. */
@@ -77,7 +80,7 @@ export function debeSumarEmailRecuperacion(
 
 export function aUsuarioPublico(
   user: User,
-  agent: { tipoAsistente: string } | null = null,
+  agent: ConAsistentes | null = null,
   { emailDisponible = false, esAdmin = false }: { emailDisponible?: boolean; esAdmin?: boolean } = {},
 ): UsuarioPublico {
   const tipoAsistente = agent ? tipoAsistenteDe(agent) : null;
@@ -92,6 +95,7 @@ export function aUsuarioPublico(
     tienePassword: user.passwordHash !== null,
     debePonerPassword: debePonerPassword(user),
     tipoAsistente,
+    asistentes: agent ? asistentesDe(agent) : [],
     tutorialesVistos: tutorialesVistos(user.tutorialesVistos),
     puedeSumarEmailRecuperacion: emailDisponible && user.phoneNumber !== null,
     debeSumarEmailRecuperacion: debeSumarEmailRecuperacion(user, emailDisponible),
@@ -106,7 +110,7 @@ export function aUsuarioPublico(
  */
 export function aUsuarioPublicoDeMiembro(
   user: User,
-  agent: { tipoAsistente: string } | null,
+  agent: ConAsistentes | null,
   miembro: MiembroDeSesion,
 ): UsuarioPublico {
   return {

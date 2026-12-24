@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { MarcoAcceso } from "@/components/MarcoAcceso";
 import { Button } from "@/components/ui/Button";
+import { tiene } from "@/lib/asistentes";
 import { apiFetch } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
@@ -58,7 +59,7 @@ function Conectar() {
   const [fallo, setFallo] = useState<string | null>(null);
   const [enviando, setEnviando] = useState<"aprobar" | "rechazar" | null>(null);
 
-  const puedeAprobar = !!user && !user.miembro && user.tipoAsistente === "ventas";
+  const puedeAprobar = !!user && !user.miembro && tiene(user, "ventas");
 
   useEffect(() => {
     if (status !== "authenticated" || !solicitud || !puedeAprobar) return;

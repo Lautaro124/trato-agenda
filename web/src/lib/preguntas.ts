@@ -1,4 +1,5 @@
 import { API_URL, apiFetch } from "./api";
+import type { Asistente } from "./asistentes";
 import { cuerpoDeFoto, mensajeDeError } from "./imagenes";
 import { ErrorDeApi } from "./productos";
 
@@ -22,6 +23,8 @@ export type AccionPregunta =
   | { tipo: "pregunta"; preguntaId: string }
   | { tipo: "productos"; categoria: string }
   | { tipo: "derivar" }
+  /** Sigue la charla ese asistente, si está prendido. */
+  | { tipo: "asistente"; asistente: Asistente | "" }
   | { tipo: "etiqueta"; etiquetaId: string };
 
 /** `imagenId`: la imagen que le llega con esa respuesta. */
@@ -266,6 +269,7 @@ function problemaDeReaccion(reaccion: ReaccionPregunta | null, donde: string): s
   if (respuesta?.tipo === "asistente" && !respuesta.intencion.trim()) return `Contá con qué intención responde el asistente ${donde}.`;
   if (accion.tipo === "pregunta" && !accion.preguntaId) return `Elegí qué pregunta se hace después ${donde}.`;
   if (accion.tipo === "productos" && !accion.categoria) return `Elegí de qué categoría se muestran productos ${donde}.`;
+  if (accion.tipo === "asistente" && !accion.asistente) return `Elegí qué asistente atiende ${donde}.`;
   if (accion.tipo === "etiqueta" && !accion.etiquetaId) return `Elegí qué etiqueta se pone ${donde}.`;
   return null;
 }

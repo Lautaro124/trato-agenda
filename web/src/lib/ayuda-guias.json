@@ -159,6 +159,71 @@
     ]
   },
   {
+    "slug": "tus-asistentes",
+    "tema": "asistente",
+    "titulo": "Tener más de un asistente",
+    "resumen": "Ventas, Soporte y Calendario atienden en el mismo WhatsApp.",
+    "minutos": 2,
+    "acceso": "asistente",
+    "bloques": [
+      {
+        "tipo": "parrafo",
+        "texto": "En «Tus asistentes» prendés los que necesites. Atienden todos en el mismo número: tu cliente no nota el cambio."
+      },
+      {
+        "tipo": "subtitulo",
+        "texto": "Elegir cuál atiende"
+      },
+      {
+        "tipo": "pasos",
+        "items": [
+          "Prendé los asistentes en «Tus asistentes».",
+          "En «Preguntas», armá una pregunta al empezar, por ejemplo: «¿En qué te ayudo?».",
+          "En cada respuesta, en «Y después», elegí «Lo atiende otro asistente» y cuál."
+        ]
+      },
+      {
+        "tipo": "parrafo",
+        "texto": "Si el cliente ya contó qué necesita, no hace falta que conteste la pregunta: pasa directo con el que corresponde. Si más adelante pide otra cosa, cambia de asistente."
+      },
+      {
+        "tipo": "dato",
+        "texto": "Si no queda claro qué necesita, atiende el que elegiste abajo en «Tus asistentes»."
+      }
+    ]
+  },
+  {
+    "slug": "tickets",
+    "tema": "asistente",
+    "titulo": "Tickets de soporte",
+    "resumen": "Qué problemas atiende Soporte y qué pide antes de pasártelos.",
+    "minutos": 2,
+    "acceso": "soporte",
+    "para": "soporte",
+    "bloques": [
+      {
+        "tipo": "parrafo",
+        "texto": "En «Soporte» › «Tickets» hay un tipo de ticket por cada problema. Vienen cinco de ejemplo: cambialos, borralos o sumá los tuyos."
+      },
+      {
+        "tipo": "lista",
+        "items": [
+          "Casos comunes: lo que Soporte responde primero. Si con eso se resuelve, no abre el ticket.",
+          "Qué le pide al cliente: el ticket no se abre hasta tener todo lo marcado. Con «Pedirle algo más» sumás un dato tuyo, como el número de serie.",
+          "Cuando está completo: te pasa la charla a vos, o te avisa y sigue atendiendo."
+        ]
+      },
+      {
+        "tipo": "parrafo",
+        "texto": "Los que se abren están en «De tus clientes». Cuando lo solucionás, marcalo como resuelto."
+      },
+      {
+        "tipo": "dato",
+        "texto": "Soporte no promete devoluciones, cambios ni plazos que no hayas escrito en un caso común."
+      }
+    ]
+  },
+  {
     "slug": "como-responde",
     "tema": "asistente",
     "titulo": "Elegir qué dice tu asistente",
@@ -168,7 +233,7 @@
     "bloques": [
       {
         "tipo": "parrafo",
-        "texto": "En «Tu asistente» › «Cómo responde» están los mensajes que manda tu asistente. Los que dejes en automático los redacta él según cada charla."
+        "texto": "En «Tus asistentes» › «Cómo responde» están los mensajes que manda tu asistente. Los que dejes en automático los redacta él según cada charla."
       },
       {
         "tipo": "pasos",
@@ -195,7 +260,7 @@
     "bloques": [
       {
         "tipo": "parrafo",
-        "texto": "Cuando pasaron más de 24 horas desde que tu cliente te escribió, WhatsApp sólo deja mandar mensajes aprobados por Meta. Los armás en «Tu asistente» › «Mensajes para retomar»."
+        "texto": "Cuando pasaron más de 24 horas desde que tu cliente te escribió, WhatsApp sólo deja mandar mensajes aprobados por Meta. Los armás en «Tus asistentes» › «Mensajes para retomar»."
       },
       {
         "tipo": "lista",
@@ -378,7 +443,7 @@
       },
       {
         "tipo": "parrafo",
-        "texto": "Para cada respuesta elegís qué le contesta (nada, un texto fijo o lo que escriba el asistente con la intención que le des, con una imagen si querés) y qué pasa después: sigue la charla, hace otra pregunta, muestra productos de una categoría, te pasa la charla a vos o le pone una etiqueta al chat."
+        "texto": "Para cada respuesta elegís qué le contesta (nada, un texto fijo o lo que escriba el asistente con la intención que le des, con una imagen si querés) y qué pasa después: sigue la charla, hace otra pregunta, muestra productos de una categoría, te pasa la charla a vos, lo atiende otro asistente o le pone una etiqueta al chat."
       }
     ]
   },

@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { PaginadoLista, usePaginado } from "@/components/ui/PaginadoLista";
 import { useAvisos } from "@/components/ui/Avisos";
+import { tiene } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import { useMediaQuery } from "@/lib/pantalla";
 import { obtenerPreguntas, type PreguntaPedido } from "@/lib/preguntas";
@@ -44,7 +45,7 @@ function Cargando() {
 export default function RecomendacionesPage() {
   const { user, status } = useRequireSession();
   const router = useRouter();
-  const esVentas = user?.tipoAsistente === "ventas";
+  const esVentas = tiene(user, "ventas");
 
   // Una cuenta de agenda no tiene catálogo.
   useEffect(() => {

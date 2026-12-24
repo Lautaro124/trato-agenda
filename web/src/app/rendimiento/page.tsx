@@ -8,6 +8,7 @@ import { Tarjeta, type ContextoPanel } from "@/components/rendimiento/panel/Tarj
 import { ErrorDeCarga } from "@/components/rendimiento/ErrorDeCarga";
 import { Button } from "@/components/ui/Button";
 import { chip } from "@/components/ui/chip";
+import { tiene } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import { soloLectura } from "@/lib/equipo";
 import {
@@ -60,7 +61,7 @@ function Cargando() {
 export default function RendimientoPage() {
   const { user, status } = useRequireSession();
   const router = useRouter();
-  const vende = user?.tipoAsistente === "ventas";
+  const vende = tiene(user, "ventas");
 
   // El rendimiento es de los productos: una cuenta de agenda vuelve a su pantalla.
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { Asistente } from '../agents/asistentes.rules.js';
 import { tomarChat } from '../chats/atencion.js';
 import { normalizarTexto } from './catalogo.rules.js';
 import { ImagenInvalidaError, MAX_IMAGENES_POR_MENSAJE, procesarImagen, type ImagenProcesada } from './imagenes.rules.js';
@@ -102,6 +103,19 @@ export class PreguntasService {
   /** Una respuesta le pasa la charla a una persona. false si ya la atendía una. */
   pasarAPersona(userId: string, conversationId: string): Promise<boolean> {
     return tomarChat(this.prisma, userId, conversationId, new Date());
+  }
+
+  /** Una respuesta elige qué asistente sigue el chat (conversation/derivacion.rules.ts). */
+  async pasarAAsistente(
+    userId: string,
+    conversationId: string,
+    asistente: Asistente,
+    filtro: { preguntaId: string; opcionId: string } | null,
+  ): Promise<void> {
+    await this.prisma.conversation.updateMany({
+      where: { id: conversationId, userId },
+      data: { asistente, asistenteAt: new Date(), ...(filtro ? { filtroElegido: filtro } : {}) },
+    });
   }
 
   /**

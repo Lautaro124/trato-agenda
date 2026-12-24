@@ -13,6 +13,7 @@ import { SeccionLocal } from "@/components/cuenta/SeccionLocal";
 import { AVISOS_MP, SeccionMercadoPago } from "@/components/cuenta/SeccionMercadoPago";
 import { SeccionNotificaciones } from "@/components/cuenta/SeccionNotificaciones";
 import { Button } from "@/components/ui/Button";
+import { tiene, usaAgenda } from "@/lib/asistentes";
 import { API_URL, apiFetch } from "@/lib/api";
 import { EMAIL_SOPORTE } from "@/lib/contacto";
 import { PASSWORD_MIN, problemaDePassword } from "@/lib/password";
@@ -41,7 +42,7 @@ function describirCuenta(user: Usuario): string {
     Boolean,
   );
   const agenda =
-    user.tipoAsistente === "ventas"
+    !usaAgenda(user)
       ? ""
       : user.calendario === "google"
         ? "Tu agenda está en Google Calendar."
@@ -79,7 +80,8 @@ function CuentaContenido() {
   }
 
   const conGoogle = user.calendario === "google";
-  const esVentas = user.tipoAsistente === "ventas";
+  const esVentas = tiene(user, "ventas");
+  const conAgenda = usaAgenda(user);
 
   const eliminar = () => {
     setBorrando(true);
@@ -140,7 +142,7 @@ function CuentaContenido() {
               {/* null = todavía no armó su asistente: no hay lugar que editar. */}
               {user.tipoAsistente && <SeccionLocal tipoAsistente={user.tipoAsistente} />}
               {esVentas && <SeccionFormasDePago />}
-              {!conGoogle && !esVentas && (
+              {!conGoogle && conAgenda && (
                 <section className="rounded-lg border border-line bg-card p-5">
                   <h2 className="mb-2 font-display text-[15px] font-bold text-ink">Tu agenda</h2>
                   <p className="text-[13.5px] leading-[1.6] text-ink-secondary">

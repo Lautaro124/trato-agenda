@@ -8,6 +8,7 @@ import { AvisoEmailRecuperacion } from "@/components/AvisoEmailRecuperacion";
 import { AvisoSuscripcion } from "@/components/AvisoSuscripcion";
 import { BandejaChats } from "@/components/chats/BandejaChats";
 import { ColumnaVentas } from "@/components/inicio/ColumnaVentas";
+import { tiene } from "@/lib/asistentes";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useRequireSession } from "@/lib/session";
@@ -78,10 +79,10 @@ export default function InicioPage() {
         )}
         <BandejaChats
           onAbierto={setChatAbierto}
-          ventas={user.tipoAsistente === "ventas"}
+          ventas={tiene(user, "ventas")}
           // Una tienda sin chats todavía: lo que le falta para que el asistente venda.
           // Los pasos para armar la tienda (Mercado Pago, WhatsApp) son del dueño: un miembro del equipo no los ve.
-          sinChats={user.tipoAsistente === "ventas" && !user.miembro ? <ColumnaVentas /> : undefined}
+          sinChats={tiene(user, "ventas") && !user.miembro ? <ColumnaVentas /> : undefined}
         />
       </main>
     </div>

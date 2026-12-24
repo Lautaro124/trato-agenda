@@ -7,6 +7,8 @@
  */
 import { bloqueAtencionHumana, ultimaAtencionHumana } from '../atencion-humana.js';
 import { Logger } from '@nestjs/common';
+import { agentePara } from '../../../agents/agente-para.js';
+import { bloqueEquipo } from '../../derivacion.rules.js';
 import { leerTiposEvento } from '../../../agents/agents.types.js';
 import { detalleDeTipo } from '../../../agents/precio.js';
 import type { CalendarService, PeriodoOcupado } from '../../../calendar/calendar.service.js';
@@ -294,15 +296,17 @@ export function crearNodoCargarContexto(deps: DepsContexto) {
   const logger = new Logger('CargarContextoNode');
 
   return async (state: EstadoConversacionValue): Promise<EstadoConversacionUpdate> => {
-    const agent = (await deps.prisma.agent.findUnique({
+    const fila = (await deps.prisma.agent.findUnique({
       where: { userId: state.ownerUserId },
       include: { user: true },
     })) as AgentConUser | null;
-    if (!agent) {
+    if (!fila) {
       // ConversationService ya cortó antes de invocar el grafo; si se llega acá
       // es un bug, no un caso de negocio.
       throw new Error(`El usuario ${state.ownerUserId} no tiene un Agent configurado.`);
     }
+
+    const agent = agentePara(fila, 'agenda');
 
     const historial = prepararHistorial(state.messages, new Date(), deps.ventanaHistorialMs ?? VENTANA_POR_DEFECTO_MS);
     const guardada = await deps.prisma.conversation.findUniqueOrThrow({
@@ -378,6 +382,7 @@ export function crearNodoCargarContexto(deps: DepsContexto) {
       bloqueSistema:
         `${agent.systemPrompt}\n\n${contextoFijo(agent, conversation, state.esPropietario, yaSePresento(historial.visibles), turnoActivo !== null)}\n\n` +
         bloqueDisponibilidad(agent, agenda) +
+        bloqueEquipo(state.equipo) +
         (clasesGrupales ? `\n\n${clasesGrupales}` : '') +
         // Los nombres de los clientes son sólo para el dueño.
         (state.esPropietario ? `\n\n${bloqueTurnosDelDueno(turnos)}` : '') +

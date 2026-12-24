@@ -10,7 +10,6 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { tipoAsistenteDe } from '../../agents/agent-catalog.js';
 import { Limitador } from '../../auth/limitador.js';
 import type { PlantillaWhatsapp, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -41,6 +40,7 @@ import {
   type VariablePropia,
   type VariablesPropias,
 } from './plantillas.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from '../../agents/asistentes.rules.js';
 
 /** Cada pedido a revisión crea una plantilla en la WABA del dueño: frena un doble clic o un script. */
 const MAX_REVISIONES_POR_HORA = 10;
@@ -397,8 +397,8 @@ export class PlantillasWhatsapp {
   // ─── Internos ───────────────────────────────────────────────────────────────
 
   private async exigirVentas(userId: string): Promise<void> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true } });
-    if (!agent || tipoAsistenteDe(agent) !== 'ventas') {
+    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: SELECT_ASISTENTES });
+    if (!tieneAsistente(agent, 'ventas')) {
       throw new ForbiddenException('Las plantillas son para cuentas de ventas.');
     }
   }
