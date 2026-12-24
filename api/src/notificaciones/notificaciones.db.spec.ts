@@ -1,5 +1,8 @@
 /** Avisos contra Postgres real: la deduplicación por clave y los contadores. */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.js';
+import type { EmailService } from '../email/email.service.js';
 import type { User } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../../test/base-de-prueba.js';
@@ -14,7 +17,11 @@ describe.skipIf(!hayBaseDePrueba)('notificaciones (Postgres real)', () => {
   beforeAll(async () => {
     prisma = crearPrismaDePrueba();
     await prisma.$connect();
-    servicio = new NotificacionesService(prisma);
+    servicio = new NotificacionesService(
+      prisma,
+      { enviar: vi.fn().mockResolvedValue(true), disponible: () => true } as unknown as EmailService,
+      { get: () => 'https://trato.test' } as unknown as ConfigService<Env, true>,
+    );
     dueno = await crearUsuarioDePrueba(prisma);
     otro = await crearUsuarioDePrueba(prisma);
   });
@@ -57,6 +64,16 @@ describe.skipIf(!hayBaseDePrueba)('notificaciones (Postgres real)', () => {
     expect(listado.notificaciones[0].id).toBe(propia!.id);
     expect(listado.total).toBeGreaterThanOrEqual(3);
     expect((await servicio.listar(otro.id)).total).toBe(0);
+  });
+
+  it('las preferencias de email arrancan con ventas y clientes, y se cambian de a una', async () => {
+    expect(await servicio.preferenciasDeEmail(dueno.id)).toMatchObject({ ventas: true, clientes: true, negocio: false });
+    expect(await servicio.actualizarPreferenciasDeEmail(dueno.id, { ventas: false })).toMatchObject({
+      ventas: false,
+      clientes: true,
+      negocio: false,
+    });
+    expect(await servicio.preferenciasDeEmail(otro.id)).toMatchObject({ ventas: true });
   });
 
   it('detecta una consulta reciente de la misma conversación', async () => {

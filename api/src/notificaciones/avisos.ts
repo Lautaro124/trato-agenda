@@ -1,6 +1,7 @@
 /**
  * Textos de los avisos al dueño, como funciones puras: el mismo texto va a la
- * campanita del panel y a su propio chat de WhatsApp.
+ * campanita del panel y a su propio chat de WhatsApp. Los que pueden salir por
+ * email llevan además una versión para eso, sin los datos del cliente.
  */
 import { formatearMonto } from '../comercio/catalogo.rules.js';
 import { detalleDeRenglones, fechaYHora, type RenglonVenta } from '../comercio/ventas.rules.js';
@@ -22,6 +23,22 @@ export const TIPOS_NOTIFICACION = [
 
 export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number];
 
+/** Los grupos de avisos que el dueño prende o apaga para el email, en Configuración. */
+export type GrupoEmail = 'ventas' | 'clientes' | 'negocio';
+
+/** En qué grupo cae cada aviso. Los que no están acá quedan sólo en la campanita. */
+export const AVISOS_POR_EMAIL: Partial<Record<TipoNotificacion, GrupoEmail>> = {
+  venta_pagada: 'ventas',
+  pedido_manual: 'ventas',
+  consulta_derivada: 'clientes',
+  aviso_pago_no_enviado: 'clientes',
+  plantilla_no_entregada: 'clientes',
+  stock_bajo: 'negocio',
+  stock_agotado: 'negocio',
+  mercadopago_desconectado: 'negocio',
+  cupo_chats: 'negocio',
+};
+
 export type Aviso = {
   tipo: TipoNotificacion;
   titulo: string;
@@ -30,6 +47,11 @@ export type Aviso = {
   enlace?: string;
   /** Con clave, no se repite mientras haya uno igual sin leer. */
   clave?: string;
+  /**
+   * Si puede salir por email, su cuerpo (el asunto es el título). Sin nombre,
+   * teléfono ni palabras del cliente: lo que queda en una casilla no se puede borrar después.
+   */
+  cuerpoEmail?: string;
 };
 
 /** Tope de lo que el cliente escribió que llega a un aviso (consultas derivadas). */
@@ -68,8 +90,11 @@ function entrega(venta: Pick<VentaAvisable, 'entrega'>): string {
   return '';
 }
 
+/** Quién compró, en un aviso que no lleva los datos del cliente. */
+const CLIENTE_SIN_DATOS = 'Un cliente';
+
 function quien(venta: Pick<VentaAvisable, 'nombreCliente' | 'telefonoCliente'>): string {
-  const nombre = venta.nombreCliente?.trim() || 'Un cliente';
+  const nombre = venta.nombreCliente?.trim() || CLIENTE_SIN_DATOS;
   return venta.telefonoCliente ? `${nombre} (+${venta.telefonoCliente})` : nombre;
 }
 
@@ -81,38 +106,44 @@ export function avisoVentaPagada(venta: VentaAvisable): Aviso {
   const alerta = venta.sinStockAlPagar
     ? ' Atención: se pagó cuando ya no había stock para cubrirlo (la reserva había vencido). Devolvé el pago o reponé.'
     : '';
+  const cuerpo = (cliente: string) =>
+    `${cliente} pagó ${detalleDeRenglones(venta.items, venta.moneda)} por Mercado Pago. ` +
+    `Coordiná la entrega por WhatsApp.${entrega(venta)}${alerta}`;
   return {
     tipo: 'venta_pagada',
     titulo: `${prueba(venta)}Venta pagada: ${formatearMonto(venta.totalCentavos ?? 0, venta.moneda)}`,
-    cuerpo:
-      `${quien(venta)} pagó ${detalleDeRenglones(venta.items, venta.moneda)} por Mercado Pago. ` +
-      `Coordiná la entrega por WhatsApp.${entrega(venta)}${alerta}`,
+    cuerpo: cuerpo(quien(venta)),
     enlace: `/ventas?venta=${venta.id}`,
+    ...(venta.dePrueba ? {} : { cuerpoEmail: cuerpo(CLIENTE_SIN_DATOS) }),
   };
 }
 
 export function avisoPedidoManual(venta: VentaAvisable): Aviso {
+  const cuerpo = (cliente: string) =>
+    `${cliente} pidió ${detalleDeRenglones(venta.items, venta.moneda)}.` +
+    (venta.reservaVenceAt ? ` Queda reservado hasta el ${fechaYHora(venta.reservaVenceAt)}.` : '') +
+    `${formaDePago(venta)} Cobrale por WhatsApp y marcalo pagado en Ventas.${entrega(venta)}` +
+    (venta.atencion === 'humana' ? ` ${PAUSA_HASTA_QUE_ACTUES}` : '');
   return {
     tipo: 'pedido_manual',
     titulo: `${prueba(venta)}Pedido para cobrar: ${formatearMonto(venta.totalCentavos ?? 0, venta.moneda)}`,
-    cuerpo:
-      `${quien(venta)} pidió ${detalleDeRenglones(venta.items, venta.moneda)}.` +
-      (venta.reservaVenceAt ? ` Queda reservado hasta el ${fechaYHora(venta.reservaVenceAt)}.` : '') +
-      `${formaDePago(venta)} Cobrale por WhatsApp y marcalo pagado en Ventas.${entrega(venta)}` +
-      (venta.atencion === 'humana' ? ` ${PAUSA_HASTA_QUE_ACTUES}` : ''),
+    cuerpo: cuerpo(quien(venta)),
     enlace: `/ventas?venta=${venta.id}`,
+    ...(venta.dePrueba ? {} : { cuerpoEmail: cuerpo(CLIENTE_SIN_DATOS) }),
   };
 }
 
 export function avisoStock(producto: { productoId: string; nombreProducto: string; stock: number }): Aviso {
   const nombre = producto.nombreProducto;
   const agotado = producto.stock <= 0;
+  const cuerpo = agotado
+    ? `Se vendió lo último de ${nombre}. El asistente ya les dice a los clientes que no hay.`
+    : `Quedan ${producto.stock} unidades de ${nombre}.`;
   return {
     tipo: agotado ? 'stock_agotado' : 'stock_bajo',
     titulo: agotado ? `Sin stock: ${nombre}` : `Stock bajo: ${nombre}`,
-    cuerpo: agotado
-      ? `Se vendió lo último de ${nombre}. El asistente ya les dice a los clientes que no hay.`
-      : `Quedan ${producto.stock} unidades de ${nombre}.`,
+    cuerpo,
+    cuerpoEmail: cuerpo,
     enlace: '/productos',
     clave: `stock:${producto.productoId}`,
   };
@@ -130,6 +161,7 @@ export function avisoConsultaDerivada(consulta: {
     tipo: 'consulta_derivada',
     titulo: `${prueba(consulta)}Consulta de un cliente`,
     cuerpo: `${quien(consulta)} preguntó algo que el asistente no sabe responder: "${resumen}".`,
+    ...(consulta.dePrueba ? {} : { cuerpoEmail: 'Un cliente preguntó algo que el asistente no sabe responder. Te espera en Chats.' }),
     // Una por conversación mientras siga sin leer (y además HORAS_ENTRE_CONSULTAS).
     clave: `consulta:${consulta.conversationId}`,
   };
@@ -153,17 +185,21 @@ export function avisoCharlaPasada(charla: {
     cuerpo:
       `${quien(charla)} contestó "${charla.respuesta.slice(0, LARGO_MAX_CONSULTA)}" a "${charla.pregunta}". ` +
       'Tu asistente no contesta en ese chat hasta que se lo devuelvas desde Chats.',
+    cuerpoEmail:
+      'El asistente te pasó la charla con un cliente y no contesta en ese chat hasta que se lo devuelvas desde Chats.',
     clave: `charla-pasada:${charla.conversationId}`,
   };
 }
 
 export function avisoMercadoPagoDesconectado(): Aviso {
+  const cuerpo =
+    'Tu cuenta de Mercado Pago dejó de autorizar a Trato, así que el asistente ya no manda links de ' +
+    'pago: los pedidos quedan para cobrar a mano. Volvé a conectarla desde Cuenta.';
   return {
     tipo: 'mercadopago_desconectado',
     titulo: 'Mercado Pago se desconectó',
-    cuerpo:
-      'Tu cuenta de Mercado Pago dejó de autorizar a Trato, así que el asistente ya no manda links de ' +
-      'pago: los pedidos quedan para cobrar a mano. Volvé a conectarla desde Cuenta.',
+    cuerpo,
+    cuerpoEmail: cuerpo,
     enlace: '/cuenta',
     clave: 'mercadopago',
   };
@@ -223,6 +259,7 @@ export function avisoPagoSinAvisar(
     tipo: 'aviso_pago_no_enviado',
     titulo: causa === 'incierto' ? 'No sabemos si el cliente recibió el aviso de pago' : 'El cliente no recibió el aviso de pago',
     cuerpo: que,
+    cuerpoEmail: que,
     enlace: causa === 'plantilla' ? '/plantillas' : `/ventas?venta=${ventaId}`,
     clave: `aviso-pago:${ventaId}`,
   };
@@ -230,13 +267,15 @@ export function avisoPagoSinAvisar(
 
 /** Una plantilla que el dueño mandó desde un chat y Meta no entregó. Sin datos del cliente. */
 export function avisoPlantillaSinEntregar(clave: string, cobroDeMeta: boolean): Aviso {
+  const cuerpo = cobroDeMeta
+    ? 'Meta no la entregó por un problema con el medio de pago de tu cuenta de WhatsApp Business. ' +
+      'Revisalo en el Administrador de WhatsApp. La sacamos del chat.'
+    : 'WhatsApp no pudo entregarle al cliente una plantilla que mandaste. La sacamos del chat.';
   return {
     tipo: 'plantilla_no_entregada',
     titulo: 'No se entregó una plantilla',
-    cuerpo: cobroDeMeta
-      ? 'Meta no la entregó por un problema con el medio de pago de tu cuenta de WhatsApp Business. ' +
-        'Revisalo en el Administrador de WhatsApp. La sacamos del chat.'
-      : 'WhatsApp no pudo entregarle al cliente una plantilla que mandaste. La sacamos del chat.',
+    cuerpo,
+    cuerpoEmail: cuerpo,
     enlace: '/inicio',
     clave: `plantilla:${clave}`,
   };
@@ -290,10 +329,12 @@ export function avisoCupoDeChats(datos: {
   const titulo = datos.superado
     ? `Llegaste al tope de ${datos.limite} chats del mes`
     : `Ya usaste ${datos.usados} de ${datos.limite} chats este mes`;
+  const cuerpo = `Cada cliente distinto que te escribe en el mes cuenta como un chat. El asistente sigue contestando igual.`;
   return {
     tipo: 'cupo_chats',
     titulo,
-    cuerpo: `Cada cliente distinto que te escribe en el mes cuenta como un chat. El asistente sigue contestando igual.`,
+    cuerpo,
+    cuerpoEmail: cuerpo,
     enlace: '/plan',
     clave: `cupo_chats:${datos.superado ? '100' : '80'}:${datos.etiquetaMes}`,
   };

@@ -68,6 +68,13 @@ model User {
   /// emails de la cuenta (códigos de acceso, avisos de seguridad).
   novedadesBajaAt DateTime?
 
+  /// Qué avisos de la campanita le llegan además por email (se elige en
+  /// Configuración). Qué entra en cada uno: AVISOS_POR_EMAIL, en
+  /// src/notificaciones/avisos.ts. "Negocio" es stock y cuenta.
+  emailVentas   Boolean @default(true)
+  emailClientes Boolean @default(true)
+  emailNegocio  Boolean @default(false)
+
   /// Plantillas de WhatsApp de Trato (ids de PLANTILLAS_DE_TRATO) que la cuenta
   /// decidió no usar, o que reemplazó por una versión propia. No se mandan ni
   /// se activan hasta que vuelva a elegirlas.

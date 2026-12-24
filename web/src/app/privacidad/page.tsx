@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 18 de diciembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 24 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -88,7 +88,8 @@ export default function PrivacidadPage() {
             minutos). Si sumás un <Fuerte>email de recuperación</Fuerte>, el mismo código también te
             llega ahí, aunque WhatsApp esté desconectado: lo guardamos recién después de que
             escribas el código que te mandamos para confirmarlo, y lo usamos sólo para la
-            recuperación y para avisarte si cambian tu contraseña o ese email. Nunca para
+            recuperación, para avisarte si cambian tu contraseña o ese email y, si vendés con Trato y
+            no entrás con Google, para los avisos por email que elijas (ver más abajo). Nunca para
             publicidad. <Fuerte>Tu contraseña nunca se guarda en claro</Fuerte>: sólo una huella
             (scrypt) que sirve para comprobarla y no para recuperarla. Tu agenda —los
             turnos y los horarios que bloqueás— queda guardada en nuestra base: título, inicio y fin
@@ -220,6 +221,14 @@ export default function PrivacidadPage() {
             completo en «Datos de la venta» (más abajo): es una estimación para ayudarte a atender
             mejor a ese cliente, no se usa para publicidad ni se comparte, y no decide nada sobre
             él.
+          </p>
+          <p>
+            <Fuerte>Avisos por email.</Fuerte> Si vendés con Trato, te mandamos por email los avisos
+            de tus ventas, de los clientes que esperan que les respondas y, si lo prendés, de tu stock
+            y tu cuenta. Van a la cuenta de Google con la que entrás o, si no usás Google, a tu email
+            de recuperación. Elegís cuáles recibir en Configuración, y guardamos esa elección hasta
+            que borres tu cuenta. Llevan los productos, los montos, la forma de pago y de entrega y un
+            link a Trato; nunca el nombre, el teléfono, la dirección ni los mensajes de tu cliente.
           </p>
           <p>
             <Fuerte>Novedades de Trato.</Fuerte> Cuando sumamos o cambiamos algo importante, te
@@ -535,10 +544,10 @@ export default function PrivacidadPage() {
             </Punto>
             <Punto>
               <Fuerte>Google Workspace (Gmail)</Fuerte>: el envío de los emails de tu cuenta, sólo si
-              sumás un email de recuperación, y de los emails de novedades, sólo al email de tu
+              sumás un email de recuperación, de los avisos por email que elijas y de los emails de novedades, sólo al email de tu
               cuenta de Google y al de las personas de tu equipo que ya entraron. Le llegan esa dirección y el texto del email (el código de acceso, el
-              aviso de un cambio en tu cuenta o las novedades); nunca tus conversaciones, tu agenda
-              ni tus ventas.
+              aviso de un cambio en tu cuenta, un aviso de tu negocio con sus productos y montos, o las
+              novedades); nunca tus conversaciones, tu agenda ni los datos de tus clientes.
             </Punto>
             <Punto>
               <Fuerte>Railway Corporation</Fuerte>: la infraestructura donde corren la aplicación y la

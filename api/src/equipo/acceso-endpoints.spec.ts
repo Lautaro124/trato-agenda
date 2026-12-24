@@ -5,6 +5,7 @@ import { AgentsController } from '../agents/agents.controller.js';
 import { AuthController } from '../auth/auth.controller.js';
 import { ChatsController } from '../chats/chats.controller.js';
 import { MercadoPagoController } from '../comercio/mercadopago.controller.js';
+import { PreferenciasEmailController } from '../notificaciones/preferencias-email.controller.js';
 import { ProductosController } from '../comercio/productos.controller.js';
 import { PerformanceController } from '../performance/performance.controller.js';
 import { SubscriptionController } from '../subscription/subscription.controller.js';
@@ -34,6 +35,8 @@ describe('qué endpoints abren a los miembros del equipo', () => {
     expect(acceso(EquipoController, 'invitar')).toBeUndefined();
     expect(acceso(EquipoController, 'guardarRol')).toBeUndefined();
     expect(acceso(AdminNovedadesController, 'listar')).toBeUndefined();
+    expect(acceso(PreferenciasEmailController, 'leer')).toBeUndefined();
+    expect(acceso(PreferenciasEmailController, 'actualizar')).toBeUndefined();
   });
 
   it('las lecturas que usa toda la app quedan abiertas sólo para leer', () => {

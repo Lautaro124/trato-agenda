@@ -1,7 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { Notificacion } from '../generated/prisma/client.js';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.js';
+import { EmailService } from '../email/email.service.js';
+import type { Notificacion, User } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { textoParaWhatsapp, type Aviso } from './avisos.js';
+import { AVISOS_POR_EMAIL, textoParaWhatsapp, type Aviso, type GrupoEmail } from './avisos.js';
 
 /** Cómo le llega un aviso al dueño fuera del panel. Lo registra WhatsappModule al arrancar. */
 export type CanalPropio = (userId: string, texto: string) => Promise<boolean>;
@@ -40,11 +43,41 @@ export type ListadoNotificaciones = {
   porPagina: number;
 };
 
+export type PreferenciasDeEmail = Record<GrupoEmail, boolean> & {
+  /** Si la API tiene por dónde mandar emails. */
+  disponible: boolean;
+  /** Adónde llegan; null si la cuenta no tiene un email verificado. */
+  destino: string | null;
+};
+
+const SELECT_EMAIL = {
+  googleId: true,
+  email: true,
+  emailRecuperacion: true,
+  emailVentas: true,
+  emailClientes: true,
+  emailNegocio: true,
+} as const;
+
+type DatosDeEmail = Pick<User, keyof typeof SELECT_EMAIL>;
+
+/**
+ * El email de la cuenta de Google o, en una de WhatsApp, el de recuperación.
+ * Sin Google, `email` puede ser el que se escribió para pagar la suscripción:
+ * nadie probó que sea suyo, así que ahí no se manda nada.
+ */
+function destinoDe(user: DatosDeEmail): string | null {
+  return (user.googleId ? user.email : null) ?? user.emailRecuperacion;
+}
+
 /**
  * Avisos al dueño. Siempre quedan en la base (la campanita del panel) y, si
  * hay un canal registrado y WhatsApp está vinculado, también le llegan a su
- * propio chat. Mandarlo por WhatsApp es best effort: si falla, el aviso
- * igual está en el panel.
+ * propio chat. Los que tienen `cuerpoEmail` salen además por email, si el
+ * dueño los prendió en Configuración. Las dos cosas son best effort: si fallan, el aviso igual está en el panel.
+ *
+ * Con la API oficial el chat propio no existe (`CloudProveedor` devuelve
+ * false), así que hoy el email es lo único que llega con el panel cerrado.
  *
  * El canal se registra desde afuera (whatsapp/avisos-por-whatsapp.ts) para
  * que este módulo no dependa de WhatsappModule: WhatsApp depende de la
@@ -57,7 +90,11 @@ export class NotificacionesService {
   private canalCliente: CanalCliente | null = null;
   private canalDePago: CanalDePago | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly emails: EmailService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
 
   usarCanal(canal: CanalPropio): void {
     this.canal = canal;
@@ -117,12 +154,61 @@ export class NotificacionesService {
         clave: aviso.clave ?? null,
       },
     });
+    // Sin esperarlo: un SMTP lento no puede demorar la respuesta al cliente ni el webhook del pago.
+    if (aviso.cuerpoEmail) void this.mandarPorEmail(userId, aviso, aviso.cuerpoEmail);
     if (this.canal) {
       await this.canal(userId, textoParaWhatsapp(aviso)).catch((error: unknown) =>
         this.logger.warn(`No se pudo mandar el aviso por WhatsApp a ${userId}: ${(error as Error).message}`),
       );
     }
     return notificacion;
+  }
+
+  /** Lo que se muestra y se elige en Configuración: a qué dirección van y qué grupos están prendidos. */
+  async preferenciasDeEmail(userId: string): Promise<PreferenciasDeEmail> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: SELECT_EMAIL });
+    return this.aPreferencias(user);
+  }
+
+  /** Cambia sólo los grupos que vienen. */
+  async actualizarPreferenciasDeEmail(userId: string, cambios: Partial<Record<GrupoEmail, boolean>>): Promise<PreferenciasDeEmail> {
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { emailVentas: cambios.ventas, emailClientes: cambios.clientes, emailNegocio: cambios.negocio },
+      select: SELECT_EMAIL,
+    });
+    return this.aPreferencias(user);
+  }
+
+  private aPreferencias(user: DatosDeEmail): PreferenciasDeEmail {
+    return {
+      disponible: this.emails.disponible(),
+      destino: destinoDe(user),
+      ventas: user.emailVentas,
+      clientes: user.emailClientes,
+      negocio: user.emailNegocio,
+    };
+  }
+
+  /** Si el dueño prendió ese grupo y tiene adónde recibirlo. Nunca lanza. */
+  private async mandarPorEmail(userId: string, aviso: Aviso, cuerpo: string): Promise<void> {
+    const grupo = AVISOS_POR_EMAIL[aviso.tipo];
+    if (!grupo) return;
+    try {
+      const preferencias = await this.preferenciasDeEmail(userId);
+      if (!preferencias.destino || !preferencias[grupo]) return;
+      const front = this.config.get('FRONTEND_URL', { infer: true });
+      // Si falla, EmailService ya deja el código del error en el log.
+      await this.emails.enviar({
+        para: preferencias.destino,
+        asunto: aviso.titulo,
+        texto:
+          `${cuerpo}\n\nVelo en Trato: ${front}${aviso.enlace ?? '/inicio'}\n\n` +
+          `Elegí qué avisos recibir por email: ${front}/cuenta#notificaciones`,
+      });
+    } catch (error) {
+      this.logger.warn(`No se pudo mandar el aviso por email a ${userId}: ${(error as Error).name}`);
+    }
   }
 
   /**
