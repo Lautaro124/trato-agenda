@@ -82,7 +82,7 @@ export class SoporteService {
    * misma transacción: nunca queda uno sin lo otro. `pasada` dice si el chat
    * quedó en manos de una persona.
    */
-  async abrir(userId: string, { conversationId, tipo, resumen, datos }: TicketNuevo): Promise<{ id: string; pasada: boolean }> {
+  abrir(userId: string, { conversationId, tipo, resumen, datos }: TicketNuevo): Promise<{ id: string; pasada: boolean }> {
     return this.prisma.$transaction(async (tx) => {
       const { id } = await tx.ticket.create({
         data: {

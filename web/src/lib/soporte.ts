@@ -112,7 +112,7 @@ export function problemaDeTipo(tipo: TipoTicket): string | null {
   const nombre = tipo.nombre.trim();
   if (!nombre) return "Ponele un nombre al tipo de ticket.";
   if (tipo.ambitos.length === 0) return `Elegí para qué problemas es «${nombre}».`;
-  if (tipo.casos.some(({ dice, responde }) => !dice.trim() !== !responde.trim())) {
+  if (tipo.casos.some(({ dice, responde }) => Boolean(dice.trim()) !== Boolean(responde.trim()))) {
     return `Completá los casos comunes de «${nombre}»: qué dice el cliente y qué le responde.`;
   }
   if (tipo.datos.length + tipo.otros.length === 0) return `Marcá al menos un dato para pedirle al cliente en «${nombre}».`;
