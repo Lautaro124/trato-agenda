@@ -89,7 +89,7 @@ export default function PrivacidadPage() {
             llega ahí, aunque WhatsApp esté desconectado: lo guardamos recién después de que
             escribas el código que te mandamos para confirmarlo, y lo usamos sólo para la
             recuperación, para avisarte si cambian tu contraseña o ese email y, si vendés con Trato y
-            no entrás con Google, para avisarte de tus ventas (ver más abajo). Nunca para
+            no entrás con Google, para los avisos por email que elijas (ver más abajo). Nunca para
             publicidad. <Fuerte>Tu contraseña nunca se guarda en claro</Fuerte>: sólo una huella
             (scrypt) que sirve para comprobarla y no para recuperarla. Tu agenda —los
             turnos y los horarios que bloqueás— queda guardada en nuestra base: título, inicio y fin
@@ -223,10 +223,12 @@ export default function PrivacidadPage() {
             él.
           </p>
           <p>
-            <Fuerte>Avisos de tus ventas.</Fuerte> Cuando se aprueba un pago o entra un pedido para
-            cobrar, te mandamos un email a la cuenta de Google con la que entrás o, si no usás Google,
-            a tu email de recuperación. Lleva los productos, los montos, la forma de pago y de entrega
-            y un link al pedido; nunca el nombre, el teléfono ni la dirección de tu cliente.
+            <Fuerte>Avisos por email.</Fuerte> Si vendés con Trato, te mandamos por email los avisos
+            de tus ventas, de los clientes que esperan que les respondas y, si lo prendés, de tu stock
+            y tu cuenta. Van a la cuenta de Google con la que entrás o, si no usás Google, a tu email
+            de recuperación. Elegís cuáles recibir en Configuración, y guardamos esa elección hasta
+            que borres tu cuenta. Llevan los productos, los montos, la forma de pago y de entrega y un
+            link a Trato; nunca el nombre, el teléfono, la dirección ni los mensajes de tu cliente.
           </p>
           <p>
             <Fuerte>Novedades de Trato.</Fuerte> Cuando sumamos o cambiamos algo importante, te
@@ -542,9 +544,9 @@ export default function PrivacidadPage() {
             </Punto>
             <Punto>
               <Fuerte>Google Workspace (Gmail)</Fuerte>: el envío de los emails de tu cuenta, sólo si
-              sumás un email de recuperación, de los avisos de tus ventas y de los emails de novedades, sólo al email de tu
+              sumás un email de recuperación, de los avisos por email que elijas y de los emails de novedades, sólo al email de tu
               cuenta de Google y al de las personas de tu equipo que ya entraron. Le llegan esa dirección y el texto del email (el código de acceso, el
-              aviso de un cambio en tu cuenta, el de una venta con sus productos y montos, o las
+              aviso de un cambio en tu cuenta, un aviso de tu negocio con sus productos y montos, o las
               novedades); nunca tus conversaciones, tu agenda ni los datos de tus clientes.
             </Punto>
             <Punto>

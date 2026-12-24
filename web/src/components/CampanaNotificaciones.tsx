@@ -17,8 +17,8 @@ const CADA_MS = 30_000;
 
 /**
  * La campanita del panel: cuántos avisos sin leer hay y la lista al abrirla.
- * Las ventas pagadas y los pedidos para cobrar le llegan además al dueño por
- * email; el resto de los avisos está sólo acá.
+ * Están todos; cuáles le llegan además al dueño por email se elige en
+ * Configuración (SeccionNotificaciones).
  */
 export function CampanaNotificaciones() {
   const router = useRouter();

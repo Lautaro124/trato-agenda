@@ -19,7 +19,7 @@ describe.skipIf(!hayBaseDePrueba)('notificaciones (Postgres real)', () => {
     await prisma.$connect();
     servicio = new NotificacionesService(
       prisma,
-      { enviar: vi.fn().mockResolvedValue(true) } as unknown as EmailService,
+      { enviar: vi.fn().mockResolvedValue(true), disponible: () => true } as unknown as EmailService,
       { get: () => 'https://trato.test' } as unknown as ConfigService<Env, true>,
     );
     dueno = await crearUsuarioDePrueba(prisma);
@@ -64,6 +64,16 @@ describe.skipIf(!hayBaseDePrueba)('notificaciones (Postgres real)', () => {
     expect(listado.notificaciones[0].id).toBe(propia!.id);
     expect(listado.total).toBeGreaterThanOrEqual(3);
     expect((await servicio.listar(otro.id)).total).toBe(0);
+  });
+
+  it('las preferencias de email arrancan con ventas y clientes, y se cambian de a una', async () => {
+    expect(await servicio.preferenciasDeEmail(dueno.id)).toMatchObject({ ventas: true, clientes: true, negocio: false });
+    expect(await servicio.actualizarPreferenciasDeEmail(dueno.id, { ventas: false })).toMatchObject({
+      ventas: false,
+      clientes: true,
+      negocio: false,
+    });
+    expect(await servicio.preferenciasDeEmail(otro.id)).toMatchObject({ ventas: true });
   });
 
   it('detecta una consulta reciente de la misma conversación', async () => {

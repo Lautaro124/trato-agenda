@@ -11,6 +11,7 @@ import { SeccionFormasDePago } from "@/components/cuenta/SeccionFormasDePago";
 import { SeccionHorarioAtencion } from "@/components/cuenta/SeccionHorarioAtencion";
 import { SeccionLocal } from "@/components/cuenta/SeccionLocal";
 import { AVISOS_MP, SeccionMercadoPago } from "@/components/cuenta/SeccionMercadoPago";
+import { SeccionNotificaciones } from "@/components/cuenta/SeccionNotificaciones";
 import { Button } from "@/components/ui/Button";
 import { API_URL, apiFetch } from "@/lib/api";
 import { EMAIL_SOPORTE } from "@/lib/contacto";
@@ -198,6 +199,16 @@ function CuentaContenido() {
           {esVentas && (
             <Grupo titulo="Pedidos">
               <SeccionDatosCliente />
+            </Grupo>
+          )}
+
+          {esVentas && (
+            <Grupo titulo="Notificaciones">
+              {/* Al sumar un email se monta de nuevo y lo muestra. */}
+              <SeccionNotificaciones
+                key={user.emailRecuperacion ?? ""}
+                puedeSumarEmail={user.puedeSumarEmailRecuperacion}
+              />
             </Grupo>
           )}
 
