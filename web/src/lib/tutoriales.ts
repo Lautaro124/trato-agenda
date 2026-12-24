@@ -1,3 +1,4 @@
+import { tiene } from "./asistentes";
 import type { Usuario } from "./session";
 
 /** Copia de TUTORIALES en api/src/auth/tutoriales.ts: mantenerlas sincronizadas. */
@@ -37,7 +38,7 @@ const CHAT_DE_PRUEBA: Paso = {
 };
 
 function pasosInicio(user: Usuario): Paso[] {
-  const ventas = user.tipoAsistente === "ventas";
+  const ventas = tiene(user, "ventas");
   return [
     {
       titulo: "Te damos la bienvenida a Trato",

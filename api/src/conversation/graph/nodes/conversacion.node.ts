@@ -13,6 +13,7 @@ import { VueltaCancelada } from '../../cancelacion.js';
 import { MENSAJE_DISCULPA_GENERICO, MENSAJE_FUERA_DE_ALCANCE } from '../../mensajes.js';
 import { clasificarFalloDelModelo } from '../../respuesta-sin-choices.js';
 import { ESQUEMAS_ACCIONES, ESQUEMAS_PROPIETARIO, type EsquemaHerramienta } from '../../conversation-tools.js';
+import { conTextoFijo } from '../../derivacion.rules.js';
 import type { EstadoComun } from '../state.js';
 import {
   ajustarAlPresupuesto,
@@ -86,7 +87,7 @@ export function crearNodoConversacion(deps: DepsConversacion) {
       const respuesta = state.cancelacion
         ? await modelo.invoke(mensajes, { signal: state.cancelacion.signal })
         : await modelo.invoke(mensajes);
-      return { messages: [respuesta] };
+      return { messages: [conTextoFijo(respuesta, state.equipo)] };
     } catch (error) {
       // El cliente mandó otro mensaje y la vuelta se descartó: no es un fallo del modelo.
       if (state.cancelacion?.cancelada) throw new VueltaCancelada();

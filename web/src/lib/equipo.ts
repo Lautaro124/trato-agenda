@@ -1,9 +1,11 @@
+import { usaPreguntas, type Asistente } from "./asistentes";
+
 /**
  * Copia de api/src/equipo/permisos.ts: las secciones que el dueño le abre a
  * su equipo y los roles de Trato. Mantenerlas sincronizadas. La web sólo usa
  * esto para mostrar y redirigir: la API vuelve a chequear cada request.
  */
-export const SECCIONES = ["chats", "agenda", "ventas", "rendimiento", "catalogo", "asistente"] as const;
+export const SECCIONES = ["chats", "agenda", "ventas", "rendimiento", "catalogo", "soporte", "asistente"] as const;
 export type SeccionEquipo = (typeof SECCIONES)[number];
 export type NivelAcceso = "ver" | "editar";
 export type Permisos = Partial<Record<SeccionEquipo, NivelAcceso>>;
@@ -20,9 +22,9 @@ export function nombreDeRol(rol: string): string {
   return (ROLES as Record<string, string>)[rol] ?? rol;
 }
 
-/** Cómo se llama y qué abre cada sección, según el tipo de asistente de la cuenta. */
-export function seccionesVisibles(tipo: "agenda" | "ventas" | null): Array<{ clave: SeccionEquipo; nombre: string; detalle: string }> {
-  const todas: Array<{ clave: SeccionEquipo; nombre: string; detalle: string; solo?: "agenda" | "ventas" }> = [
+/** Cómo se llama y qué abre cada sección, según los asistentes prendidos de la cuenta. */
+export function seccionesVisibles(asistentes: Asistente[]): Array<{ clave: SeccionEquipo; nombre: string; detalle: string }> {
+  const todas: Array<{ clave: SeccionEquipo; nombre: string; detalle: string; solo?: Asistente }> = [
     { clave: "chats", nombre: "Chats", detalle: "Inicio: las conversaciones, tomar un chat y etiquetas." },
     { clave: "agenda", nombre: "Agenda", detalle: "Calendario y tipos de reunión.", solo: "agenda" },
     { clave: "ventas", nombre: "Tratos", detalle: "Los pedidos y su estado.", solo: "ventas" },
@@ -33,9 +35,12 @@ export function seccionesVisibles(tipo: "agenda" | "ventas" | null): Array<{ cla
       detalle: "Catálogo, promociones y cuotas, preguntas, recomendaciones, envíos y anuncios.",
       solo: "ventas",
     },
-    { clave: "asistente", nombre: "Tu asistente", detalle: "Cómo responde, mensajes para retomar y el banco de pruebas." },
+    { clave: "soporte", nombre: "Soporte", detalle: "Los tickets de tus clientes y qué se pide en cada uno.", solo: "soporte" },
+    { clave: "asistente", nombre: "Tus asistentes", detalle: "Cuáles atienden, cómo responden, mensajes para retomar y el banco de pruebas." },
   ];
-  return todas.filter((s) => !s.solo || !tipo || s.solo === tipo);
+  return todas
+    .filter((s) => !s.solo || asistentes.length === 0 || asistentes.includes(s.solo) || (s.clave === "catalogo" && usaPreguntas({ asistentes })))
+    .map(({ solo, ...s }) => (solo === "ventas" && s.clave === "catalogo" && !asistentes.includes("ventas") ? { ...s, nombre: "Preguntas", detalle: "Lo que se le pregunta al cliente para elegir quién lo atiende." } : s));
 }
 
 /** A qué sección pertenece una ruta del panel. null: es sólo del dueño. */
@@ -59,6 +64,9 @@ export function seccionDeRuta(pathname: string): SeccionEquipo | null {
     case "envios":
     case "anuncios":
       return "catalogo";
+    case "soporte":
+      return "soporte";
+    case "asistentes":
     case "asistente":
     case "plantillas":
       return "asistente";
@@ -97,12 +105,13 @@ const INICIO_DE: Record<SeccionEquipo, string> = {
   ventas: "/ventas",
   rendimiento: "/rendimiento",
   catalogo: "/productos",
+  soporte: "/soporte",
   asistente: "/asistente",
 };
 
 /** A dónde mandar a un miembro que entra a algo que no ve: la primera sección que tiene. */
-export function primerDestino(user: ConMiembro & { tipoAsistente: "agenda" | "ventas" | null }): string {
-  if (!user.miembro || user.tipoAsistente === null) return user.miembro ? "/sin-acceso" : "/inicio";
-  const seccion = seccionesVisibles(user.tipoAsistente).find((s) => user.miembro?.permisos[s.clave]);
+export function primerDestino(user: ConMiembro & { asistentes: Asistente[] }): string {
+  if (!user.miembro || user.asistentes.length === 0) return user.miembro ? "/sin-acceso" : "/inicio";
+  const seccion = seccionesVisibles(user.asistentes).find((s) => user.miembro?.permisos[s.clave]);
   return seccion ? INICIO_DE[seccion.clave] : "/sin-acceso";
 }

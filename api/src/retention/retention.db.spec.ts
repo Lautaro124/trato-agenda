@@ -63,6 +63,20 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     await prisma.$disconnect();
   });
 
+  it('a los 12 meses se borran los tickets de soporte', async () => {
+    const chat = await prisma.conversation.create({ data: { userId: dueno.id, remoteJid: 'ticket@s.whatsapp.net' } });
+    const ticket = (createdAt: Date) =>
+      prisma.ticket.create({
+        data: { userId: dueno.id, conversationId: chat.id, tipoId: 't', tipoNombre: 'Fallas', resumen: 'Roto', datos: [], createdAt },
+      });
+    await ticket(pasado(DIAS_RETENCION_DATOS_CLIENTE));
+    const nuevo = await ticket(reciente(DIAS_RETENCION_DATOS_CLIENTE));
+
+    await servicio['purgarTickets'](AHORA);
+
+    expect((await prisma.ticket.findMany({ where: { userId: dueno.id } })).map(({ id }) => id)).toEqual([nuevo.id]);
+  });
+
   it('a los 12 meses una venta pierde nombre, teléfono y datos del cliente, pero conserva montos e ítems', async () => {
     const vieja = await venta(pasado(DIAS_RETENCION_DATOS_CLIENTE));
     const nueva = await venta(reciente(DIAS_RETENCION_DATOS_CLIENTE));

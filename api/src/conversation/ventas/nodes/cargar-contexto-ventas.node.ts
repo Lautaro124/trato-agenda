@@ -5,6 +5,8 @@
  */
 import { Logger } from '@nestjs/common';
 import type { BaseMessage } from '@langchain/core/messages';
+import { agentePara } from '../../../agents/agente-para.js';
+import { bloqueEquipo } from '../../derivacion.rules.js';
 import { cobraConLink, leerCondiciones } from '../../../comercio/condiciones-pago.rules.js';
 import { leerPreguntas, tieneImagenes, tieneReaccion } from '../../../comercio/preguntas-pedido.rules.js';
 import {
@@ -149,13 +151,15 @@ async function leerSeguimiento(
 
 export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
   return async (state: EstadoVentasValue): Promise<EstadoVentasUpdate> => {
-    const agent = (await deps.prisma.agent.findUnique({
+    const fila = (await deps.prisma.agent.findUnique({
       where: { userId: state.ownerUserId },
       include: { user: true },
     })) as AgentConUser | null;
-    if (!agent) {
+    if (!fila) {
       throw new Error(`El usuario ${state.ownerUserId} no tiene un Agent configurado.`);
     }
+
+    const agent = agentePara(fila, 'ventas');
 
     const historial = prepararHistorial(state.messages, new Date(), deps.ventanaHistorialMs ?? VENTANA_POR_DEFECTO_MS);
 
@@ -278,6 +282,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
         (deRecomendaciones ? `${deRecomendaciones}\n\n` : '') +
         `${bloqueLocal(agent)}\n\n` +
         `${bloquePedidos(agent, mpConectado, pedidos, new Date(), condicionesPago)}` +
+        bloqueEquipo(state.equipo) +
         (deSeguimiento ? `\n\n${deSeguimiento}` : '') +
         (atencionHumana ? `\n\n${atencionHumana}` : ''),
     };

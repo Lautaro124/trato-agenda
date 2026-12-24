@@ -66,6 +66,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       const enviados = await this.purgarMensajesEnviados();
       const verificaciones = await this.purgarVerificacionesDeEmail();
       const seguimientos = await this.purgarSeguimientos();
+      const tickets = await this.purgarTickets();
       if (
         mensajes > 0 ||
         anonimizadas > 0 ||
@@ -80,7 +81,8 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         recibidos > 0 ||
         enviados > 0 ||
         verificaciones > 0 ||
-        seguimientos > 0
+        seguimientos > 0 ||
+        tickets > 0
       ) {
         this.logger.log(
           `Retención: ${mensajes} mensajes borrados, ${anonimizadas} conversaciones anonimizadas, ` +
@@ -90,7 +92,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
             `${recibidos} ids de mensajes recibidos borrados, ` +
             `${enviados} mensajes enviados para citas borrados, ` +
             `${verificaciones} verificaciones de email vencidas borradas, ` +
-            `${seguimientos} seguimientos cerrados borrados.`,
+            `${seguimientos} seguimientos cerrados borrados, ${tickets} tickets de soporte borrados.`,
         );
       }
     } catch (error) {
@@ -298,6 +300,14 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   private async purgarSeguimientos(ahora: Date = new Date()): Promise<number> {
     const { count } = await this.prisma.seguimientoVenta.deleteMany({
       where: { estado: { not: 'programado' }, createdAt: { lt: fechaLimite(DIAS_RETENCION_MENSAJES, ahora) } },
+    });
+    return count;
+  }
+
+  /** Los tickets de soporte son datos del cliente (qué le pasó, su nombre): se borran enteros con el mismo plazo. */
+  private async purgarTickets(ahora: Date = new Date()): Promise<number> {
+    const { count } = await this.prisma.ticket.deleteMany({
+      where: { createdAt: { lt: fechaLimite(DIAS_RETENCION_DATOS_CLIENTE, ahora) } },
     });
     return count;
   }

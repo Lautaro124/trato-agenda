@@ -83,13 +83,13 @@ test.describe('onboarding de un comercio', () => {
     expect(((await condiciones.json()) as { cobroManual: unknown }).cobroManual).toBeNull();
 
     // La navegación de una cuenta de ventas: Tratos y Rendimiento juntos en Resultados, el catálogo
-    // en Productos, la configuración en Tu asistente y el plan aparte, sin calendario.
+    // en Productos, la configuración en Tus asistentes y el plan aparte, sin calendario.
     await page.goto('/inicio');
     await expect(page.getByRole('region', { name: 'Tu tienda' })).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Navegación principal' });
     await expect(nav.getByRole('button', { name: 'Resultados' })).toHaveAttribute('aria-expanded', 'true');
     await expect(nav.getByRole('button', { name: 'Productos' })).toHaveAttribute('aria-expanded', 'true');
-    await expect(nav.getByRole('button', { name: 'Tu asistente' })).toHaveAttribute('aria-expanded', 'true');
+    await expect(nav.getByRole('button', { name: 'Tus asistentes' })).toHaveAttribute('aria-expanded', 'true');
     await expect(nav.getByRole('link', { name: 'Catálogo' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Envíos' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Tratos' })).toBeVisible();

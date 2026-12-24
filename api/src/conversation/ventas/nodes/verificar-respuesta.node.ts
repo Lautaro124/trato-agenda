@@ -21,6 +21,7 @@
 import { AIMessage, RemoveMessage, type BaseMessage, type ToolMessage } from '@langchain/core/messages';
 import { Logger } from '@nestjs/common';
 import { avisarASentry } from '../../../observabilidad/aviso-a-sentry.js';
+import { filtrosResueltos } from '../../derivacion.rules.js';
 import { mensajesVisibles } from '../../graph/ventana-historial.js';
 import { MENSAJE_CUAL_TE_INTERESA, MENSAJE_PRECIO_SIN_VERIFICAR } from '../../mensajes.js';
 import { imagenesDeLaVuelta } from '../imagenes-de-la-vuelta.js';
@@ -117,7 +118,7 @@ export function crearNodoVerificarRespuesta() {
       .slice(state.inicioVisible ?? 0, -1)
       .filter((mensaje) => mensaje.getType() === 'ai')
       .map(textoDe);
-    const faltan = preguntasSinHacer(preguntas.filter((pregunta) => pregunta.momento !== 'cierre'), [], anteriores);
+    const faltan = preguntasSinHacer(preguntas.filter((pregunta) => pregunta.momento !== 'cierre'), [], anteriores, filtrosResueltos(state.equipo));
     if (faltan.length === 0) return {};
     logger.warn(`Cierre antes de las preguntas del pedido en la conversación ${state.contexto.conversation.id}: se le pide que pregunte.`);
     return { messages: [new RemoveMessage({ id })], correccion: correccionDePreguntasPendientes(faltan, preguntas) };
@@ -143,7 +144,7 @@ export function crearNodoVerificarRespuesta() {
     if (enLaVuelta.some((mensaje) => mensaje.getType() === 'tool' && (mensaje as ToolMessage).name === 'derivar_consulta')) return {};
     // Ya pregunta una de la cuenta (la que sigue o la que eligió una respuesta): va de a una por mensaje.
     if ((state.contexto.preguntas ?? []).some((pregunta) => yaSeHizo(pregunta, [texto]))) return {};
-    const faltan = preguntasSinHacer(deInicio, [], anteriores);
+    const faltan = preguntasSinHacer(deInicio, [], anteriores, filtrosResueltos(state.equipo));
     if (faltan.length === 0) return {};
     return {
       messages: [new RemoveMessage({ id })],

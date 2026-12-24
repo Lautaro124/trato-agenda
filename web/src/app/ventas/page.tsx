@@ -10,6 +10,7 @@ import { GraficoPorDia } from "@/components/ventas/GraficoPorDia";
 import { KpiVentas } from "@/components/ventas/KpiVentas";
 import { ListaVentas } from "@/components/ventas/ListaVentas";
 import { MasVendidos } from "@/components/ventas/MasVendidos";
+import { tiene } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import { ErrorDeApi, MONEDAS, type Moneda } from "@/lib/productos";
 import { useRequireSession } from "@/lib/session";
@@ -59,7 +60,7 @@ function Cargando() {
 function VentasContenido() {
   const { user, status } = useRequireSession();
   const router = useRouter();
-  const esVentas = user?.tipoAsistente === "ventas";
+  const esVentas = tiene(user, "ventas");
 
   // Una cuenta de agenda no vende: su pantalla es el calendario.
   useEffect(() => {

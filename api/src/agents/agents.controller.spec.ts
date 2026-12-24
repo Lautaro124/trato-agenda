@@ -7,6 +7,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { AgentsController } from './agents.controller.js';
 import { AgentsService } from './agents.service.js';
+import { AsistentesService } from './asistentes.service.js';
 
 const USUARIO = { id: 'user-1', email: 'dueno@trato.local' };
 
@@ -44,7 +45,10 @@ describe('POST /agents/generate', () => {
 
     const modulo = await Test.createTestingModule({
       controllers: [AgentsController],
-      providers: [{ provide: AgentsService, useFactory: () => new AgentsService(prisma) }],
+      providers: [
+        { provide: AgentsService, useFactory: () => new AgentsService(prisma) },
+        { provide: AsistentesService, useFactory: () => new AsistentesService(prisma) },
+      ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({

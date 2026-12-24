@@ -410,7 +410,7 @@ export function EditorPregunta({
             <QuePasa
               reaccion={pregunta.reaccion}
               siguientes={posiblesSiguientes(pregunta, null, todas)}
-              opciones={opcionesDeAccion}
+              opciones={{ ...opcionesDeAccion, asistentes: [] }}
               onCambio={(reaccion) => cambiar({ reaccion })}
             />
           </div>

@@ -1,0 +1,26 @@
+# Varios asistentes en un mismo número y tickets de soporte
+
+## Asistentes
+
+- `Agent.tipoAsistente` es el principal: se elige en el onboarding y no cambia. `Agent.asistentes` son los prendidos (`ventas`, `soporte`, `agenda`); vacío, sólo el principal. Reglas en `api/src/agents/asistentes.rules.ts`.
+- El que no es el principal no se guarda: su system prompt y sus acciones salen de la plantilla al atender (`agente-para.ts`).
+- Uno prendido sin lo que necesita (Ventas sin productos, Calendario sin reuniones) no atiende: `asistentes-listos.ts`.
+
+## Cuál atiende cada mensaje
+
+`api/src/conversation/derivacion.rules.ts` (puro) y `derivador.service.ts`, antes de invocar el grafo y sólo con más de un asistente listo:
+
+1. El cliente contestó tal cual una opción de la pregunta filtro que se le acababa de hacer.
+2. Si no, Jev elige entre las opciones enlazadas. Hace falta 0,6 para asignar y 0,75 para sacarle el chat al que ya lo sigue.
+3. Si no queda claro o Jev falla, sigue el que venía o el de por defecto (`Agent.asistentePorDefecto`).
+
+Una pregunta filtro es una de Preguntas, para todos los productos, con una respuesta cuya acción es `asistente`. La asignación (`Conversation.asistente`) dura 24 horas sin actividad; con Soporte, mientras haya un ticket abierto, y se suelta al resolverlo. Se guarda después de la vuelta: una descartada no cuenta.
+
+Los tres grafos comparten el hilo de LangGraph. Lo que el dueño definió para esa respuesta (texto fijo, intención, imagen) viaja en el estado como `equipo`; el texto fijo lo antepone el código.
+
+## Tickets
+
+- Los tipos son `ConfiguracionSoporte.tipos` (`api/src/soporte/soporte.rules.ts`, copia en `web/src/lib/soporte.ts`): casos comunes, datos que se piden (de la lista o propios) y qué pasa al completarse. No se puede pedir un documento de identidad.
+- `abrir_ticket` exige en código el tipo, todos los datos y, si pide foto, que haya llegado una imagen después del último ticket. De la foto se guarda la descripción.
+- Uno por mensaje, hasta cinco abiertos por chat. En la prueba del dueño no se guarda.
+- Se borran a los 12 meses (`retention.service.ts`).

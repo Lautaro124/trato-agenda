@@ -115,6 +115,8 @@ model User {
   anuncios              Anuncio[]
   mensajesRecibidos     MensajeRecibido[]
   configPreguntas       ConfiguracionPreguntas?
+  configSoporte         ConfiguracionSoporte?
+  tickets               Ticket[]
   imagenesPregunta      ImagenPregunta[]
   configRecomendaciones ConfiguracionRecomendaciones?
   etiquetasChat         EtiquetaChat[]
@@ -146,6 +148,15 @@ model Agent {
   /// atiende. Es el discriminador y no `tipoUso`: hay agentes guardados con
   /// `tipoUso: 'comercio'` que son bots de turnos y tienen que seguir siéndolo.
   tipoAsistente String @default("agenda")
+
+  /// Los asistentes prendidos en «Tus asistentes»: "agenda" | "ventas" | "soporte".
+  /// Atienden todos en el mismo número. Vacío = sólo el de `tipoAsistente`, que
+  /// es el principal (con el que se configuró la cuenta) y no cambia.
+  /// Reglas en src/agents/asistentes.rules.ts.
+  asistentes String[] @default([])
+
+  /// Cuál atiende cuando no queda claro qué necesita el cliente. Null = el principal.
+  asistentePorDefecto String?
 
   /// Ya no la escribe el usuario: la arma el backend con los campos de abajo
   /// (construirDescripcion en agents.service.ts) y es lo que ve el meta-agente.
@@ -256,6 +267,7 @@ model Conversation {
   etapaChat        EtapaChat?
   interesProductos InteresProducto[]
   etiquetas        EtiquetaDeChat[]
+  tickets          Ticket[]
 
   /// Cuándo se le avisó a este cliente que el vendedor no está disponible
   /// (LAU-37). Fuera del horario de atención se avisa una vez por cierre.
@@ -272,6 +284,13 @@ model Conversation {
   tomadaAt       DateTime?
   devueltaAt     DateTime?
   notaDevolucion String?
+
+  /// Con más de un asistente prendido: cuál sigue este chat y desde cuándo
+  /// (la última vez que atendió), y la respuesta de la pregunta filtro que lo
+  /// eligió ({ preguntaId, opcionId }). Reglas en src/conversation/derivacion.rules.ts.
+  asistente     String?
+  asistenteAt   DateTime?
+  filtroElegido Json?
 
   /// Cuándo el dueño marcó el trato de este chat como cancelado desde el
   /// panel. Vale mientras no haya un pedido más nuevo; reglas en
@@ -849,7 +868,7 @@ model Notificacion {
   /// "venta_pagada" | "pedido_manual" | "stock_bajo" | "stock_agotado" |
   /// "consulta_derivada" | "mercadopago_desconectado" | "whatsapp_desconectado" |
   /// "cupo_chats" | "aviso_pago_no_enviado" | "plantilla_no_entregada" |
-  /// "configurar_plantillas" | "recomendacion_activada"
+  /// "configurar_plantillas" | "recomendacion_activada" | "ticket_abierto"
   tipo   String
   titulo String
   cuerpo String
@@ -1337,6 +1356,46 @@ model ConfiguracionPreguntas {
   preguntas Json @default("[]")
 
   updatedAt DateTime @updatedAt
+}
+
+/// Los tipos de ticket del asistente de soporte, en orden: qué problemas
+/// atiende, sus casos comunes, qué se le pide al cliente y qué pasa al
+/// completarlo. Forma y reglas en soporte/soporte.rules.ts.
+model ConfiguracionSoporte {
+  userId String @id
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tipos Json @default("[]")
+
+  updatedAt DateTime @updatedAt
+}
+
+/// Un problema de un cliente que tomó el asistente de soporte. Tiene datos del
+/// cliente: se borra a los DIAS_RETENCION_DATOS_CLIENTE (retention.rules.ts).
+model Ticket {
+  id             String       @id @default(cuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  /// El tipo de ConfiguracionSoporte y su nombre al abrirlo: el dueño puede cambiarlo o borrarlo después.
+  tipoId     String
+  tipoNombre String
+  /// Qué pasa, en una línea, escrito por el asistente.
+  resumen    String
+  /// Lo que se le pidió al cliente: [{ etiqueta, valor }], foto de la etiqueta al abrirlo.
+  datos      Json      @default("[]")
+  /// "abierto" | "resuelto"
+  estado     String    @default("abierto")
+  resueltoAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, estado, createdAt])
+  @@index([conversationId, estado])
+  @@index([createdAt])
 }
 
 /// Imagen de una pregunta o de una opción (LAU-100). Se procesa igual que

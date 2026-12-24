@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { ProbadorEnvios } from "@/components/envios/ProbadorEnvios";
+import { tiene } from "@/lib/asistentes";
 import { useRequireSession } from "@/lib/session";
 
 export default function ProbarEnviosPage() {
   const { user, status } = useRequireSession();
   const router = useRouter();
-  const esVentas = user?.tipoAsistente === "ventas";
+  const esVentas = tiene(user, "ventas");
 
   useEffect(() => {
     if (status === "authenticated" && user && !esVentas) router.replace("/inicio");

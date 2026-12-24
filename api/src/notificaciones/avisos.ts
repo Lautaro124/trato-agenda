@@ -19,6 +19,7 @@ export const TIPOS_NOTIFICACION = [
   'plantilla_no_entregada',
   'configurar_plantillas',
   'recomendacion_activada',
+  'ticket_abierto',
 ] as const;
 
 export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number];
@@ -31,6 +32,7 @@ export const AVISOS_POR_EMAIL: Partial<Record<TipoNotificacion, GrupoEmail>> = {
   venta_pagada: 'ventas',
   pedido_manual: 'ventas',
   consulta_derivada: 'clientes',
+  ticket_abierto: 'clientes',
   aviso_pago_no_enviado: 'clientes',
   plantilla_no_entregada: 'clientes',
   stock_bajo: 'negocio',
@@ -188,6 +190,27 @@ export function avisoCharlaPasada(charla: {
     cuerpoEmail:
       'El asistente te pasó la charla con un cliente y no contesta en ese chat hasta que se lo devuelvas desde Chats.',
     clave: `charla-pasada:${charla.conversationId}`,
+  };
+}
+
+/** El asistente de soporte juntó todo lo que pide un tipo de ticket y lo abrió. */
+export function avisoTicketAbierto(ticket: {
+  nombreCliente: string | null;
+  telefonoCliente: string | null;
+  tipo: string;
+  resumen: string;
+  /** El chat quedó en manos del dueño. */
+  pasada: boolean;
+}): Aviso {
+  const sigue = ticket.pasada
+    ? 'Tu asistente no contesta en ese chat hasta que se lo devuelvas desde Chats.'
+    : 'Tu asistente sigue atendiendo ese chat.';
+  return {
+    tipo: 'ticket_abierto',
+    titulo: `Nuevo ticket: ${ticket.tipo}`,
+    cuerpo: `${quien(ticket)}: "${ticket.resumen.slice(0, LARGO_MAX_CONSULTA)}". ${sigue}`,
+    cuerpoEmail: `Un cliente tuvo un problema y ya dejó los datos que pedís. Está en Tickets. ${sigue}`,
+    enlace: '/soporte',
   };
 }
 

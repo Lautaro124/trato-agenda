@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { tiene, usaPreguntas } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import { puedeVerRuta } from "@/lib/equipo";
 import type { Usuario } from "@/lib/session";
@@ -20,6 +21,8 @@ export type Pantalla =
   | "plan"
   | "cuenta"
   | "asistente"
+  | "asistentes"
+  | "soporte"
   | "plantillas"
   | "rendimiento"
   | "anuncios"
@@ -27,7 +30,7 @@ export type Pantalla =
   | "ayuda";
 
 type Destino = { tipo: "destino"; pantalla: Pantalla; href: string; label: string; icono?: ReactNode; className?: string };
-type Grupo = { tipo: "grupo"; id: string; label: string; icono: ReactNode; destinos: Destino[] };
+type Grupo = { tipo: "grupo"; id: string; label: string; icono: ReactNode; destinos: Destino[]; /** Se ve como grupo aunque tenga una sola pantalla. */ fijo?: boolean };
 type Seccion = (Destino | Grupo)[];
 
 function Icono({ children }: Readonly<{ children: ReactNode }>) {
@@ -92,6 +95,13 @@ const ICONOS = {
       <path d="M17 19h4" />
     </Icono>
   ),
+  soporte: (
+    <Icono>
+      <path d="M4 14v-2a8 8 0 0 1 16 0v2" />
+      <rect x="2" y="14" width="5" height="6" rx="1.5" />
+      <rect x="17" y="14" width="5" height="6" rx="1.5" />
+    </Icono>
+  ),
   plan: (
     <Icono>
       <rect x="2" y="5" width="20" height="14" rx="2" />
@@ -123,10 +133,10 @@ const destino = (pantalla: Pantalla, href: string, label: string, icono?: ReactN
 });
 
 /**
- * Las pantallas dependen de qué hace el asistente: una cuenta de ventas no
- * tiene calendario ni reuniones, tiene catálogo. Lo que se parece va junto:
+ * Las pantallas dependen de los asistentes prendidos: Ventas trae el catálogo,
+ * Calendario la agenda y Soporte los tickets, debajo de Productos. Lo que se parece va junto:
  * en Resultados, Tratos (la plata) y Rendimiento (el recorrido de los chats);
- * en Tu asistente, cómo responde y los mensajes para retomar. Plan y pago va
+ * en Tus asistentes, cuáles atienden, cómo responden y los mensajes para retomar. Plan y pago va
  * aparte, al final, con el centro de ayuda debajo.
  */
 export function seccionesDe(user: Usuario): Seccion[] {
@@ -152,7 +162,7 @@ function soloLoQueVe(user: Usuario, secciones: Seccion[]): Seccion[] {
 function sinGruposDeUno(secciones: Seccion[]): Seccion[] {
   return secciones.map((seccion) =>
     seccion.map((entrada) =>
-      entrada.tipo === "grupo" && entrada.destinos.length === 1 ? { ...entrada.destinos[0], icono: entrada.icono } : entrada,
+      entrada.tipo === "grupo" && !entrada.fijo && entrada.destinos.length === 1 ? { ...entrada.destinos[0], icono: entrada.icono } : entrada,
     ),
   );
 }
@@ -160,18 +170,23 @@ function sinGruposDeUno(secciones: Seccion[]): Seccion[] {
 function todasLasSecciones(user: Usuario): Seccion[] {
   // Las conversaciones de WhatsApp, el control bot/humano (LAU-81) y el estado del trato.
   const inicio = destino("inicio", "/inicio", "Inicio", ICONOS.inicio);
+  const vende = tiene(user, "ventas");
+  // Lo que se le pregunta al cliente: para el pedido (LAU-100) y para elegir qué asistente lo atiende.
+  const preguntas = destino("preguntas", "/preguntas", "Preguntas");
   const asistente: Grupo = {
     tipo: "grupo",
     id: "asistente",
-    label: "Tu asistente",
+    label: "Tus asistentes",
     icono: ICONOS.asistente,
     destinos: [
+      // Cuáles atienden en el WhatsApp de la cuenta y cuál cuando no queda claro.
+      destino("asistentes", "/asistentes", "Tus asistentes"),
       // Qué mensajes escribís vos y cuáles redacta el asistente, y el banco de pruebas.
       destino("asistente", "/asistente", "Cómo responde"),
+      // Quien vende las tiene en Productos.
+      ...(!vende && usaPreguntas(user) ? [preguntas] : []),
       // Las plantillas que aprueba Meta para después de las 24 h: sólo ventas con la API oficial.
-      ...(user.tipoAsistente === "ventas"
-        ? [destino("plantillas", "/plantillas", "Mensajes para retomar")]
-        : []),
+      ...(vende ? [destino("plantillas", "/plantillas", "Mensajes para retomar")] : []),
     ],
   };
   // El centro de ayuda lo ve también el equipo: sólo muestra las guías de lo que cada uno puede abrir.
@@ -181,55 +196,56 @@ function todasLasSecciones(user: Usuario): Seccion[] {
     destino("cuenta", "/cuenta", "Configuración", ICONOS.configuracion),
     destino("ayuda", "/ayuda", "Centro de ayuda", ICONOS.ayuda),
   ];
-  if (user.tipoAsistente === "ventas") {
-    return [
-      [inicio],
-      [
-        {
-          tipo: "grupo",
-          id: "resultados",
-          label: "Resultados",
-          icono: ICONOS.resultados,
-          destinos: [
-            // Los pedidos: los que arma el asistente y los tratos que cerrás vos.
-            destino("ventas", "/ventas", "Tratos"),
-            // Cómo les va a los productos en los chats: conversión, etapas y abandono (LAU-30).
-            destino("rendimiento", "/rendimiento", "Rendimiento"),
-          ],
-        },
-        {
-          tipo: "grupo",
-          id: "productos",
-          label: "Productos",
-          icono: ICONOS.productos,
-          destinos: [
-            destino("productos", "/productos", "Catálogo"),
-            // Cuotas, descuentos y promos: de todo el catálogo, de una categoría o de cada producto.
-            destino("promociones", "/promociones", "Promociones y cuotas"),
-            // Lo que el asistente le pregunta al cliente al armar el pedido (LAU-100).
-            destino("preguntas", "/preguntas", "Preguntas"),
-            // Lo que el asistente recomienda o responde según lo que necesita el cliente (LAU-105).
-            destino("recomendaciones", "/recomendaciones", "Recomendaciones"),
-            // Zonas, tarifas y respuestas del asistente sobre envíos (LAU-102).
-            destino("envios", "/envios", "Envíos"),
-            // Los anuncios de Facebook o Instagram desde los que escriben los clientes (LAU-103).
-            destino("anuncios", "/anuncios", "Anuncios"),
-          ],
-        },
-      ],
-      [asistente],
-      plan,
-    ];
-  }
-  return [
-    [inicio],
-    [
-      destino("calendario", "/calendario", "Calendario", ICONOS.calendario),
-      destino("reuniones", "/reuniones", "Reuniones", ICONOS.reuniones),
-    ],
-    [asistente],
-    plan,
+  const agenda: Seccion = [
+    destino("calendario", "/calendario", "Calendario", ICONOS.calendario),
+    destino("reuniones", "/reuniones", "Reuniones", ICONOS.reuniones),
   ];
+  const ventas: Seccion = [
+    {
+      tipo: "grupo",
+      id: "resultados",
+      label: "Resultados",
+      icono: ICONOS.resultados,
+      destinos: [
+        // Los pedidos: los que arma el asistente y los tratos que cerrás vos.
+        destino("ventas", "/ventas", "Tratos"),
+        // Cómo les va a los productos en los chats: conversión, etapas y abandono (LAU-30).
+        destino("rendimiento", "/rendimiento", "Rendimiento"),
+      ],
+    },
+    {
+      tipo: "grupo",
+      id: "productos",
+      label: "Productos",
+      icono: ICONOS.productos,
+      destinos: [
+        destino("productos", "/productos", "Catálogo"),
+        // Cuotas, descuentos y promos: de todo el catálogo, de una categoría o de cada producto.
+        destino("promociones", "/promociones", "Promociones y cuotas"),
+        preguntas,
+        // Lo que el asistente recomienda o responde según lo que necesita el cliente (LAU-105).
+        destino("recomendaciones", "/recomendaciones", "Recomendaciones"),
+        // Zonas, tarifas y respuestas del asistente sobre envíos (LAU-102).
+        destino("envios", "/envios", "Envíos"),
+        // Los anuncios de Facebook o Instagram desde los que escriben los clientes (LAU-103).
+        destino("anuncios", "/anuncios", "Anuncios"),
+      ],
+    },
+  ];
+  const soporte: Grupo = {
+    tipo: "grupo",
+    id: "soporte",
+    label: "Soporte",
+    icono: ICONOS.soporte,
+    fijo: true,
+    destinos: [destino("soporte", "/soporte", "Tickets")],
+  };
+  const trabajo: Seccion = [
+    ...(tiene(user, "agenda") || user.asistentes.length === 0 ? agenda : []),
+    ...(vende ? ventas : []),
+    ...(tiene(user, "soporte") ? [soporte] : []),
+  ];
+  return [[inicio], trabajo, [asistente], plan];
 }
 
 /** Dónde está la pantalla en la navegación, para el encabezado: "Productos / Envíos". */

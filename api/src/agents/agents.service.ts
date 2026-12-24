@@ -19,6 +19,7 @@ import {
   type HorarioAtencion,
 } from '../horario-atencion/horario-atencion.rules.js';
 import { CLAVES_MENSAJE, leerMensajes, normalizarMensajes } from './mensajes.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from './asistentes.rules.js';
 import { normalizarLocal, type LocalPresencial } from './local.js';
 import { normalizarCampos } from '../comercio/datos-cliente.rules.js';
 import { detalleGrupal, esGrupal, normalizarTiposEvento } from './turnos-grupales.js';
@@ -52,6 +53,13 @@ export function construirDescripcion(dto: GenerateAgentDto): string {
 /** Lo mismo para el asistente de ventas, que sólo tiene los dos nombres. */
 export function construirDescripcionVentas(nombreTitular: string, nombreBot: string): string {
   return `Negocio: ${nombreTitular} (ventas). El asistente se llama ${nombreBot}.`;
+}
+
+/** De quiénes puede escribir mensajes: el principal primero, y el otro si está prendido. */
+function tiposConMensajes(agent: Agent): TipoAsistente[] {
+  const principal = tipoAsistenteDe(agent);
+  const otro: TipoAsistente = principal === 'ventas' ? 'agenda' : 'ventas';
+  return tieneAsistente(agent, otro) ? [principal, otro] : [principal];
 }
 
 @Injectable()
@@ -207,9 +215,9 @@ export class AgentsService {
    * se arman desde la fila en cada mensaje, así que no hay prompt que regenerar.
    */
   async actualizarDatosCliente(userId: string, dto: ActualizarDatosClienteDto): Promise<Agent> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true } });
+    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: SELECT_ASISTENTES });
     if (!agent) throw new NotFoundException('Todavía no configuraste tu asistente.');
-    if (tipoAsistenteDe(agent) !== 'ventas') {
+    if (!tieneAsistente(agent, 'ventas')) {
       throw new ConflictException('Tu asistente agenda turnos: no toma pedidos.');
     }
     return this.prisma.agent.update({
@@ -225,12 +233,18 @@ export class AgentsService {
   /**
    * Reemplaza sólo los tipos de turno y regenera lo que los repite (el system
    * prompt y la descripción) desde el resto de la fila, que no cambia. Los
-   * turnos ya agendados guardan su propio inicio/fin: no se tocan.
+   * turnos ya agendados guardan su propio inicio/fin: no se tocan. Si el
+   * principal es el de ventas, su system prompt no habla de turnos y queda
+   * como está: el del calendario se arma al atender (agente-para.ts).
    */
-  async actualizarTiposEvento(userId: string, tipos: TipoEventoDto[]): Promise<Agent> {
+  async actualizarTiposEvento(
+    userId: string,
+    tipos: TipoEventoDto[],
+    franja: { horaDesde?: string; horaHasta?: string } = {},
+  ): Promise<Agent> {
     const agent = await this.prisma.agent.findUnique({ where: { userId } });
     if (!agent) throw new NotFoundException('Todavía no configuraste tu asistente.');
-    if (tipoAsistenteDe(agent) === 'ventas') {
+    if (!tieneAsistente(agent, 'agenda')) {
       throw new ConflictException('Tu asistente vende productos: no tiene reuniones para editar.');
     }
 
@@ -240,14 +254,27 @@ export class AgentsService {
       throw new BadRequestException('Hay dos reuniones con el mismo nombre.');
     }
 
+    const horaDesde = franja.horaDesde ?? agent.horaDesde;
+    const horaHasta = franja.horaHasta ?? agent.horaHasta;
+    if (horaDesde >= horaHasta) {
+      throw new BadRequestException('La hora de fin tiene que ser posterior a la de inicio.');
+    }
+    const nuevos = {
+      tiposEvento: tiposEvento as unknown as Prisma.InputJsonValue,
+      ...(franja.horaDesde || franja.horaHasta ? { horaDesde, horaHasta } : {}),
+    };
+    if (tipoAsistenteDe(agent) !== 'agenda') {
+      return this.prisma.agent.update({ where: { userId }, data: nuevos });
+    }
+
     const dto: GenerateAgentDto = {
       // La fila guarda strings; sus valores salieron de este mismo catálogo.
       tipoTitular: agent.tipoTitular as TipoTitular,
       nombreTitular: agent.nombreTitular,
       tipoUso: agent.tipoUso as TipoUso,
       tiposEvento,
-      horaDesde: agent.horaDesde,
-      horaHasta: agent.horaHasta,
+      horaDesde,
+      horaHasta,
       nombreBot: agent.nombreBot,
     };
     const config = construirConfiguracion(dto);
@@ -255,7 +282,7 @@ export class AgentsService {
     return this.prisma.agent.update({
       where: { userId },
       data: {
-        tiposEvento: tiposEvento as unknown as Prisma.InputJsonValue,
+        ...nuevos,
         descripcion: construirDescripcion(dto),
         systemPrompt: config.systemPrompt,
         model: null,
@@ -306,7 +333,7 @@ export class AgentsService {
     const entrada = Object.fromEntries(
       CLAVES_MENSAJE.flatMap((clave) => (dto[clave] ? [[clave, dto[clave]] as const] : [])),
     );
-    const resultado = normalizarMensajes(tipoAsistenteDe(agent), entrada);
+    const resultado = normalizarMensajes(tiposConMensajes(agent), entrada);
     if ('error' in resultado) throw new BadRequestException(resultado.error);
 
     const mensajes = { ...leerMensajes(agent), ...resultado.mensajes };

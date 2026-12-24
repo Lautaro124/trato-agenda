@@ -8,6 +8,7 @@ import { INPUT, LABEL } from "@/components/productos/EditorProducto";
 import { useAvisos } from "@/components/ui/Avisos";
 import { Button } from "@/components/ui/Button";
 import { FilaInterruptor } from "@/components/ui/FilaInterruptor";
+import { tiene } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import {
   borrarEtiqueta,
@@ -52,7 +53,7 @@ export default function EtiquetasPage() {
   return (
     <div className="flex min-h-dvh flex-col">
       <AppHeader active="inicio" user={user} />
-      <Etiquetas esVentas={user.tipoAsistente === "ventas"} />
+      <Etiquetas esVentas={tiene(user, "ventas")} />
     </div>
   );
 }

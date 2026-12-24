@@ -20,12 +20,15 @@ import { construirGrafo, type GrafoConversacion } from './graph/graph.factory.js
 import { LLM_CONVERSACION } from './llm.provider.js';
 import { RegistroPerformanceService } from '../performance/registro.service.js';
 import { SeguimientosService } from '../seguimientos/seguimientos.service.js';
+import { SoporteService } from '../soporte/soporte.service.js';
+import { construirGrafoSoporte, type GrafoSoporte } from './soporte/grafo-soporte.factory.js';
 import { construirGrafoVentas, type GrafoVentas } from './ventas/grafo-ventas.factory.js';
 
-export type { GrafoConversacion, GrafoVentas };
+export type { GrafoConversacion, GrafoSoporte, GrafoVentas };
 
 export const GRAFO_CONVERSACION = 'GRAFO_CONVERSACION';
 export const GRAFO_VENTAS = 'GRAFO_VENTAS';
+export const GRAFO_SOPORTE = 'GRAFO_SOPORTE';
 
 /** El grafo se compila una sola vez, al levantar el módulo. */
 export const grafoProvider = {
@@ -108,5 +111,29 @@ export const grafoVentasProvider = {
       preguntas,
       recomendaciones,
       seguimientos,
+    }),
+};
+
+/** El grafo del asistente de soporte, con el mismo modelo y el mismo checkpointer. */
+export const grafoSoporteProvider = {
+  provide: GRAFO_SOPORTE,
+  inject: [PrismaService, SoporteService, NotificacionesService, OpenRouterClient, LLM_CONVERSACION, CheckpointerService, ConfigService],
+  useFactory: (
+    prisma: PrismaService,
+    soporte: SoporteService,
+    notificaciones: NotificacionesService,
+    openRouter: OpenRouterClient,
+    llm: BaseChatModel,
+    checkpointer: CheckpointerService,
+    config: ConfigService<Env, true>,
+  ): GrafoSoporte =>
+    construirGrafoSoporte({
+      prisma,
+      soporte,
+      notificaciones,
+      openRouter,
+      llm,
+      checkpointer: checkpointer.saver,
+      ventanaHistorialMs: config.get('HISTORIAL_IA_VENTANA_MS', { infer: true }),
     }),
 };

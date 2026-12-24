@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { tipoAsistenteDe } from '../agents/agent-catalog.js';
 import type { Env } from '../config/env.js';
 import type { User } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -30,6 +29,7 @@ import {
   sumarMinutos,
   verificarPkce,
 } from './oauth.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
 
 /** Error en el formato de RFC 6749 §5.2: lo que la app espera leer. */
 export class ErrorOAuth extends Error {
@@ -358,8 +358,8 @@ export class OAuthService implements OnModuleInit, OnModuleDestroy {
 
   /** ¿La cuenta sigue siendo de ventas? Si cambió, la conexión no sirve aunque el token sea válido. */
   async esCuentaDeVentas(userId: string): Promise<boolean> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true } });
-    return agent !== null && tipoAsistenteDe(agent) === 'ventas';
+    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: SELECT_ASISTENTES });
+    return tieneAsistente(agent, 'ventas');
   }
 
   // ─── Conexiones del dueño ─────────────────────────────────────────────────

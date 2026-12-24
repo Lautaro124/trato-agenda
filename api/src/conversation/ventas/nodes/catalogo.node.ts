@@ -26,6 +26,8 @@ import { avisoCharlaPasada, avisoConsultaDerivada } from '../../../notificacione
 import type { NotificacionesService } from '../../../notificaciones/notificaciones.service.js';
 import type { RegistroPerformanceService } from '../../../performance/registro.service.js';
 import type { Agent } from '../../../generated/prisma/client.js';
+import { NOMBRE_ASISTENTE } from '../../../agents/asistentes.rules.js';
+import { conFiltro } from '../../derivacion.rules.js';
 import { listadoConFotos } from '../../../agents/mensajes.rules.js';
 import type { OperacionPendiente } from '../../graph/state.js';
 import { claveDeFoto, fotosMandadas, type FotoDePregunta, type FotoDeProducto, type ImagenAEnviar } from '../imagenes-de-la-vuelta.js';
@@ -72,7 +74,7 @@ export type DepsCatalogo = {
    * Preguntas (LAU-100): sus imágenes y lo que hace una respuesta con el chat
    * (pasarlo a una persona, etiquetarlo). Sin él (evals), nada de eso pasa.
    */
-  preguntas?: Pick<PreguntasService, 'imagenesParaEnviar'> & Partial<Pick<PreguntasService, 'pasarAPersona' | 'etiquetarChat'>>;
+  preguntas?: Pick<PreguntasService, 'imagenesParaEnviar'> & Partial<Pick<PreguntasService, 'pasarAPersona' | 'etiquetarChat' | 'pasarAAsistente'>>;
   /** Módulo de envíos (LAU-102): el resolvedor de tarifas. Sin él (evals), consultar_envio no se ofrece. */
   envios?: Pick<EnviosService, 'resolver'>;
   /** Recomendaciones del comercio (LAU-105). Sin él (evals), consultar_recomendacion sigue sin reglas. */
@@ -169,7 +171,7 @@ function tieneEfecto(state: EstadoVentasValue, operacion: OperacionPendiente): b
   if (operacion.nombre !== HERRAMIENTA_RESPUESTA) return CON_EFECTO.has(operacion.nombre);
   const resultado = reaccionDe(state, operacion.args)?.resultado;
   const accion = resultado && 'reaccion' in resultado ? resultado.reaccion?.accion.tipo : undefined;
-  return accion === 'derivar' || accion === 'etiqueta';
+  return accion === 'derivar' || accion === 'etiqueta' || accion === 'asistente';
 }
 
 export function crearNodoCatalogo(deps: DepsCatalogo) {
@@ -236,7 +238,7 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
         remoteJid: state.remoteJid,
         nombreCliente: String(args.nombreCliente),
         items: args.items as ItemPedido[],
-        respuestas: Array.isArray(args.respuestas) ? (args.respuestas as RespuestaDelModelo[]) : [],
+        respuestas: conFiltro(Array.isArray(args.respuestas) ? (args.respuestas as RespuestaDelModelo[]) : [], state.equipo),
         medioPago,
         formaPago: esFormaDePago(args.formaPago) ? args.formaPago : null,
         cuotas: typeof args.cuotas === 'number' ? args.cuotas : null,
@@ -482,6 +484,7 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
     state: EstadoVentasValue,
     accion: AccionPregunta,
     contestado: { pregunta: string; respuesta: string },
+    filtro: { preguntaId: string; opcionId: string } | null,
     ofrecer: Ofrecer,
     reacciones: ReaccionesDeLaVuelta,
   ): Promise<ConFotos> {
@@ -512,6 +515,18 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
           await deps.preguntas?.etiquetarChat?.(state.ownerUserId, conversation.id, accion.etiquetaId);
         }
         return sigue;
+      case 'asistente': {
+        // Casi siempre la derivación ya lo resolvió antes de llegar acá (derivacion.rules.ts); esto
+        // cubre lo que sólo entendió el modelo. El otro asistente contesta desde el próximo mensaje.
+        const { equipo } = state;
+        if (!equipo?.listos.includes(accion.asistente)) return sigue;
+        await deps.preguntas?.pasarAAsistente?.(state.ownerUserId, conversation.id, accion.asistente, filtro);
+        if (accion.asistente === equipo.actual) return sigue;
+        return (
+          `Desde el próximo mensaje esta charla la sigue el equipo de ${NOMBRE_ASISTENTE[accion.asistente]}. En este ` +
+          'mensaje pedile sólo que te cuente qué necesita, sin intentar resolverlo ni contarle que cambia quién lo atiende.'
+        );
+      }
       case 'derivar': {
         if (state.esPropietario) {
           return '(Prueba: la charla no se pasa.) Con un cliente real, desde acá seguís vos. Decile que en un rato le escribe alguien del equipo y no le preguntes nada más.';
@@ -561,7 +576,9 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
     const { reaccion, respuesta } = resultado;
     if (!reaccion) return 'Para esa respuesta no hay nada definido: seguí la charla.';
 
-    const accion = await hacerAccion(state, reaccion.accion, { pregunta: pregunta.texto, respuesta }, ofrecer, reacciones);
+    const opcion = pregunta.opciones.find((candidata) => candidata.texto === respuesta && candidata.reaccion === reaccion);
+    const filtro = opcion ? { preguntaId: pregunta.id, opcionId: opcion.id } : null;
+    const accion = await hacerAccion(state, reaccion.accion, { pregunta: pregunta.texto, respuesta }, filtro, ofrecer, reacciones);
     let antes = '';
     if (reaccion.respuesta?.tipo === 'fija') {
       reacciones.textos.push(reaccion.respuesta.texto);

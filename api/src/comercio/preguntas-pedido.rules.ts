@@ -27,6 +27,7 @@
  * Se guardan en ConfiguracionPreguntas.preguntas; las imágenes, en
  * ImagenPregunta, referidas por id.
  */
+import { esAsistente, type Asistente } from '../agents/asistentes.rules.js';
 import { normalizarTexto } from './catalogo.rules.js';
 import { pideDocumentoEnTexto } from './datos-cliente.rules.js';
 
@@ -51,7 +52,7 @@ export type MomentoPregunta = (typeof MOMENTOS_PREGUNTA)[number];
 /** Lo que hacían todas las preguntas antes de poder elegir. */
 export const MOMENTO_POR_DEFECTO: MomentoPregunta = 'pedido';
 
-export const ACCIONES_PREGUNTA = ['seguir', 'pregunta', 'productos', 'derivar', 'etiqueta'] as const;
+export const ACCIONES_PREGUNTA = ['seguir', 'pregunta', 'productos', 'derivar', 'asistente', 'etiqueta'] as const;
 export type AccionPregunta =
   | { tipo: 'seguir' }
   /** Hace otra pregunta en el mismo mensaje. */
@@ -60,6 +61,8 @@ export type AccionPregunta =
   | { tipo: 'productos'; categoria: string }
   /** Le pasa la charla a una persona: el asistente queda callado en ese chat. */
   | { tipo: 'derivar' }
+  /** Sigue la charla ese asistente (conversation/derivacion.rules.ts): es una pregunta filtro. */
+  | { tipo: 'asistente'; asistente: Asistente }
   | { tipo: 'etiqueta'; etiquetaId: string };
 
 /**
@@ -202,6 +205,9 @@ function normalizarAccion(cruda: unknown, lugar: string): Resultado<AccionPregun
       if (!categoria.valor) return { error: `Elegí qué categoría se muestra después de ${lugar}.` };
       return { valor: { tipo: 'productos', categoria: categoria.valor } };
     }
+    case 'asistente':
+      if (!esAsistente(cruda.asistente)) return { error: `Elegí qué asistente atiende después de ${lugar}.` };
+      return { valor: { tipo: 'asistente', asistente: cruda.asistente } };
     case 'etiqueta':
       if (!esId(cruda.etiquetaId)) return { error: `Elegí qué etiqueta se pone después de ${lugar}.` };
       return { valor: { tipo: 'etiqueta', etiquetaId: cruda.etiquetaId } };
@@ -226,6 +232,23 @@ function normalizarReaccion(cruda: unknown, lugar: string): Resultado<ReaccionPr
 export function reaccionesDe(pregunta: PreguntaPedido): Array<{ opcion: OpcionPregunta | null; reaccion: ReaccionPregunta }> {
   if (pregunta.tipo === 'texto') return pregunta.reaccion ? [{ opcion: null, reaccion: pregunta.reaccion }] : [];
   return pregunta.opciones.flatMap((opcion) => (opcion.reaccion ? [{ opcion, reaccion: opcion.reaccion }] : []));
+}
+
+/** Una respuesta que elige qué asistente sigue la charla. */
+export type RespuestaFiltro = { pregunta: PreguntaPedido; opcion: OpcionPregunta; asistente: Asistente };
+
+export function respuestasFiltro(preguntas: PreguntaPedido[]): RespuestaFiltro[] {
+  // Una pregunta sobre un producto llega tarde para decidir quién atiende.
+  return preguntas.filter((pregunta) => pregunta.alcance === 'global').flatMap((pregunta) =>
+    pregunta.opciones.flatMap((opcion) => {
+      const accion = opcion.reaccion?.accion;
+      return accion?.tipo === 'asistente' ? [{ pregunta, opcion, asistente: accion.asistente }] : [];
+    }),
+  );
+}
+
+export function esFiltro(pregunta: PreguntaPedido): boolean {
+  return respuestasFiltro([pregunta]).length > 0;
 }
 
 export function tieneReaccion(pregunta: PreguntaPedido): boolean {
@@ -411,6 +434,9 @@ function normalizarPregunta(
   }
   const lista = normalizarOpciones(cruda.opciones, lugar, padre, opciones);
   if ('error' in lista) return lista;
+  if (opciones.estricto && alcance === 'producto' && lista.valor.some((opcion) => opcion.reaccion?.accion.tipo === 'asistente')) {
+    return { error: `${lugar} pasa la charla a otro asistente: tiene que ser para todos los productos.` };
+  }
   let otra: PreguntaPedido['otra'] = null;
   if (cruda.otra !== null && cruda.otra !== undefined) {
     const etiqueta = textoOpcional(
@@ -747,7 +773,8 @@ export function evaluarRespuestas(
       }
       const elegida = estado.validas.find((opcion) => normalizarTexto(opcion.texto) === normalizarTexto(texto));
       if (elegida) {
-        guardadas.push({ pregunta: pregunta.texto, respuesta: elegida.texto });
+        // Para qué escribió el cliente no es un dato del pedido.
+        if (!esFiltro(pregunta)) guardadas.push({ pregunta: pregunta.texto, respuesta: elegida.texto });
         elegidas.set(pregunta.id, { opcionId: elegida.id, texto: elegida.texto });
         continue;
       }

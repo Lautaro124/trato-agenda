@@ -12,6 +12,7 @@ import { z } from 'zod';
 import type { PeriodoOcupado } from '../../calendar/calendar.service.js';
 import type { Agent, Conversation, Turno, User } from '../../generated/prisma/client.js';
 import type { Cancelacion } from '../cancelacion.js';
+import type { Equipo } from '../derivacion.rules.js';
 import type { TurnosGrupales } from './turnos-grupales.js';
 
 export type AgentConUser = Agent & { user: User };
@@ -33,6 +34,8 @@ export type EstadoComun = {
    */
   correccion?: string;
   contexto: { agent: Agent; conversation: Conversation; bloqueSistema: string };
+  /** Con varios asistentes prendidos (derivacion.rules.ts). Sin esto, la cuenta tiene uno solo. */
+  equipo?: Equipo;
   /** La vuelta que se puede descartar si el cliente manda otro mensaje (cancelacion.ts). Sólo por WhatsApp. */
   cancelacion?: Cancelacion;
 };
@@ -83,6 +86,7 @@ export const EstadoConversacion = new StateSchema({
   indiceDesde: new UntrackedValue<number>(undefined, { guard: false }),
   /** Primer índice de `messages` que ve el modelo en esta vuelta (ventana-historial.ts). */
   inicioVisible: new UntrackedValue<number>(undefined, { guard: false }),
+  equipo: new UntrackedValue<Equipo>(undefined, { guard: false }),
   cancelacion: new UntrackedValue<Cancelacion>(undefined, { guard: false }),
 });
 

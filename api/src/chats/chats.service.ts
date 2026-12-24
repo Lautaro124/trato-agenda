@@ -24,7 +24,6 @@ import {
 } from './adjuntos.rules.js';
 import { telefonoDeJid } from '../comercio/ventas.rules.js';
 import { PedidoRechazadoError, VentasService } from '../comercio/ventas.service.js';
-import { tipoAsistenteDe } from '../agents/agent-catalog.js';
 import { estadoDeChat } from '../performance/lectura.rules.js';
 import type { Etapa } from '../performance/etapas.rules.js';
 import { RegistroPerformanceService } from '../performance/registro.service.js';
@@ -56,6 +55,7 @@ import { etiquetasPropias, leerEtiquetasTrato, listarEtiquetas } from './etiquet
 import { estadoDelTrato, pasoParaTrato, type UltimoPedido } from './trato.rules.js';
 import { accionDe, analisisGuardado, temperaturaDe, type AnalisisVenta } from './analisis.rules.js';
 import { TEMAS } from '../performance/preguntas.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
 
 /** De qué habla el chat: el último producto que le interesó o, si no hay, lo que más le importa según el análisis. */
 function temaDelChat(producto: string | undefined, analisis: AnalisisVenta | null): ChatResumen['tema'] {
@@ -532,8 +532,8 @@ export class ChatsService {
   }
 
   private async esVentas(userId: string): Promise<boolean> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true } });
-    return agent !== null && tipoAsistenteDe(agent) === 'ventas';
+    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: SELECT_ASISTENTES });
+    return tieneAsistente(agent, 'ventas');
   }
 
   /** El último pedido real del chat (los del banco de pruebas no cuentan). */

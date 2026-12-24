@@ -104,7 +104,7 @@ function PanelEquipo({ user }: Readonly<{ user: Usuario }>) {
               alCambiar={() => void cargar()}
               alGenerarLink={setLink}
             />
-            <Roles roles={equipo.roles} tipo={user.tipoAsistente} alCambiar={() => void cargar()} />
+            <Roles roles={equipo.roles} asistentes={user.asistentes} alCambiar={() => void cargar()} />
           </>
         )}
         {!equipo && !error && <p className="text-sm text-muted">Cargando…</p>}
@@ -346,11 +346,11 @@ const OPCIONES: Array<{ valor: NivelAcceso | ""; label: string }> = [
 
 function Roles({
   roles,
-  tipo,
+  asistentes,
   alCambiar,
-}: Readonly<{ roles: Rol[]; tipo: Usuario["tipoAsistente"]; alCambiar: () => void }>) {
+}: Readonly<{ roles: Rol[]; asistentes: Usuario["asistentes"]; alCambiar: () => void }>) {
   const { avisar } = useAvisos();
-  const secciones = seccionesVisibles(tipo);
+  const secciones = seccionesVisibles(asistentes);
 
   async function guardar(rol: Rol, permisos: Permisos) {
     const res = await apiFetch(`/equipo/roles/${rol.clave}`, {
