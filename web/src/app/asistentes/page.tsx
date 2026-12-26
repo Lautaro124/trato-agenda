@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
+import { CuandoAtiendeDialog } from "@/components/asistentes/CuandoAtiendeDialog";
 import { SEGMENTO } from "@/components/preguntas/segmento";
 import { useAvisos } from "@/components/ui/Avisos";
 import { Badge } from "@/components/ui/Badge";
@@ -15,7 +16,8 @@ import {
   type EstadoAsistente,
   type PanelAsistentes,
 } from "@/lib/asistentes";
-import { puedeVer } from "@/lib/equipo";
+import { cn } from "@/lib/cn";
+import { puedeVer, soloLectura } from "@/lib/equipo";
 import { ErrorDeApi } from "@/lib/productos";
 import { useRequireSession, type Usuario } from "@/lib/session";
 
@@ -53,6 +55,7 @@ function Asistentes({ user, refrescar }: Readonly<{ user: Usuario; refrescar: ()
   const { avisar, confirmar } = useAvisos();
   const [panel, setPanel] = useState<PanelAsistentes | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const [eligiendo, setEligiendo] = useState<Asistente | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -77,17 +80,21 @@ function Asistentes({ user, refrescar }: Readonly<{ user: Usuario; refrescar: ()
   if (!panel) return <Cargando />;
 
   const activos = panel.asistentes.filter((asistente) => asistente.activo);
+  const editaPreguntas = puedeVer(user, "catalogo") && !soloLectura(user, "catalogo");
 
-  const guardar = async (asistentes: Asistente[], porDefecto: Asistente, aviso: string) => {
-    if (guardando) return;
+  const guardar = async (asistentes: Asistente[], porDefecto: Asistente, aviso: string): Promise<PanelAsistentes | null> => {
+    if (guardando) return null;
     setGuardando(true);
     try {
-      setPanel(await guardarAsistentes(asistentes, porDefecto));
+      const guardado = await guardarAsistentes(asistentes, porDefecto);
+      setPanel(guardado);
       // El menú muestra las pantallas de los que están prendidos.
       await refrescar();
       avisar(aviso, "exito");
+      return guardado;
     } catch (err) {
       avisar(err instanceof ErrorDeApi ? err.message : "No pudimos guardar los cambios. Probá de nuevo.", "error");
+      return null;
     } finally {
       setGuardando(false);
     }
@@ -97,7 +104,10 @@ function Asistentes({ user, refrescar }: Readonly<{ user: Usuario; refrescar: ()
     const nombre = NOMBRE_ASISTENTE[id];
     const ids = activos.map((asistente) => asistente.id);
     if (prender) {
-      await guardar([...ids, id], panel.porDefecto, `${nombre} está prendido.`);
+      const guardado = await guardar([...ids, id], panel.porDefecto, `${nombre} está prendido.`);
+      const estado = guardado?.asistentes.find((asistente) => asistente.id === id);
+      // Al volver a prenderlo, las respuestas que lo elegían siguen valiendo.
+      if (guardado && editaPreguntas && estado?.respuestas.length === 0 && guardado.porDefecto !== id) setEligiendo(id);
       return;
     }
     if (ids.length === 1) {
@@ -113,6 +123,16 @@ function Asistentes({ user, refrescar }: Readonly<{ user: Usuario; refrescar: ()
       tono: "cuidado",
     });
     if (ok) await guardar(ids.filter((otro) => otro !== id), panel.porDefecto, `${nombre} está apagado.`);
+  };
+
+  const alGuardarPregunta = async (id: Asistente) => {
+    setEligiendo(null);
+    avisar(`Listo. ${NOMBRE_ASISTENTE[id]} ya sabe cuándo atender.`, "exito");
+    try {
+      setPanel(await obtenerAsistentes());
+    } catch {
+      avisar("La pregunta se guardó, pero no pudimos actualizar esta pantalla. Recargala.", "error");
+    }
   };
 
   return (
@@ -138,7 +158,7 @@ function Asistentes({ user, refrescar }: Readonly<{ user: Usuario; refrescar: ()
                   asistente={asistente}
                   cuantos={activos.length}
                   porDefecto={panel.porDefecto === asistente.id}
-                  verPreguntas={puedeVer(user, "catalogo")}
+                  onElegir={editaPreguntas ? () => setEligiendo(asistente.id) : null}
                   verTickets={puedeVer(user, "soporte")}
                 />
               )}
@@ -178,6 +198,14 @@ function Asistentes({ user, refrescar }: Readonly<{ user: Usuario; refrescar: ()
           </fieldset>
         )}
       </div>
+      {eligiendo && (
+        <CuandoAtiendeDialog
+          asistente={eligiendo}
+          activos={activos.map(({ id }) => id)}
+          onGuardado={() => void alGuardarPregunta(eligiendo)}
+          onCerrar={() => setEligiendo(null)}
+        />
+      )}
     </main>
   );
 }
@@ -189,9 +217,16 @@ function Detalle({
   asistente,
   cuantos,
   porDefecto,
-  verPreguntas,
+  onElegir,
   verTickets,
-}: Readonly<{ asistente: EstadoAsistente; cuantos: number; porDefecto: boolean; verPreguntas: boolean; verTickets: boolean }>) {
+}: Readonly<{
+  asistente: EstadoAsistente;
+  cuantos: number;
+  porDefecto: boolean;
+  /** Abre la pregunta que lo elige; null si no puede editar las preguntas. */
+  onElegir: (() => void) | null;
+  verTickets: boolean;
+}>) {
   const { id, falta, respuestas } = asistente;
   const sinRegla = cuantos > 1 && !porDefecto && respuestas.length === 0;
   const pendiente = falta ? LO_QUE_FALTA[falta] : null;
@@ -212,10 +247,15 @@ function Detalle({
           {pendiente.enlace}
         </Link>
       )}
-      {cuantos > 1 && verPreguntas && (
-        <Link href="/preguntas" className={ENLACE}>
-          {respuestas.length > 0 ? "Cambiar en Preguntas" : "Elegir en Preguntas"}
-        </Link>
+      {cuantos > 1 && onElegir && (
+        <button
+          type="button"
+          aria-label={`${respuestas.length > 0 ? "Cambiar" : "Elegir"} cuándo atiende ${NOMBRE_ASISTENTE[id]}`}
+          onClick={onElegir}
+          className={cn(ENLACE, "cursor-pointer")}
+        >
+          {respuestas.length > 0 ? "Cambiar" : "Elegir cuándo atiende"}
+        </button>
       )}
       {id === "soporte" && verTickets && (
         <Link href="/soporte" className={ENLACE}>

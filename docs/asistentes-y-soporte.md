@@ -14,7 +14,7 @@
 2. Si no, Jev elige entre las opciones enlazadas. Hace falta 0,6 para asignar y 0,75 para sacarle el chat al que ya lo sigue.
 3. Si no queda claro o Jev falla, sigue el que venía o el de por defecto (`Agent.asistentePorDefecto`).
 
-Una pregunta filtro es una de Preguntas, para todos los productos, con una respuesta cuya acción es `asistente`. La asignación (`Conversation.asistente`) dura 24 horas sin actividad; con Soporte, mientras haya un ticket abierto, y se suelta al resolverlo. Se guarda después de la vuelta: una descartada no cuenta.
+Una pregunta filtro es una de Preguntas, para todos los productos, con una respuesta cuya acción es `asistente`. Al prender un asistente que ninguna respuesta elige, «Tus asistentes» abre `CuandoAtiendeDialog`: propone una pregunta o cambia una que ya está (si una ya reparte, esa) y guarda con la misma API que Preguntas. La asignación (`Conversation.asistente`) dura 24 horas sin actividad; con Soporte, mientras haya un ticket abierto, y se suelta al resolverlo. Se guarda después de la vuelta: una descartada no cuenta.
 
 Los tres grafos comparten el hilo de LangGraph. Lo que el dueño definió para esa respuesta (texto fijo, intención, imagen) viaja en el estado como `equipo`; el texto fijo lo antepone el código.
 

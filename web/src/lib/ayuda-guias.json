@@ -177,9 +177,9 @@
       {
         "tipo": "pasos",
         "items": [
-          "Prendé los asistentes en «Tus asistentes».",
-          "En «Preguntas», armá una pregunta al empezar, por ejemplo: «¿En qué te ayudo?».",
-          "En cada respuesta, en «Y después», elegí «Lo atiende otro asistente» y cuál."
+          "Prendé el asistente en «Tus asistentes». Se abre una pregunta ya armada.",
+          "Dejala así, cambiala o tocá «Usar una que ya tengo» para elegir otra.",
+          "En cada respuesta, elegí quién lo atiende y tocá «Guardar»."
         ]
       },
       {
