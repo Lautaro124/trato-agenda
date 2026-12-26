@@ -37,8 +37,10 @@ test('el dueño prende Soporte, lo enlaza desde Preguntas y configura un ticket 
   await expect(page.getByText('Elegí qué asistente atiende en «Tengo un problema».')).toBeVisible();
   await page.getByRole('group', { name: 'Qué asistente' }).getByText('Soporte').click();
   await expect(page.getByText('Lo atiende Soporte')).toBeVisible();
+  await expect(page.getByText('Soporte todavía no puede atender')).toBeVisible();
   await page.getByRole('button', { name: 'Guardar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Preguntas', level: 1 })).toBeVisible();
+  await expect(page.getByText('Soporte no puede atender: le falta cargar los tipos de ticket')).toBeVisible();
 
   await page.goto('/asistentes');
   await expect(page.getByText('Atiende cuando el cliente responde «Tengo un problema»')).toBeVisible();
@@ -77,6 +79,10 @@ test('el dueño prende Soporte, lo enlaza desde Preguntas y configura un ticket 
 
   await page.getByRole('button', { name: 'De tus clientes' }).click();
   await expect(page.getByText('No hay tickets abiertos.')).toBeVisible();
+
+  await page.goto('/preguntas');
+  await expect(page.getByRole('button', { name: /¿En qué te ayudo\?/ })).toBeVisible();
+  await expect(page.getByText('Soporte no puede atender')).toHaveCount(0);
 
   await page.goto('/asistentes');
   await expect(page.getByRole('link', { name: 'Configurar tickets' })).toBeVisible();

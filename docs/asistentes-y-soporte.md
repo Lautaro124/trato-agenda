@@ -16,6 +16,8 @@
 
 Una pregunta filtro es una de Preguntas, para todos los productos, con una respuesta cuya acción es `asistente`. Al prender un asistente que ninguna respuesta elige, «Tus asistentes» abre `CuandoAtiendeDialog`: propone una pregunta o cambia una que ya está (si una ya reparte, esa) y guarda con la misma API que Preguntas. La asignación (`Conversation.asistente`) dura 24 horas sin actividad; con Soporte, mientras haya un ticket abierto, y se suelta al resolverlo. Se guarda después de la vuelta: una descartada no cuenta.
 
+Las preguntas de «Al empezar» las hace el que atienda, aunque sea el único listo (`conversation/graph/preguntas-inicio.ts`): el código pide rehacer la respuesta una vez si falta. Soporte y Calendario sólo preguntan: las imágenes de la pregunta y las acciones que no son pasar a otro asistente (etiqueta, productos, derivar) las resuelve Ventas. En Preguntas se avisa si una respuesta lleva a uno que no puede atender.
+
 Los tres grafos comparten el hilo de LangGraph. Lo que el dueño definió para esa respuesta (texto fijo, intención, imagen) viaja en el estado como `equipo`; el texto fijo lo antepone el código.
 
 ## Tickets

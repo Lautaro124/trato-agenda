@@ -3,11 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
+import { AvisoSinAtender } from "@/components/preguntas/AvisoSinAtender";
 import { EditorPregunta, type ProductoElegible } from "@/components/preguntas/EditorPregunta";
 import { LineaDeMomentos, type VistaDeLista } from "@/components/preguntas/LineaDeMomentos";
 import { Button } from "@/components/ui/Button";
 import { useAvisos } from "@/components/ui/Avisos";
-import { tiene, usaPreguntas } from "@/lib/asistentes";
+import { obtenerAsistentes, tiene, usaPreguntas, type EstadoAsistente } from "@/lib/asistentes";
 import { listarEtiquetas, type EtiquetaChat } from "@/lib/etiquetas";
 import {
   coherentes,
@@ -70,6 +71,7 @@ function Preguntas({ user }: Readonly<{ user: Usuario }>) {
   const [productos, setProductos] = useState<ProductoElegible[]>([]);
   const [categorias, setCategorias] = useState<string[]>([]);
   const [etiquetas, setEtiquetas] = useState<EtiquetaChat[]>([]);
+  const [asistentes, setAsistentes] = useState<EstadoAsistente[]>([]);
   const [vista, setVista] = useState<VistaDeLista>({ busqueda: "", expandidos: [] });
   const [edicion, setEdicion] = useState<Edicion | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -91,6 +93,10 @@ function Preguntas({ user }: Readonly<{ user: Usuario }>) {
       .catch(() => undefined);
     listarEtiquetas()
       .then((lista) => vigente && setEtiquetas(lista))
+      .catch(() => undefined);
+    // Para avisar si una respuesta lleva a uno que no puede atender.
+    obtenerAsistentes()
+      .then((panel) => vigente && setAsistentes(panel.asistentes))
       .catch(() => undefined);
     return () => {
       vigente = false;
@@ -260,6 +266,7 @@ function Preguntas({ user }: Readonly<{ user: Usuario }>) {
                 etiquetas,
                 onEtiquetaNueva: (nueva) => setEtiquetas((previas) => [...previas, nueva]),
                 asistentes: user.asistentes,
+                incompletos: asistentes.filter(({ falta }) => falta !== null).map(({ id }) => id),
               }}
               onCambio={cambiar}
               pie={
@@ -293,6 +300,7 @@ function Preguntas({ user }: Readonly<{ user: Usuario }>) {
             Nueva pregunta
           </Button>
         </div>
+        <AvisoSinAtender preguntas={preguntas} asistentes={asistentes} />
         <LineaDeMomentos
           preguntas={preguntas}
           productos={productos}

@@ -30,7 +30,7 @@ const abrir = (args: Record<string, unknown> = {}, id = 'call-1') =>
     ],
   });
 
-function armar(respuestas: BaseMessage[], { tipos = [TIPO], abiertos = [] as unknown[] } = {}) {
+function armar(respuestas: BaseMessage[], { tipos = [TIPO], abiertos = [] as unknown[], preguntas = [] as unknown[], asistentes = ['ventas', 'soporte'] } = {}) {
   const invoke = vi.fn();
   for (const respuesta of respuestas) invoke.mockResolvedValueOnce(respuesta);
   const bindTools = vi.fn((_herramientas: Array<{ name: string }>) => modelo);
@@ -43,8 +43,9 @@ function armar(respuestas: BaseMessage[], { tipos = [TIPO], abiertos = [] as unk
   const notificaciones = { avisar: vi.fn().mockResolvedValue({}), consultaRecienteDe: vi.fn().mockResolvedValue(false) };
   const prisma = {
     agent: {
-      findUnique: vi.fn().mockResolvedValue({ nombreBot: 'Nina', nombreTitular: 'Mates del Sur', allowedActions: [], mensajes: null, user: {} }),
+      findUnique: vi.fn().mockResolvedValue({ nombreBot: 'Nina', nombreTitular: 'Mates del Sur', allowedActions: [], mensajes: null, tipoAsistente: 'ventas', asistentes, user: {} }),
     },
+    configuracionPreguntas: { findUnique: vi.fn().mockResolvedValue({ preguntas }) },
     conversation: { findUniqueOrThrow: vi.fn().mockResolvedValue(CHAT) },
     venta: { findMany: vi.fn().mockResolvedValue([]) },
     message: { create: vi.fn().mockResolvedValue({}), count: vi.fn().mockResolvedValue(1), findMany: vi.fn().mockResolvedValue([]) },
@@ -65,8 +66,8 @@ function armar(respuestas: BaseMessage[], { tipos = [TIPO], abiertos = [] as unk
       { messages: mensajes.map((texto) => new HumanMessage(texto)), ownerUserId: 'user-1', remoteJid: CHAT.remoteJid, esPropietario: false, ...extra },
       { configurable: { thread_id: 'conv-1' }, recursionLimit: 14 },
     );
-  const sistema = () => String((invoke.mock.calls[0][0] as BaseMessage[])[0].content);
-  return { decir, registro, soporte, notificaciones, bindTools, checkpointer, sistema };
+  const sistema = (vuelta = 0) => String((invoke.mock.calls[vuelta][0] as BaseMessage[])[0].content);
+  return { decir, invoke, registro, soporte, notificaciones, bindTools, checkpointer, sistema };
 }
 
 const FOTO = `${PREFIJO_IMAGEN}un mate rajado`;
@@ -169,6 +170,68 @@ describe('grafo de soporte', () => {
       sinResolver: [],
     };
     expect((await decir(['un problema'], { equipo })).messages.at(-1)?.content).toBe('Uh, lo vemos.\n\n¿Qué pasó?');
+  });
+
+  describe('preguntas de «Al empezar»', () => {
+    const FILTRO = {
+      id: 'p-inicio',
+      texto: '¿Querés ver los planes, consultar la cobertura en tu barrio o pedir soporte?',
+      tipo: 'opciones',
+      momento: 'inicio',
+      alcance: 'global',
+      opciones: [
+        { id: 'o-planes', texto: 'Ver planes de internet', reaccion: { respuesta: null, accion: { tipo: 'asistente', asistente: 'ventas' } } },
+        { id: 'o-soporte', texto: 'Necesito soporte', reaccion: { respuesta: null, accion: { tipo: 'asistente', asistente: 'soporte' } } },
+      ],
+    };
+
+    it('aunque sea el único listo (sin equipo), si el modelo no la hace se le pide de nuevo', async () => {
+      const conPregunta = `Bien, ¿y vos? ${FILTRO.texto}`;
+      const { decir, invoke, sistema } = armar([new AIMessage('Bien, ¿y vos? ¿En qué te puedo ayudar?'), new AIMessage(conPregunta), new AIMessage('Contame.')], {
+        preguntas: [FILTRO],
+      });
+      const salida = await decir(['Hola como estas?']);
+      expect(sistema()).toContain('(opciones: "Ver planes de internet" / "Necesito soporte")');
+      expect(sistema(1)).toContain('El comercio quiere que esta pregunta se haga al empezar');
+      expect(salida.messages.map((m) => m.content)).toEqual(['Hola como estas?', conPregunta]);
+
+      // Ya hecha, no se repite ni queda la nota de la vuelta anterior.
+      await decir(['Bien por suerte']);
+      expect(invoke).toHaveBeenCalledTimes(3);
+      expect(sistema(2)).not.toContain(FILTRO.texto);
+    });
+
+    it('si el modelo la hace, no se corrige; si insiste en no hacerla, sale igual', async () => {
+      const bien = armar([new AIMessage(FILTRO.texto)], { preguntas: [FILTRO] });
+      await bien.decir(['hola']);
+      expect(bien.invoke).toHaveBeenCalledOnce();
+
+      const insiste = armar([new AIMessage('¿Qué pasó?'), new AIMessage('¿Desde cuándo?')], { preguntas: [FILTRO] });
+      expect((await insiste.decir(['no me anda internet'])).messages.at(-1)?.content).toBe('¿Desde cuándo?');
+      expect(insiste.invoke).toHaveBeenCalledTimes(2);
+    });
+
+    it('no la hace con un ticket abierto, si la derivación ya la resolvió, si usó una herramienta ni sin la pantalla Preguntas', async () => {
+      const equipo: Equipo = {
+        actual: 'soporte',
+        listos: ['ventas', 'soporte'],
+        filtro: { preguntaId: 'p-inicio', opcionId: 'o-soporte', pregunta: FILTRO.texto, opcion: 'Necesito soporte' },
+        reaccion: null,
+        sinResolver: [],
+      };
+      const abiertos = [{ id: 't-0', tipoId: 'fallas', tipoNombre: 'Llegó con fallas', resumen: 'Rajado', createdAt: new Date() }];
+      const conTicket = armar([new AIMessage('Hola')], { preguntas: [FILTRO], abiertos });
+      await conTicket.decir(['hola']);
+      const resuelta = armar([new AIMessage('Hola')], { preguntas: [FILTRO] });
+      await resuelta.decir(['hola'], { equipo });
+      const sinPantalla = armar([new AIMessage('Hola')], { preguntas: [FILTRO], asistentes: ['soporte'] });
+      await sinPantalla.decir(['hola']);
+      for (const caso of [conTicket, resuelta, sinPantalla]) expect(caso.invoke).toHaveBeenCalledOnce();
+
+      const conHerramienta = armar([abrir(), new AIMessage('Listo.')], { preguntas: [FILTRO] });
+      await conHerramienta.decir(['pedido 12', FOTO]);
+      expect(conHerramienta.invoke).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('comparte el hilo con los otros grafos: cada uno ve lo que dijo el otro', async () => {
