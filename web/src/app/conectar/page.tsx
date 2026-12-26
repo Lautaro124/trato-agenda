@@ -26,6 +26,7 @@ const QUE_PUEDE_EN_VENTAS = [
 ];
 
 const QUE_PUEDE_SIEMPRE = [
+  "Ver y cambiar tu perfil comercial (nombres, local y datos de contacto) y el saludo",
   "Prender o apagar Soporte y configurar sus tipos de ticket",
   "Configurar las preguntas que hacen tus asistentes y ver tus etiquetas de chats",
   "Los permisos para cada cambio los maneja tu app de IA",

@@ -93,8 +93,8 @@ export function SeccionConexionesIA() {
         <Badge tone="primary">Nuevo</Badge>
       </div>
       <p className="text-[13.5px] leading-[1.6] text-ink-secondary">
-        Conectá tu cuenta y pedile a la IA que configure Soporte y sus tipos de ticket, tus preguntas y, si vendés, tu catálogo:
-        productos, fotos, promociones, descuentos, envíos, recomendaciones y anuncios. Los permisos para cada cambio los pide
+        Conectá tu cuenta y pedile a la IA que configure tu perfil comercial y el saludo, Soporte y sus tipos de ticket, tus
+        preguntas y, si vendés, tu catálogo: productos, fotos, promociones, descuentos, envíos, recomendaciones y anuncios. Los permisos para cada cambio los pide
         tu app de IA. No ve tus chats, tus clientes, sus tickets, tus pedidos ni tus cobros.
       </p>
 
@@ -272,8 +272,8 @@ function ModalConectarIA({ urlMcp, onCerrar }: Readonly<{ urlMcp: string; onCerr
           </ol>
 
           <p className="rounded-md bg-page px-3.5 py-3 text-[13px] leading-[1.5] text-ink-secondary">
-            La IA puede ver y cambiar la configuración de Soporte, tus preguntas y, si vendés, tu catálogo: productos, fotos,
-            promociones, descuentos, cuotas, envíos, recomendaciones y anuncios. No ve chats, clientes, tickets, pedidos ni
+            La IA puede ver y cambiar tu perfil comercial (nombres, local y datos de contacto), el saludo, la configuración de
+            Soporte, tus preguntas y, si vendés, tu catálogo: productos, fotos, promociones, descuentos, cuotas, envíos, recomendaciones y anuncios. No ve chats, clientes, tickets, pedidos ni
             cobros. Los cambios se hacen en el momento: si querés aprobarlos antes, configuralo en
             los permisos de tu app de IA.
             {elegida.aviso ? ` ${elegida.aviso}` : ""}

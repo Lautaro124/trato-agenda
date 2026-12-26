@@ -146,6 +146,14 @@ const ANUNCIO = {
   ultimoChatAt: null,
 };
 
+const AGENTE = {
+  tipoAsistente: 'ventas',
+  nombreTitular: 'Mates',
+  nombreBot: 'Nina',
+  mensajes: { saludo: { modo: 'propio', texto: 'Hola' } },
+  local: { tieneLocal: true, direccion: 'Mitre 100', horarios: [], retiroEnLocal: true, contacto: { instagram: 'mates', email: 'hola@mates.test' } },
+};
+
 function dependencias() {
   const productos = {
     crear: vi.fn(async () => PRODUCTO),
@@ -203,6 +211,11 @@ function dependencias() {
     panel: vi.fn(async () => panel(['ventas', 'soporte'])),
     guardar: vi.fn(async (_userId: string, activos: string[], porDefecto: string | null) => panel(activos, porDefecto ?? 'ventas')),
   };
+  const agentes = {
+    findByUserId: vi.fn(async (): Promise<unknown> => AGENTE),
+    actualizarPerfil: vi.fn(async () => AGENTE),
+    actualizarMensajes: vi.fn(async () => AGENTE),
+  };
   const recomendaciones = {
     obtener: vi.fn(async () => ({ recomendaciones: [REGLA], propiedades: [], sinCoincidencia: 'catalogo' })),
     guardar: vi.fn(async (_userId: string, configuracion: unknown) => configuracion),
@@ -227,6 +240,7 @@ function dependencias() {
     anuncios,
     soporte,
     asistentes,
+    agentes,
     descargarFoto,
   } as unknown as DependenciasHerramientas;
   return {
@@ -243,6 +257,7 @@ function dependencias() {
     anuncios,
     soporte,
     asistentes,
+    agentes,
     descargarFoto,
   };
 }
@@ -317,6 +332,29 @@ describe('herramientas del MCP', () => {
     expect(JSON.parse(respuesta.result!.content![0].text)).toMatchObject({ codigo: 'TZ-1', precio: 4500.5 });
     expect(productos.crear).toHaveBeenCalledTimes(1);
     expect(productos.crear).toHaveBeenCalledWith(USUARIO, expect.objectContaining({ precioCentavos: 450_050 }));
+  });
+
+  it('una suscripción se crea con su frecuencia, y pasar una de pago único le saca el stock pero no la moneda', async () => {
+    const { deps, productos } = dependencias();
+    const llamar = cliente(deps);
+    await llamar('tools/call', {
+      name: 'crear_producto',
+      arguments: { codigo: 'CLUB', nombre: 'Club del mate', precio: 9000, suscripcion: { frecuencia: 'mensual', dias_prueba: 7 } },
+    });
+    expect(productos.crear).toHaveBeenCalledWith(
+      USUARIO,
+      expect.objectContaining({ precioCentavos: 900_000, suscripcion: { frecuencia: 'mensual', cobros: null, diasPrueba: 7 } }),
+    );
+    productos.obtener.mockResolvedValue({ ...PRODUCTO, moneda: 'USD', stockMinimo: 1 as never });
+    await llamar('tools/call', { name: 'editar_producto', arguments: { id: 'p1', suscripcion: { frecuencia: 'anual' } } });
+    expect(productos.actualizar).toHaveBeenCalledWith(
+      USUARIO,
+      'p1',
+      expect.objectContaining({ stock: null, stockMinimo: null, moneda: 'USD', suscripcion: { frecuencia: 'anual', cobros: null, diasPrueba: null } }),
+    );
+    const invalida = await llamar('tools/call', { name: 'editar_producto', arguments: { id: 'p1', suscripcion: { frecuencia: 'diaria' } } });
+    expect(invalida.result?.isError ?? invalida.error).toBeTruthy();
+    expect(productos.actualizar).toHaveBeenCalledTimes(1);
   });
 
   it('un producto dado de baja no se edita', async () => {
@@ -577,12 +615,62 @@ describe('soporte', () => {
     const nombres = async (asistentes: AccesoMcp['asistentes']) =>
       ((await cliente(deps, { ...ACCESO, asistentes })('tools/list', {})).result?.tools ?? []).map((t) => t.name);
     const solo = await nombres(['soporte']);
-    expect(solo).toContain('ver_soporte');
+    expect(solo).toEqual(expect.arrayContaining(['ver_soporte', 'editar_perfil_comercial', 'editar_saludo']));
     expect(solo).not.toContain('ver_preguntas');
     const conAgenda = await nombres(['soporte', 'agenda']);
     expect(conAgenda).toContain('crear_pregunta');
     expect(conAgenda).not.toContain('crear_producto');
     expect(await nombres(['ventas'])).toEqual(expect.arrayContaining(['ver_soporte', 'crear_pregunta', 'crear_producto']));
+  });
+});
+
+describe('perfil comercial y saludo', () => {
+  const editar = (args: Record<string, unknown>) => ({ name: 'editar_perfil_comercial', arguments: args });
+
+  it('cambia sólo lo que se manda y conserva el resto del local y del contacto', async () => {
+    const { deps, agentes } = dependencias();
+    const respuesta = await cliente(deps)('tools/call', editar({ nombre_negocio: 'Mates del Sur', instagram: null, web: 'https://mates.example.com' }));
+    expect(respuesta.result?.isError, respuesta.result?.content?.[0].text).toBeFalsy();
+    expect(agentes.actualizarPerfil).toHaveBeenCalledWith(USUARIO, {
+      nombreTitular: 'Mates del Sur',
+      nombreBot: undefined,
+      local: expect.objectContaining({
+        tieneLocal: true,
+        direccion: 'Mitre 100',
+        retiroEnLocal: true,
+        contacto: { web: 'https://mates.example.com', email: 'hola@mates.test' },
+      }),
+    });
+  });
+
+  it('cambiar sólo el nombre no toca el local', async () => {
+    const { deps, agentes } = dependencias();
+    await cliente(deps)('tools/call', editar({ nombre_asistente: 'Tati' }));
+    expect(agentes.actualizarPerfil).toHaveBeenCalledWith(USUARIO, { nombreTitular: undefined, nombreBot: 'Tati', local: undefined });
+  });
+
+  it('sin saber si tiene local, o con datos del otro asistente, no guarda', async () => {
+    const { deps, agentes } = dependencias();
+    const llamar = cliente(deps);
+    const textoDe = async (args: Record<string, unknown>) => (await llamar('tools/call', editar(args))).result?.content?.[0].text;
+    expect(await textoDe({})).toMatch(/qué cambiar/);
+    expect(await textoDe({ lugar: 'casa' })).toMatch(/no se usa/);
+    agentes.findByUserId.mockResolvedValue({ ...AGENTE, local: null });
+    expect(await textoDe({ telefono: '11 5555 5555' })).toMatch(/tiene_local/);
+    agentes.findByUserId.mockResolvedValue({ ...AGENTE, tipoAsistente: 'agenda', local: null });
+    expect(await textoDe({ web: 'https://mates.example.com' })).toMatch(/Calendario/);
+    agentes.findByUserId.mockResolvedValue({ ...AGENTE, local: { tieneLocal: false } });
+    expect(await textoDe({ direccion: 'Mitre 200' })).toMatch(/tiene_local/);
+    expect(agentes.actualizarPerfil).not.toHaveBeenCalled();
+  });
+
+  it('el saludo se guarda propio, y null lo deja en automático sin perder el texto', async () => {
+    const { deps, agentes } = dependencias();
+    const llamar = cliente(deps);
+    await llamar('tools/call', { name: 'editar_saludo', arguments: { texto: 'Hola, soy {asistente}' } });
+    expect(agentes.actualizarMensajes).toHaveBeenLastCalledWith(USUARIO, { saludo: { modo: 'propio', texto: 'Hola, soy {asistente}' } });
+    await llamar('tools/call', { name: 'editar_saludo', arguments: { texto: null } });
+    expect(agentes.actualizarMensajes).toHaveBeenLastCalledWith(USUARIO, { saludo: { modo: 'auto', texto: 'Hola' } });
   });
 });
 
@@ -705,6 +793,8 @@ function escrituras(d: ReturnType<typeof dependencias>) {
     { nombre: 'configurar_recomendaciones', args: { sin_coincidencia: 'derivar' }, efecto: d.recomendaciones.guardar },
     { nombre: 'crear_anuncio', args: { anuncio: '120200000001', producto_id: 'p1' }, efecto: d.anuncios.crear },
     { nombre: 'editar_anuncio', args: { id: 'a1', producto_id: null }, efecto: d.anuncios.asociar },
+    { nombre: 'editar_perfil_comercial', args: { nombre_asistente: 'Tati' }, efecto: d.agentes.actualizarPerfil },
+    { nombre: 'editar_saludo', args: { texto: 'Hola' }, efecto: d.agentes.actualizarMensajes },
     { nombre: 'configurar_soporte', args: { prendido: true }, efecto: d.asistentes.guardar },
     { nombre: 'crear_tipo_ticket', args: { nombre: 'No llegó', ambitos: ['productos'], datos: ['pedido'] }, efecto: d.soporte.guardarTipos },
     { nombre: 'editar_tipo_ticket', args: { id: 'fallas', al_completar: 'avisar' }, efecto: d.soporte.guardarTipos },

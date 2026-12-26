@@ -4,6 +4,7 @@ import { All, Controller, Logger, Req, Res, type OnModuleDestroy } from '@nestjs
 import { createMcpHandler, type AuthInfo, type McpHttpHandler } from '@modelcontextprotocol/server';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
+import { AgentsService } from '../agents/agents.service.js';
 import { AsistentesService } from '../agents/asistentes.service.js';
 import { Limitador } from '../auth/limitador.js';
 import { CondicionesPagoService } from '../comercio/condiciones-pago.service.js';
@@ -82,6 +83,7 @@ export class McpController implements OnModuleDestroy {
     anuncios: AnunciosService,
     soporte: SoporteService,
     asistentes: AsistentesService,
+    agentes: AgentsService,
   ) {
     const hosts = hostsDePrueba(config.get('IMPORTACION_HOSTS_DE_PRUEBA', { infer: true }) ?? '');
     const deps: DependenciasHerramientas = {
@@ -97,6 +99,7 @@ export class McpController implements OnModuleDestroy {
       anuncios,
       soporte,
       asistentes,
+      agentes,
       descargarFoto: async (url) => {
         try {
           const descarga = await descargar(url, { maxBytes: MAX_BYTES_SUBIDA, tipos: TIPOS_FOTO, timeoutMs: TIMEOUT_FOTO_MS, hostsDePrueba: hosts });
