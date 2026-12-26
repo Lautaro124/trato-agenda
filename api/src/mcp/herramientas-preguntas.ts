@@ -6,17 +6,19 @@ import {
   LARGOS_PREGUNTA,
   MOMENTO_POR_DEFECTO,
   MOMENTOS_PREGUNTA,
+  MAX_OPCIONES_POR_RAMA,
   MAX_OPCIONES_TOTAL,
   MAX_PREGUNTAS,
   MAX_PRODUCTOS_POR_PREGUNTA,
+  respuestasFiltro,
   TIPOS_PREGUNTA,
   type OpcionPregunta,
   type PreguntaPedido,
   type ReaccionPregunta,
 } from '../comercio/preguntas-pedido.rules.js';
-import { ASISTENTES } from '../agents/asistentes.rules.js';
+import { ASISTENTES, NOMBRE_ASISTENTE } from '../agents/asistentes.rules.js';
 import type { DependenciasHerramientas } from './herramientas.js';
-import { capturar, error, ok } from './herramientas-comunes.js';
+import { capturar, error, ErrorParaIA, ok } from './herramientas-comunes.js';
 
 /** Ids de preguntas y opciones: los mismos que acepta preguntas-pedido.rules.ts. */
 const idLocal = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/, 'Id inválido.');
@@ -72,16 +74,17 @@ const alContestar = z
           .enum(['seguir', 'pregunta', 'productos', 'derivar', 'asistente', 'etiqueta'])
           .describe(
             'seguir: sigue la charla. pregunta: hace otra. productos: muestra una categoría. derivar: le pasa la charla al ' +
-              'dueño y el asistente deja de contestar en ese chat. asistente: sigue la charla otro de los asistentes de la ' +
-              'cuenta (se prenden en la web, en Tus asistentes). etiqueta: le pone una etiqueta al chat (los ids se ven ' +
-              'en ver_preguntas; una nueva se elige desde la web).',
+              'dueño y el asistente deja de contestar en ese chat. asistente: la charla la sigue ese asistente de la cuenta; ' +
+              'sólo en opciones de una pregunta con alcance global (cuáles están prendidos se ve en ver_soporte). ' +
+              'etiqueta: le pone una etiqueta al chat (los ids salen de listar_etiquetas).',
           ),
         pregunta_id: idLocal.optional().describe('Con pregunta: cuál.'),
         categoria: z.string().max(LARGOS_PREGUNTA.categoria).optional().describe('Con productos: una de listar_categorias.'),
-        asistente: z.enum(ASISTENTES).optional().describe('Con asistente: cuál. agenda es el de Calendario.'),
+        asistente: z.enum(ASISTENTES).optional().describe('Con asistente, obligatorio: cuál. agenda es el de Calendario.'),
         etiqueta_id: idLocal.optional().describe('Con etiqueta: cuál.'),
       })
-      .optional(),
+      .optional()
+      .describe('Sin esto queda lo que ya pasaba (en una nueva, seguir).'),
   })
   .nullable()
   .optional();
@@ -123,7 +126,11 @@ const camposPregunta = {
     .nullable()
     .optional()
     .describe('Se hace sólo si en esa pregunta eligió una opción. null la vuelve independiente.'),
-  opciones: z.array(opcion).max(MAX_OPCIONES_TOTAL).optional().describe('Necesarias en las de tipo opciones. Reemplaza la lista entera.'),
+  opciones: z
+    .array(opcion)
+    .max(MAX_OPCIONES_TOTAL)
+    .optional()
+    .describe(`Necesarias en las de tipo opciones; se ofrecen hasta ${MAX_OPCIONES_POR_RAMA} a la vez. Reemplaza la lista entera.`),
   otra: z
     .object({ etiqueta: z.string().max(LARGOS_PREGUNTA.etiqueta).optional().describe('Cómo se ofrece, por ejemplo "Personalizar".') })
     .nullable()
@@ -141,24 +148,31 @@ const camposPregunta = {
 const esquemaPregunta = z.object(camposPregunta);
 type PreguntaEntrada = z.infer<typeof esquemaPregunta>;
 
+/** null en el texto fijo o en la intención quita esa respuesta, no una del otro tipo. */
+function quitaRespuesta(entrada: NonNullable<AlContestar>, base: ReaccionPregunta | null): boolean {
+  return base?.respuesta?.tipo === 'fija' ? entrada.texto_fijo === null : entrada.intencion === null;
+}
+
 /** Lo que manda la app de IA, crudo: lo valida normalizarPreguntas al guardar, igual que lo de la web. */
 function reaccionGuardada(entrada: AlContestar, base: ReaccionPregunta | null): ReaccionPregunta | null {
   if (entrada === undefined) return base;
   if (entrada === null) return null;
-  const { tipo = 'seguir', pregunta_id = '', categoria = '', etiqueta_id = '', asistente } = entrada.despues ?? {};
   // La imagen se carga en la web: cambiar el texto o la intención no la saca.
   const imagenId = base?.respuesta?.imagenId ?? null;
-  let respuesta: ReaccionPregunta['respuesta'] = null;
+  let respuesta = quitaRespuesta(entrada, base) ? null : (base?.respuesta ?? null);
   if (entrada.texto_fijo) respuesta = { tipo: 'fija', texto: entrada.texto_fijo, imagenId };
   else if (entrada.intencion) respuesta = { tipo: 'asistente', intencion: entrada.intencion, imagenId };
+  // Cambiar sólo lo que se contesta no toca lo que pasa después: ahí está, por ejemplo, qué asistente atiende.
+  if (!entrada.despues) return { respuesta, accion: base?.accion ?? { tipo: 'seguir' } };
+  const { tipo, pregunta_id = '', categoria = '', etiqueta_id = '', asistente } = entrada.despues;
   switch (tipo) {
     case 'pregunta':
       return { respuesta, accion: { tipo, preguntaId: pregunta_id } };
     case 'productos':
       return { respuesta, accion: { tipo, categoria } };
     case 'asistente':
-      // Sin decir cuál no hay a quién pasarla: sigue la charla.
-      return { respuesta, accion: asistente ? { tipo, asistente } : { tipo: 'seguir' } };
+      if (!asistente) throw new ErrorParaIA(`Falta decir qué asistente atiende después: ${ASISTENTES.join(', ')}.`);
+      return { respuesta, accion: { tipo, asistente } };
     case 'etiqueta':
       return { respuesta, accion: { tipo, etiquetaId: etiqueta_id } };
     default:
@@ -200,6 +214,11 @@ function preguntaGuardada(entrada: Partial<PreguntaEntrada>, base?: PreguntaPedi
     otra = entrada.otra === undefined ? (base?.otra ?? null) : entrada.otra && { etiqueta: entrada.otra.etiqueta ?? '' };
   }
 
+  // Como en la web: qué asistente atiende se decide con opciones, nunca con una respuesta libre.
+  if (tipo === 'texto' && entrada.al_contestar?.despues?.tipo === 'asistente') {
+    throw new ErrorParaIA('Una pregunta de texto no puede elegir qué asistente atiende: hacela de opciones.');
+  }
+
   return {
     id: base?.id ?? randomUUID(),
     texto: entrada.texto ?? base?.texto ?? '',
@@ -225,6 +244,19 @@ function enPosicion(lista: PreguntaPedido[], pregunta: PreguntaPedido, posicion:
   return [...sin.slice(0, lugar), pregunta, ...sin.slice(lugar)];
 }
 
+/** La pregunta guardada, con un aviso si le pasa la charla a un asistente que hoy no puede atender. */
+async function conAvisos(deps: DependenciasHerramientas, userId: string, pregunta: PreguntaPedido) {
+  const elegidos = new Set(respuestasFiltro([pregunta]).map(({ asistente }) => asistente));
+  if (elegidos.size === 0) return preguntaParaIA(pregunta);
+  const { asistentes } = await deps.asistentes.panel(userId);
+  const avisos = asistentes.flatMap(({ id, activo, falta }) => {
+    if (!elegidos.has(id) || (activo && !falta)) return [];
+    const motivo = activo ? `le falta cargar ${falta}` : 'está apagado';
+    return [`${NOMBRE_ASISTENTE[id]} ${motivo}: mientras tanto sigue el que venía atendiendo.`];
+  });
+  return { ...preguntaParaIA(pregunta), ...(avisos.length > 0 ? { avisos } : {}) };
+}
+
 /** Preguntas del pedido (LAU-100): se guarda la lista entera con las mismas reglas que la web. */
 export function registrarPreguntas(servidor: McpServer, deps: DependenciasHerramientas, userId: string): void {
   const { preguntas } = deps;
@@ -232,10 +264,10 @@ export function registrarPreguntas(servidor: McpServer, deps: DependenciasHerram
   servidor.registerTool(
     'ver_preguntas',
     {
-      title: 'Ver las preguntas del pedido',
+      title: 'Ver las preguntas',
       description:
         'Lo que el asistente le pregunta al cliente (talle, color, zona…), en el orden de la charla, con el momento en que ' +
-        'lo hace y qué pasa según lo que conteste. ' +
+        'lo hace y qué pasa según lo que conteste, incluido qué asistente (Ventas, Soporte o Calendario) lo atiende. ' +
         'Las respuestas no cambian el precio.',
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -243,11 +275,22 @@ export function registrarPreguntas(servidor: McpServer, deps: DependenciasHerram
   );
 
   servidor.registerTool(
+    'listar_etiquetas',
+    {
+      title: 'Listar las etiquetas de chats',
+      description: 'Las etiquetas que una respuesta le puede poner al chat, con su id. No dice qué chats las tienen; se crean desde la web.',
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    () => capturar(async () => ok(await preguntas.etiquetas(userId))),
+  );
+
+  servidor.registerTool(
     'crear_pregunta',
     {
-      title: 'Crear una pregunta del pedido',
+      title: 'Crear una pregunta',
       description:
-        `Agrega una pregunta (hasta ${MAX_PREGUNTAS} en la cuenta). No puede pedir el DNI ni otros documentos. ` +
+        `Agrega una pregunta (hasta ${MAX_PREGUNTAS} en la cuenta), para armar el pedido o, con momento inicio, para saber qué ` +
+        'asistente atiende al cliente. No puede pedir el DNI ni otros documentos. ' +
         'Las imágenes de preguntas y opciones se cargan desde la web.',
       inputSchema: esquemaPregunta,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -259,17 +302,18 @@ export function registrarPreguntas(servidor: McpServer, deps: DependenciasHerram
         const nueva = preguntaGuardada(campos);
         const guardadas = await preguntas.guardar(userId, enPosicion(lista, nueva, posicion, -1));
         const creada = guardadas.find((p) => p.id === nueva.id);
-        return ok(creada ? preguntaParaIA(creada) : { creada: true });
+        return ok(creada ? await conAvisos(deps, userId, creada) : { creada: true });
       }),
   );
 
   servidor.registerTool(
     'editar_pregunta',
     {
-      title: 'Editar una pregunta del pedido',
+      title: 'Editar una pregunta',
       description:
         'Cambia sólo los campos que se manden (los ids salen de ver_preguntas). opciones reemplaza la lista: mandá el id ' +
-        'de las que se quedan para no perder su imagen ni lo que dependa de ellas.',
+        'de las que se quedan para no perder su imagen ni lo que dependa de ellas. En al_contestar también se cambia sólo lo ' +
+        'que se mande.',
       inputSchema: esquemaPregunta.partial().extend({ id: idLocal }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
@@ -282,14 +326,14 @@ export function registrarPreguntas(servidor: McpServer, deps: DependenciasHerram
         const editada = preguntaGuardada(cambios, lista[indice]);
         const guardadas = await preguntas.guardar(userId, enPosicion(lista, editada, posicion, indice));
         const final = guardadas.find((p) => p.id === preguntaId);
-        return ok(final ? preguntaParaIA(final) : { editada: true });
+        return ok(final ? await conAvisos(deps, userId, final) : { editada: true });
       }),
   );
 
   servidor.registerTool(
     'eliminar_pregunta',
     {
-      title: 'Borrar una pregunta del pedido',
+      title: 'Borrar una pregunta',
       description:
         'Borra una pregunta. Si otra depende de ella, primero hay que borrar o editar esa. Una recomendación que la usa ' +
         'queda pausada hasta que se arregle.',

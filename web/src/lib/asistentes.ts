@@ -40,6 +40,11 @@ export function usaPreguntas(user: ConAsistentes): boolean {
   return tiene(user, "ventas") || (user?.asistentes.length ?? 0) > 1;
 }
 
+/** Conectar ChatGPT o Claude: hay algo que configurar por ahí si vende o tiene Soporte. */
+export function puedeConectarIA(user: ConAsistentes): boolean {
+  return tiene(user, "ventas") || tiene(user, "soporte");
+}
+
 async function leerPanel(res: Response): Promise<PanelAsistentes> {
   if (!res.ok) {
     const cuerpo = (await res.json().catch(() => null)) as { message?: string | string[] } | null;

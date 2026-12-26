@@ -13,7 +13,7 @@ import { SeccionLocal } from "@/components/cuenta/SeccionLocal";
 import { AVISOS_MP, SeccionMercadoPago } from "@/components/cuenta/SeccionMercadoPago";
 import { SeccionNotificaciones } from "@/components/cuenta/SeccionNotificaciones";
 import { Button } from "@/components/ui/Button";
-import { tiene, usaAgenda } from "@/lib/asistentes";
+import { puedeConectarIA, tiene, usaAgenda } from "@/lib/asistentes";
 import { API_URL, apiFetch } from "@/lib/api";
 import { EMAIL_SOPORTE } from "@/lib/contacto";
 import { PASSWORD_MIN, problemaDePassword } from "@/lib/password";
@@ -127,10 +127,10 @@ function CuentaContenido() {
             </p>
           )}
 
-          {esVentas && (
+          {puedeConectarIA(user) && (
             <Grupo titulo="Conexiones">
               <Fila>
-                <SeccionMercadoPago />
+                {esVentas && <SeccionMercadoPago />}
                 <SeccionConexionesIA />
               </Fila>
             </Grupo>

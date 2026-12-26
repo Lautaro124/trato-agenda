@@ -11,6 +11,6 @@ import { OpenRouterClient } from './openrouter.client.js';
   imports: [PassportModule.register({ session: false })],
   controllers: [AgentsController],
   providers: [AgentsService, AsistentesService, OpenRouterClient, ActualizacionAgentesService],
-  exports: [OpenRouterClient, AgentsService],
+  exports: [OpenRouterClient, AgentsService, AsistentesService],
 })
 export class AgentsModule {}

@@ -8,6 +8,7 @@ import type { ConfigService } from '@nestjs/config';
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, createMcpHandler, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../../test/base-de-prueba.js';
+import { AsistentesService } from '../agents/asistentes.service.js';
 import { CondicionesPagoService } from '../comercio/condiciones-pago.service.js';
 import { CuotasPromocionesService } from '../comercio/cuotas-promociones.service.js';
 import { DescuentosService } from '../comercio/descuentos.service.js';
@@ -20,6 +21,8 @@ import { RecomendacionesService } from '../comercio/recomendaciones.service.js';
 import { EnviosService } from '../envios/envios.service.js';
 import { IndexadorService } from '../comercio/indexador.service.js';
 import { ProductosService } from '../comercio/productos.service.js';
+import { TIPOS_INICIALES } from '../soporte/soporte.rules.js';
+import { SoporteService } from '../soporte/soporte.service.js';
 import type { Env } from '../config/env.js';
 import type { User } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -117,12 +120,20 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
     expect((error as ErrorAutorizacion).state).toBe('abc');
   });
 
-  it('sólo el dueño de una cuenta de ventas aprueba', async () => {
+  it('sólo el dueño de una cuenta con Ventas o Soporte aprueba', async () => {
     const { challenge } = pkce();
     const solicitud = await autorizar(challenge);
     await expect(oauth.aprobar(deAgenda, false, solicitud)).rejects.toMatchObject({ estado: 403 });
     await expect(oauth.aprobar(dueno, true, solicitud)).rejects.toMatchObject({ estado: 403 });
     expect(await oauth.detalleSolicitud(solicitud)).toEqual({ app: 'Claude', dominio: 'claude.ai', scopes: ['catalogo'] });
+  });
+
+  it('con Soporte prendido alcanza para conectar, aunque no venda', async () => {
+    expect(await oauth.asistentesConectables(deAgenda.id)).toBeNull();
+    const asistentes = new AsistentesService(prisma);
+    await asistentes.guardar(deAgenda.id, ['soporte', 'agenda'], null);
+    expect(await oauth.asistentesConectables(deAgenda.id)).toEqual(['soporte', 'agenda']);
+    await asistentes.guardar(deAgenda.id, ['agenda'], null);
   });
 
   it('aprobar devuelve el código con state e iss, y vale una sola vez', async () => {
@@ -158,9 +169,11 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
       recomendaciones: new RecomendacionesService(prisma, new PreguntasService(prisma)),
       // Cargar, asociar y borrar sólo usan la base: búsqueda y visión son para reconocer anuncios de chats.
       anuncios: new AnunciosService(prisma, {} as never, {} as never, {} as never),
+      soporte: new SoporteService(prisma),
+      asistentes: new AsistentesService(prisma),
       descargarFoto: () => Promise.reject(new Error('sin red en los tests')),
     };
-    const handler = createMcpHandler(() => construirServidor(deps, acceso!));
+    const handler = createMcpHandler(() => construirServidor(deps, { ...acceso!, asistentes: ['ventas'] }));
     type Respuesta = {
       result?: { tools?: Array<{ name: string }>; content?: Array<{ text: string }>; isError?: boolean };
     };
@@ -245,6 +258,19 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
     expect(creada).toMatchObject({ valor: 500, etiqueta: '$ 500 off' });
     const resumen = await llamar({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'ver_promociones', arguments: {} } });
     expect(JSON.parse(resumen.result!.content![0].text).promociones).toEqual([expect.objectContaining({ id: creada.id })]);
+
+    // Soporte: prenderlo carga los tipos de ejemplo; uno nuevo se suma y pedir el DNI se rechaza.
+    let id = 10;
+    const usar = async (name: string, args: Record<string, unknown>) =>
+      (await llamar({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } })).result!;
+    expect(JSON.parse((await usar('configurar_soporte', { prendido: true })).content![0].text)).toMatchObject({ prendido: true });
+    const garantia = { nombre: 'Garantía', ambitos: ['productos'], otros_datos: ['Número de serie'] };
+    expect((await usar('crear_tipo_ticket', garantia)).isError).toBeFalsy();
+    expect((await usar('crear_tipo_ticket', { ...garantia, nombre: 'Otra', otros_datos: ['DNI'] })).isError).toBe(true);
+    const visto = JSON.parse((await usar('ver_soporte', {})).content![0].text) as { tipos_de_ticket: Array<{ nombre: string }> };
+    expect(visto.tipos_de_ticket.map((t) => t.nombre)).toEqual([...TIPOS_INICIALES.map((t) => t.nombre), 'Garantía']);
+    expect(await new SoporteService(prisma).tipos(deAgenda.id)).not.toContainEqual(expect.objectContaining({ nombre: 'Garantía' }));
+
     // Otra cuenta no la ve.
     expect(await new DescuentosService(prisma).listar(deAgenda.id)).toEqual([]);
   });

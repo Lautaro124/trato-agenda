@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 24 de diciembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 26 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -189,15 +189,17 @@ export default function PrivacidadPage() {
             dinero. Los datos de pago de tus clientes los maneja Mercado Pago; nosotros no los vemos.
           </p>
           <p>
-            <Fuerte>Si conectás ChatGPT, Claude u otra app de IA</Fuerte> a tu catálogo: el nombre
+            <Fuerte>Si conectás ChatGPT, Claude u otra app de IA</Fuerte> a tu cuenta: el nombre
             que da la app, la dirección a la que vuelve, la fecha en que la conectaste y la última vez
             que la usó. Guardamos sólo una huella de las claves que le damos, nunca la clave en sí. La
             app ve y cambia tu catálogo (productos, fotos, promociones, descuentos y cuotas), tus
-            envíos, las preguntas del pedido, las recomendaciones y los anuncios (con cuántos chats
-            trajo cada uno) y nada más: no ve tus chats, tus clientes, tus pedidos ni tus cobros. Si le pedís que suba una
+            envíos, las preguntas, las recomendaciones, los anuncios (con cuántos chats trajo cada uno)
+            y la configuración de Soporte (si está prendido y sus tipos de ticket). También ve qué
+            asistentes tenés y el nombre y la descripción de tus etiquetas de chats, y nada más: no ve
+            tus chats, tus clientes, los tickets que abrieron, tus pedidos ni tus cobros. Si le pedís que suba una
             foto desde un link, Trato la baja de ese sitio y la guarda como las que subís vos. Lo que
             le pidas a esa app y lo que te conteste lo maneja ella con sus propias reglas de
-            privacidad; nosotros sólo recibimos los cambios al catálogo.
+            privacidad; nosotros sólo recibimos los cambios que hace en tu cuenta.
           </p>
           <p>
             <Fuerte>Si configurás el cobro sin link</Fuerte>: el alias o CBU/CVU y el nombre del titular

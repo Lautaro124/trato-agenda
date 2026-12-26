@@ -29,7 +29,7 @@ import {
   sumarMinutos,
   verificarPkce,
 } from './oauth.rules.js';
-import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
+import { asistentesDe, SELECT_ASISTENTES, type Asistente } from '../agents/asistentes.rules.js';
 
 /** Error en el formato de RFC 6749 §5.2: lo que la app espera leer. */
 export class ErrorOAuth extends Error {
@@ -91,7 +91,7 @@ const MS_ENTRE_MARCAS_DE_USO = 5 * 60 * 1000;
 /**
  * Servidor de autorización OAuth 2.1 para el MCP: registra apps, emite y
  * canjea códigos (PKCE S256), rota refrescos y verifica tokens de acceso.
- * Sólo el dueño de una cuenta de ventas puede aprobar una conexión.
+ * Sólo el dueño de una cuenta con Ventas o Soporte puede aprobar una conexión.
  */
 @Injectable()
 export class OAuthService implements OnModuleInit, OnModuleDestroy {
@@ -212,7 +212,7 @@ export class OAuthService implements OnModuleInit, OnModuleDestroy {
 
   /** El dueño aprueba: se emite el código y se devuelve la dirección de vuelta a la app. */
   async aprobar(user: User, esMiembro: boolean, id: string): Promise<string> {
-    await this.exigirDuenoDeVentas(user, esMiembro);
+    await this.exigirDuenoConectable(user, esMiembro);
     const solicitud = await this.solicitudPendiente(id);
     const codigo = generarToken(PREFIJO_CODIGO);
     const ahora = new Date();
@@ -356,10 +356,14 @@ export class OAuthService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /** ¿La cuenta sigue siendo de ventas? Si cambió, la conexión no sirve aunque el token sea válido. */
-  async esCuentaDeVentas(userId: string): Promise<boolean> {
+  /**
+   * Los asistentes prendidos, que definen qué herramientas hay. null si no
+   * tiene ni Ventas ni Soporte: la conexión no sirve aunque el token sea válido.
+   */
+  async asistentesConectables(userId: string): Promise<Asistente[] | null> {
     const agent = await this.prisma.agent.findUnique({ where: { userId }, select: SELECT_ASISTENTES });
-    return tieneAsistente(agent, 'ventas');
+    const asistentes = agent ? asistentesDe(agent) : [];
+    return asistentes.includes('ventas') || asistentes.includes('soporte') ? asistentes : null;
   }
 
   // ─── Conexiones del dueño ─────────────────────────────────────────────────
@@ -405,12 +409,12 @@ export class OAuthService implements OnModuleInit, OnModuleDestroy {
     return solicitud;
   }
 
-  private async exigirDuenoDeVentas(user: User, esMiembro: boolean): Promise<void> {
+  private async exigirDuenoConectable(user: User, esMiembro: boolean): Promise<void> {
     if (esMiembro) {
       throw new ErrorOAuth('access_denied', 'Sólo el dueño de la cuenta puede conectar apps de IA.', 403);
     }
-    if (!(await this.esCuentaDeVentas(user.id))) {
-      throw new ErrorOAuth('access_denied', 'Las apps de IA se conectan sólo en cuentas con asistente de ventas.', 403);
+    if (!(await this.asistentesConectables(user.id))) {
+      throw new ErrorOAuth('access_denied', 'Las apps de IA se conectan sólo en cuentas con el asistente de Ventas o el de Soporte.', 403);
     }
   }
 

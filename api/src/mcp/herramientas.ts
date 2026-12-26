@@ -1,5 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import type { Asistente } from '../agents/asistentes.rules.js';
+import type { AsistentesService } from '../agents/asistentes.service.js';
 import { LARGOS, MONEDAS, PLAZO_ENTREGA_MAX_DIAS, PRECIO_MAX_PESOS, STOCK_MAX } from '../comercio/catalogo.rules.js';
 import type { CondicionesPagoService } from '../comercio/condiciones-pago.service.js';
 import type { CuotasPromocionesService } from '../comercio/cuotas-promociones.service.js';
@@ -12,6 +14,7 @@ import type { AnunciosService } from '../comercio/anuncios.service.js';
 import type { PreguntasService } from '../comercio/preguntas.service.js';
 import type { RecomendacionesService } from '../comercio/recomendaciones.service.js';
 import type { EnviosService } from '../envios/envios.service.js';
+import type { SoporteService } from '../soporte/soporte.service.js';
 import { aCentavos, capturar, dtoValido, error, mensajeDeError, ok } from './herramientas-comunes.js';
 import { registrarAnuncios } from './herramientas-anuncios.js';
 import { registrarEnvios } from './herramientas-envios.js';
@@ -19,6 +22,7 @@ import { registrarFotos } from './herramientas-fotos.js';
 import { registrarPreguntas } from './herramientas-preguntas.js';
 import { cuotasParaIA, descuentoParaIA, registrarPromociones } from './herramientas-promociones.js';
 import { registrarRecomendaciones } from './herramientas-recomendaciones.js';
+import { registrarSoporte } from './herramientas-soporte.js';
 
 export { mensajeDeError } from './herramientas-comunes.js';
 
@@ -124,13 +128,16 @@ export type DependenciasHerramientas = {
   preguntas: PreguntasService;
   recomendaciones: RecomendacionesService;
   anuncios: AnunciosService;
+  soporte: SoporteService;
+  asistentes: AsistentesService;
   /** Baja una foto de una URL pública por la descarga segura de la importación (SSRF, tamaño, tipo). */
   descargarFoto: (url: string) => Promise<Buffer>;
 };
 
 const INSTRUCCIONES =
-  'Herramientas para administrar el catálogo de una tienda en Trato, el asistente de ventas por WhatsApp: productos, ' +
-  'fotos, promociones, descuentos, cuotas, envíos, preguntas del pedido, recomendaciones y anuncios. ' +
+  'Herramientas para administrar una cuenta de Trato, los asistentes que atienden por WhatsApp. Ventas: productos, fotos, ' +
+  'promociones, descuentos, cuotas, envíos, recomendaciones y anuncios. Soporte: prenderlo y sus tipos de ticket. ' +
+  'Preguntas: lo que se le pregunta al cliente y qué asistente lo atiende según lo que conteste. ' +
   'Los precios y montos van en unidades de la moneda (no centavos). ' +
   'Las herramientas que crean, cambian o borran se hacen en el momento: lo que cambies lo usa el asistente desde el ' +
   'próximo mensaje de un cliente.';
@@ -140,6 +147,8 @@ export type AccesoMcp = {
   userId: string;
   conexionId: string;
   scopes: readonly string[];
+  /** Los prendidos: sin Ventas no se ofrecen las herramientas del catálogo. */
+  asistentes: readonly Asistente[];
 };
 
 /**
@@ -147,9 +156,18 @@ export type AccesoMcp = {
  * verificado, así ninguna herramienta puede tocar otra cuenta.
  */
 export function construirServidor(deps: DependenciasHerramientas, acceso: AccesoMcp): McpServer {
-  const servidor = new McpServer({ name: 'trato', title: 'Trato', version: '1.4.0' }, { instructions: INSTRUCCIONES });
+  const servidor = new McpServer({ name: 'trato', title: 'Trato', version: '1.5.0' }, { instructions: INSTRUCCIONES });
   if (!acceso.scopes.includes('catalogo')) return servidor;
-  const { userId } = acceso;
+  const { userId, asistentes } = acceso;
+  const vende = asistentes.includes('ventas');
+  registrarSoporte(servidor, deps, userId);
+  // Como en la web: las preguntas son de quien vende o de quien tiene que elegir entre varios asistentes.
+  if (vende || asistentes.length > 1) registrarPreguntas(servidor, deps, userId);
+  if (vende) registrarCatalogo(servidor, deps, userId);
+  return servidor;
+}
+
+function registrarCatalogo(servidor: McpServer, deps: DependenciasHerramientas, userId: string): void {
   const { productos } = deps;
 
   servidor.registerTool(
@@ -290,8 +308,6 @@ export function construirServidor(deps: DependenciasHerramientas, acceso: Acceso
   registrarFotos(servidor, deps, userId);
   registrarPromociones(servidor, deps, userId);
   registrarEnvios(servidor, deps, userId);
-  registrarPreguntas(servidor, deps, userId);
   registrarRecomendaciones(servidor, deps, userId);
   registrarAnuncios(servidor, deps, userId);
-  return servidor;
 }
