@@ -312,7 +312,7 @@ export default function PrivacidadPage() {
           </p>
           <p>
             Para mostrarte qué preguntan tus clientes, cuando un chat de ventas queda quieto dos días
-            o termina en un pago, mandamos una sola vez al mismo modelo los últimos mensajes de texto
+            o termina en un pago, o uno que atendió Soporte queda quieto dos días, mandamos una sola vez al mismo modelo los últimos mensajes de texto
             de ese chat, con la misma configuración de no retención, para que agrupe las preguntas por
             tema. Antes de mandarlos les sacamos los emails, los links y los números largos (teléfonos,
             DNI), y no mandamos el número de WhatsApp ni el nombre con que lo tenemos guardado. Ese
@@ -650,13 +650,14 @@ export default function PrivacidadPage() {
             </Punto>
             <Punto>
               <Fuerte>Tickets de soporte:</Fuerte> si prendés Soporte, guardamos qué problema tuvo el
-              cliente y los datos que vos elegiste pedirle. De la foto del problema guardamos sólo una
+              cliente, con qué producto y los datos que vos elegiste pedirle. De la foto del problema guardamos sólo una
               descripción, no la imagen. Se borran a los 12 meses, o antes si se borra el chat.
             </Punto>
             <Punto>
               <Fuerte>Rendimiento de tus productos:</Fuerte> el paso al que llegó cada chat, los
               productos que vio o pidió y su provincia quedan atados a ese chat por 12 meses; después
-              quedan sólo como números de tu cuenta, sin forma de saber de qué cliente eran. El texto
+              quedan sólo como números de tu cuenta, sin forma de saber de qué cliente eran. Lo mismo vale para
+              el registro de los chats que atendió Soporte. El texto
               de las preguntas de los clientes se borra a los 90 días (antes, si el chat se desliga);
               el tema y si quedó contestada quedan como números.
             </Punto>

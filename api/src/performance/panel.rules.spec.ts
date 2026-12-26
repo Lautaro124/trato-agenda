@@ -32,6 +32,11 @@ describe('validarPanel', () => {
     expect(() => validarPanel([vista([tarjeta({ dato: 'temas', grafico: 'dona' })])], 'v1')).not.toThrow();
   });
 
+  it('acepta las tarjetas de Soporte', () => {
+    const tarjetas = [tarjeta({ dato: 'tiempoResolucion', grafico: 'numero' }), tarjeta({ id: 't2', dato: 'ticketsPorProducto', grafico: 'tabla' })];
+    expect(validarPanel([vista(tarjetas)], 'v1').vistas[0].tarjetas).toHaveLength(2);
+  });
+
   it('rechaza datos, períodos, tamaños e ids desconocidos', () => {
     for (const mala of [{ dato: 'telefonos' }, { periodo: 'siempre' }, { tamano: 'gigante' }, { id: 'con espacio' }, { dato: '__proto__' }]) {
       expect(() => validarPanel([vista([tarjeta(mala)])], 'v1')).toThrow(PanelInvalidoError);

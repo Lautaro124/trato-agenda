@@ -125,6 +125,24 @@ export type ProductoPerformance = Conteo<"vieron" | "pidieron" | "pagaron" | "un
 export type ZonaPerformance = Conteo<"chats" | "inferidas" | "conPedido" | "conPago"> &
   Tasas<"chatAPedido" | "chatAPago"> & { zona: FiltroZona; nombre: string };
 
+export type ConteosTickets = Conteo<"tickets" | "resueltos" | "segundosResolucion">;
+
+/** Los tickets que abrió Soporte en el período. `segundosPromedio` null: todavía no se resolvió ninguno. */
+export type SoportePerformance = {
+  datos: Cobertura;
+  porDia: Array<ConteosTickets & { dia: string }>;
+  porHora: Array<ConteosTickets & { hora: number }>;
+  porTipo: Array<Conteo<"tickets" | "sinResolver"> & { tipoId: string; nombre: string; segundosPromedio: number | null }>;
+  porProducto: Array<Conteo<"tickets" | "sinResolver"> & { productoId: string; nombre: string; tipoPrincipal: string }>;
+  sinProducto: number;
+  /** Lo que preguntaron los chats que atendió Soporte, agrupado por la IA. */
+  preguntas: {
+    chats: number;
+    analizados: number;
+    porTema: Array<{ tema: string; nombre: string; total: number; sinResolver: number; ejemplos: string[] }>;
+  };
+};
+
 export type Performance = {
   moneda: Moneda;
   zona: FiltroZona | null;
@@ -141,6 +159,7 @@ export type Performance = {
     sinDatos: string;
     preguntas: string;
     zona: string;
+    tickets: string;
     envio: string;
     cobrado: string;
     porDia: string;
@@ -167,6 +186,8 @@ export type Performance = {
   preguntas: PreguntasPerformance;
   /** Null si la cuenta no hace envíos. */
   envio: EnvioPerformance | null;
+  /** Null si la cuenta no tiene prendido Soporte. */
+  soporte: SoportePerformance | null;
 };
 
 export type FiltrosPerformance = { desde: string; hasta: string; moneda: Moneda; zona: FiltroZona | "" };

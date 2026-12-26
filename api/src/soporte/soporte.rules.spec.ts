@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { datosDelTicket, etiquetasDe, leerTiposTicket, normalizarTiposTicket, TIPOS_INICIALES, type TipoTicket } from './soporte.rules.js';
+import { datosDelTicket, etiquetasDe, leerTiposTicket, normalizarTiposTicket, TIPOS_INICIALES, type TipoTicket, reconocerProducto } from './soporte.rules.js';
 
 const FALLA: TipoTicket = {
   id: 'fallas',
@@ -76,5 +76,25 @@ describe('datosDelTicket', () => {
     expect(datosDelTicket(FALLA, [{ dato: 'Número de pedido', valor: '  ' }], 'x')).toEqual({
       faltan: ['Número de pedido', 'Número de serie'],
     });
+  });
+});
+
+describe('reconocerProducto', () => {
+  const productos = [
+    { id: 'a', nombre: 'Mate Imperial' },
+    { id: 'b', nombre: 'Mate Camionero' },
+    { id: 'c', nombre: 'Termo' },
+  ];
+
+  it('por el nombre igual, o el único que lo contiene o está nombrado', () => {
+    expect(reconocerProducto('mate  IMPERIAL', productos)).toBe('a');
+    expect(reconocerProducto('camionero', productos)).toBe('b');
+    expect(reconocerProducto('el termo de acero', productos)).toBe('c');
+  });
+
+  it('con dos posibles, uno desconocido o muy corto no adivina', () => {
+    expect(reconocerProducto('mate', productos)).toBeNull();
+    expect(reconocerProducto('bombilla', productos)).toBeNull();
+    expect(reconocerProducto('te', productos)).toBeNull();
   });
 });

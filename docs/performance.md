@@ -159,7 +159,7 @@ Columnas que existen pero todavía nadie escribe: `provincia` y `origenZona` (pa
 **Lectura (hecho).**
 
 `GET /performance?desde&hasta&moneda` (`api/src/performance/lectura.service.ts`, reglas puras en `lectura.rules.ts`):
-- Es sólo para cuentas de ventas; una cuenta de agenda recibe 409. Todo se filtra por cuenta.
+- Es para cuentas con Ventas o Soporte; una sólo de agenda recibe 409. Todo se filtra por cuenta.
 - Sin fechas, toma los últimos 30 días, como el histórico.
 
 Qué devuelve:
@@ -182,7 +182,7 @@ Cómo se cuentan los productos:
 
 **Pantalla (hecho): panel a medida.**
 
-`/rendimiento` (`web/src/app/rendimiento/page.tsx`, piezas en `web/src/components/rendimiento/panel/`, catálogo y reglas en `web/src/lib/panel-rendimiento.ts`, tipos copiados a mano en `web/src/lib/performance.ts`) es sólo para cuentas de ventas.
+`/rendimiento` (`web/src/app/rendimiento/page.tsx`, piezas en `web/src/components/rendimiento/panel/`, catálogo y reglas en `web/src/lib/panel-rendimiento.ts`, tipos copiados a mano en `web/src/lib/performance.ts`) es para cuentas con Ventas o Soporte.
 
 Es un panel de tarjetas que arma cada cuenta. Cada tarjeta es:
 - **un dato** del catálogo: conversión (chats, pedidos, pagos, cobrado y las tres tasas), embudo por etapa, dónde se quedan, derivados, productos (cobrado, más vistos y la tabla), zonas, preguntas por tema y sin resolver, cuándo escriben (día × hora) y envíos cotizados;
@@ -243,6 +243,23 @@ Sólo para cuentas que hacen envíos (`Agent.haceEnvios`):
 - **Qué se registra:** `EtapaChat.consultoEnvioAt`, la primera vez que el asistente le cotiza el envío al cliente con `consultar_envio` (migración `20261113120000_performance_consulta_envio`). Es un hecho, no una inferencia: no se parsea texto. Una pregunta de envío que el asistente contesta sin la herramienta (módulo de envíos apagado) no se registra; para eso está el tema "envío" de las preguntas.
 - **Qué devuelve `GET /performance`:** `envio`, `null` si la cuenta no hace envíos. Si no, trae `moduloActivo`, cuántos chats nuevos del período consultaron, cuántos están **cotizando ahora** (consultaron, siguen activos y todavía no hicieron un pedido), cuántos pidieron y pagaron, y las tasas consulta → pedido y consulta → pago. Cada etapa suma `consultaronEnvio`.
 - **Pantalla:** la sección "Consultas de envío", debajo de "Dónde están los chats", y el desglose de cada etapa dice cuántos consultaron el envío. Con el módulo apagado avisa que no se registran consultas nuevas y enlaza a Envíos.
+
+**Tickets de soporte (hecho).**
+
+Con Soporte prendido (alcanza con eso: una cuenta de agenda con Soporte también entra a Rendimiento), `GET /performance` suma `soporte`; si no, `null`. Reglas puras en `api/src/performance/tickets.rules.ts`.
+- **Base:** los tickets abiertos en el período, por la fecha del ticket y no la del chat. Con filtro de zona, la de su chat; un chat que sólo pasó por Soporte cuenta como "sin zona".
+- **`datos`:** arranca con el ticket más viejo guardado. Como se borran a los 12 meses (y con su chat), un período anterior es "sin datos", no 0.
+- **`porDia` y `porHora`:** tickets, cuántos de ésos ya se resolvieron y cuánto tardaron, sumado. El promedio va desde que se abre hasta la última vez que se marcó resuelto; los abiertos no cuentan.
+- **`porTipo`:** tickets, sin resolver y tiempo promedio (`null` si no se resolvió ninguno). Agrupa por id: vale el nombre del ticket más nuevo.
+- **`porProducto`** (hasta 20): tickets, sin resolver y el tipo que más se repite. `sinProducto` cuenta el resto.
+- **De dónde sale el producto:** el asistente dice el nombre en `abrir_ticket` y el código lo busca entre lo que el cliente compró en ese chat y, si no, en el catálogo (`reconocerProducto`). Si no hay uno solo posible queda vacío: no se adivina. Los tickets anteriores a este cambio no tienen producto.
+- **Pantalla:** siete tarjetas del grupo "Soporte" y una vista "Soporte" de fábrica, que se ofrece sumar a quien ya tenía su panel guardado. En tickets y tiempos, que suban se marca en rojo.
+- **`preguntas`:** qué le preguntan a Soporte, por tema (`TEMAS_SOPORTE`: fallas, cambios, garantía, dónde está el pedido…), con ejemplos. `chats` son los que Soporte empezó a atender en el período.
+  - Los registra `tocarSoporte` en `ChatSoporte`, aparte de `EtapaChat`: no cuentan en la conversión de ventas. La prueba del dueño no se registra.
+  - Los clasifica el mismo barrido, una vez por chat, a las 48 horas quieto y dentro del mismo cupo de 20 chats por pasada (primero los de ventas).
+  - Si el chat también es de ventas, espera a que se clasifique ese lado y manda sólo los mensajes posteriores desde que lo atiende Soporte: nada cuenta dos veces.
+  - Misma retención que `PreguntaChat`: el texto a los 90 días, y el chat se desliga a los 12 meses.
+- **Límite:** un chat que vuelve a Soporte después de clasificado no se vuelve a clasificar, y no se cuentan los chats anteriores a este cambio.
 
 **Pendiente:**
 - tips.

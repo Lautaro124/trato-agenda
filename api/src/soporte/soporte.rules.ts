@@ -14,7 +14,7 @@ import { pideDocumentoEnTexto } from '../comercio/datos-cliente.rules.js';
 export const MAX_TIPOS_TICKET = 20;
 export const MAX_CASOS = 12;
 export const MAX_DATOS_PROPIOS = 8;
-export const LARGOS_SOPORTE = { nombre: 60, dice: 160, responde: 500, dato: 60, valor: 300, resumen: 300 } as const;
+export const LARGOS_SOPORTE = { nombre: 60, dice: 160, responde: 500, dato: 60, valor: 300, resumen: 300, producto: 160 } as const;
 
 const PATRON_ID = /^[A-Za-z0-9_-]{1,40}$/;
 
@@ -185,6 +185,27 @@ export function datosDelTicket(
     else faltan.push(etiqueta);
   }
   return faltan.length > 0 ? { faltan } : { datos };
+}
+
+/** Con menos letras, casi cualquier producto coincide. */
+const LARGO_MINIMO_PRODUCTO = 3;
+
+/**
+ * Cuál de los productos es el que nombró el cliente: el que se llama igual o,
+ * si no, el único que contiene lo que dijo o que está nombrado adentro. Con
+ * dos posibles no se adivina: null.
+ */
+export function reconocerProducto(dicho: string, productos: ReadonlyArray<{ id: string; nombre: string }>): string | null {
+  const buscado = normalizarTexto(dicho);
+  if (buscado.length < LARGO_MINIMO_PRODUCTO) return null;
+  const unico = (coincide: (nombre: string) => boolean) => {
+    const ids = new Set(productos.filter(({ nombre }) => coincide(normalizarTexto(nombre))).map(({ id }) => id));
+    return ids.size === 1 ? [...ids][0] : null;
+  };
+  return (
+    unico((nombre) => nombre === buscado) ??
+    unico((nombre) => nombre.length >= LARGO_MINIMO_PRODUCTO && (nombre.includes(buscado) || buscado.includes(nombre)))
+  );
 }
 
 /** Los datos guardados en un ticket, sin confiar en su forma. */

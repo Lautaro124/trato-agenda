@@ -2,7 +2,8 @@ import { IsIn, IsOptional, Matches } from 'class-validator';
 import { MONEDAS, type Moneda } from '../comercio/catalogo.rules.js';
 import type { Etapa } from './etapas.rules.js';
 import type { Cobertura, DEFINICIONES, Tasa } from './lectura.rules.js';
-import type { Tema } from './preguntas.rules.js';
+import type { Tema, TemaSoporte } from './preguntas.rules.js';
+import type { MetricasTickets } from './tickets.rules.js';
 import { SIN_ZONA, ZONAS, type Zona } from './zona.rules.js';
 
 /** Las zonas por las que se puede filtrar: cada provincia, o los chats sin zona. */
@@ -131,6 +132,21 @@ export type EnvioPerformance = {
   consultaAPago: Tasa;
 };
 
+/** Lo que preguntaron los chats que empezó a atender Soporte en el período, clasificado por el modelo (inferencia). */
+export type PreguntasSoporte = {
+  chats: number;
+  /** De esos chats, los ya clasificados. */
+  analizados: number;
+  porTema: Array<{ tema: TemaSoporte; nombre: string; total: number; sinResolver: number; ejemplos: string[] }>;
+};
+
+/** Los tickets de soporte abiertos en el período, sin nada que identifique al cliente. */
+export type SoportePerformance = MetricasTickets & {
+  /** Qué tanto cubren los tickets al período: arrancan con el primero que sigue guardado (se borran a los 12 meses). */
+  datos: Cobertura;
+  preguntas: PreguntasSoporte;
+};
+
 export type PerformancePublica = {
   moneda: Moneda;
   /** La zona por la que se filtró, o null si son todas. */
@@ -157,4 +173,6 @@ export type PerformancePublica = {
   preguntas: PreguntasPerformance;
   /** Null si la cuenta no hace envíos. */
   envio: EnvioPerformance | null;
+  /** Null si la cuenta no tiene prendido Soporte. */
+  soporte: SoportePerformance | null;
 };

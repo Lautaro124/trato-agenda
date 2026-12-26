@@ -271,6 +271,8 @@ mientras la fila está atada a la conversación (que tiene el número):
     producto que el chat no vio → null, texto saneado otra vez, máximo 10.
   - Los logs llevan el id de `EtapaChat` y `resumenDeError`.
   - El texto guardado se borra a los 90 días (`purgarPreguntas`).
+  - Los chats que atendió Soporte (`ChatSoporte`, `PreguntaSoporte`) siguen las
+    mismas reglas, con sus propios temas y sin productos.
 - **Lectura.** `GET /performance` filtra cada consulta por el `userId` de la
   sesión, usa SQL con parámetros (el filtro de zona es `Prisma.sql`, validado
   contra la lista de zonas en el DTO) y devuelve conteos, sin nombres,

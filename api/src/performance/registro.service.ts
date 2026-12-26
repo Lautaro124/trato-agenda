@@ -53,6 +53,18 @@ export class RegistroPerformanceService {
     });
   }
 
+  /**
+   * Cada mensaje del cliente que atiende Soporte. Va en su propia tabla: un
+   * chat que sólo pasó por Soporte no es un chat nuevo de ventas.
+   */
+  async tocarSoporte(userId: string, conversationId: string, ahora: Date = new Date()): Promise<void> {
+    await this.seguro('tocarSoporte', conversationId, async () => {
+      if (!(await this.conversacionPropia(userId, conversationId))) return;
+      await this.prisma.chatSoporte.createMany({ data: [{ userId, conversationId }], skipDuplicates: true });
+      await this.prisma.chatSoporte.updateMany({ where: { userId, conversationId }, data: { ultimaActividadAt: ahora } });
+    });
+  }
+
   /** Productos que el chat vio o pidió. Sólo los de la cuenta; repetidos no cuentan dos veces. */
   async registrarInteres(userId: string, conversationId: string, productoIds: string[], tipo: TipoInteres): Promise<void> {
     await this.seguro(`registrarInteres ${tipo}`, conversationId, async () => {
@@ -131,13 +143,18 @@ export class RegistroPerformanceService {
    * dos escrituras a la vez no chocan.
    */
   private async asegurar(userId: string, conversationId: string): Promise<string | null> {
-    const conversacion = await this.prisma.conversation.findFirst({
-      where: { id: conversationId, userId, NOT: { remoteJid: { startsWith: PREFIJO_CHAT_DE_PRUEBA } } },
-      select: { remoteJid: true },
-    });
+    const conversacion = await this.conversacionPropia(userId, conversationId);
     if (!conversacion) return null;
     await this.prisma.etapaChat.createMany({ data: [{ userId, conversationId }], skipDuplicates: true });
     return conversacion.remoteJid;
+  }
+
+  /** La conversación, si es de esta cuenta y no es la del banco de pruebas. */
+  private conversacionPropia(userId: string, conversationId: string): Promise<{ remoteJid: string } | null> {
+    return this.prisma.conversation.findFirst({
+      where: { id: conversationId, userId, NOT: { remoteJid: { startsWith: PREFIJO_CHAT_DE_PRUEBA } } },
+      select: { remoteJid: true },
+    });
   }
 
   /** Avanza sólo si el chat está antes: nunca retrocede, y es atómico. */

@@ -27,6 +27,8 @@ export type TicketPublico = {
   id: string;
   conversationId: string;
   tipo: string;
+  /** El producto del problema, con su nombre de hoy, o null si no se reconoció ninguno. */
+  producto: string | null;
   resumen: string;
   datos: DatoDado[];
   estado: EstadoTicket;

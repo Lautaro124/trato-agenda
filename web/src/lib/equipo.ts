@@ -1,4 +1,4 @@
-import { usaPreguntas, type Asistente } from "./asistentes";
+import { usaPreguntas, usaRendimiento, type Asistente } from "./asistentes";
 
 /**
  * Copia de api/src/equipo/permisos.ts: las secciones que el dueño le abre a
@@ -28,7 +28,7 @@ export function seccionesVisibles(asistentes: Asistente[]): Array<{ clave: Secci
     { clave: "chats", nombre: "Chats", detalle: "Inicio: las conversaciones, tomar un chat y etiquetas." },
     { clave: "agenda", nombre: "Agenda", detalle: "Calendario y tipos de reunión.", solo: "agenda" },
     { clave: "ventas", nombre: "Tratos", detalle: "Los pedidos y su estado.", solo: "ventas" },
-    { clave: "rendimiento", nombre: "Rendimiento", detalle: "Conversión y etapas de los chats.", solo: "ventas" },
+    { clave: "rendimiento", nombre: "Rendimiento", detalle: "Conversión y etapas de los chats, y los tickets de soporte." },
     {
       clave: "catalogo",
       nombre: "Productos",
@@ -39,6 +39,7 @@ export function seccionesVisibles(asistentes: Asistente[]): Array<{ clave: Secci
     { clave: "asistente", nombre: "Tus asistentes", detalle: "Cuáles atienden, cómo responden, mensajes para retomar y el banco de pruebas." },
   ];
   return todas
+    .filter((s) => s.clave !== "rendimiento" || asistentes.length === 0 || usaRendimiento({ asistentes }))
     .filter((s) => !s.solo || asistentes.length === 0 || asistentes.includes(s.solo) || (s.clave === "catalogo" && usaPreguntas({ asistentes })))
     .map(({ solo, ...s }) => (solo === "ventas" && s.clave === "catalogo" && !asistentes.includes("ventas") ? { ...s, nombre: "Preguntas", detalle: "Lo que se le pregunta al cliente para elegir quién lo atiende." } : s));
 }

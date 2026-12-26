@@ -127,6 +127,18 @@ describe.skipIf(!hayBaseDePrueba)('registro de performance (Postgres)', () => {
     expect(await prisma.interesProducto.count({ where: { conversationId: { in: ids } } })).toBe(0);
   });
 
+  it('un chat que atiende Soporte se registra una vez, aparte de las etapas, y nunca uno ajeno', async () => {
+    const primero = new Date('2026-10-01T12:00:00Z');
+    const segundo = new Date('2026-10-02T12:00:00Z');
+    await registro.tocarSoporte(dueno.id, chat.id, primero);
+    await registro.tocarSoporte(dueno.id, chat.id, segundo);
+    await registro.tocarSoporte(otro.id, chat.id, new Date('2026-10-03T12:00:00Z'));
+
+    const filas = await prisma.chatSoporte.findMany({ where: { conversationId: chat.id } });
+    expect(filas).toEqual([expect.objectContaining({ userId: dueno.id, ultimaActividadAt: segundo, clasificadaAt: null })]);
+    expect(await etapa()).toBeNull();
+  });
+
   it('un error no se propaga', async () => {
     const roto = new RegistroPerformanceService({
       conversation: { findFirst: () => Promise.reject(new Error('base caída')) },

@@ -44,7 +44,7 @@ export function crearNodoTickets(deps: DepsTickets) {
   async function abrirTicket(state: EstadoSoporteValue, args: unknown): Promise<string> {
     const leido = esquemaAbrirTicket.safeParse(args);
     if (!leido.success) return 'Los datos del ticket no son válidos: revisalos y volvé a intentar.';
-    const { tipoId, resumen, datos, otroProblema } = leido.data;
+    const { tipoId, resumen, datos, producto, otroProblema } = leido.data;
     const { tipos, abiertos, conversation } = state.contexto;
     const tipo = tipos.find((candidato) => candidato.id === tipoId);
     if (!tipo) return `No existe el tipo de ticket ${JSON.stringify(tipoId)}. Usá los ids de los tipos que atendés.`;
@@ -73,7 +73,13 @@ export function crearNodoTickets(deps: DepsTickets) {
     }
 
     state.cancelacion?.comprometer();
-    const { pasada } = await deps.soporte.abrir(state.ownerUserId, { conversationId: conversation.id, tipo, resumen, datos: completos.datos });
+    const { pasada } = await deps.soporte.abrir(state.ownerUserId, {
+      conversationId: conversation.id,
+      tipo,
+      resumen,
+      datos: completos.datos,
+      producto,
+    });
     await deps.notificaciones
       .avisar(
         state.ownerUserId,

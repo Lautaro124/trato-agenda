@@ -6,6 +6,8 @@ import type { FiltroZona, Performance } from "@/lib/performance";
 import {
   cambioEntre,
   DATOS,
+  esDeSoporte,
+  menosEsMejor,
   resolverTarjeta,
   valoresDe,
   type CompararPanel,
@@ -30,6 +32,7 @@ import {
   Leyenda,
   TablaItems,
   TablaProductos,
+  TablaTickets,
 } from "./Graficos";
 
 /** Lo del panel que hereda cada tarjeta. */
@@ -85,7 +88,7 @@ function Grafico({
           {...comunes}
           total={actual.total}
           antes={previo ? previo.total : undefined}
-          cambio={previo ? cambioEntre(actual.total, previo.total, actual.formato, contraTexto ?? "antes") : undefined}
+          cambio={previo ? cambioEntre(actual.total, previo.total, actual.formato, contraTexto ?? "antes", menosEsMejor(tarjeta.dato)) : undefined}
           contraTexto={contraTexto}
           puntos={actual.puntos}
         />
@@ -121,6 +124,21 @@ function Grafico({
     return <TablaProductos titulo={titulo} productos={actual.productos} antes={previo} moneda={moneda} />;
   }
 
+  if (actual.forma === "tickets") {
+    const { filas, nota } = actual;
+    const previo = antes?.forma === "tickets" ? new Map(antes.filas.map((f) => [f.clave, f.cantidad])) : null;
+    return (
+      <>
+        {filas.length === 0 && <Aviso>Todavía no hay datos para este período.</Aviso>}
+        {filas.length > 0 && tarjeta.grafico === "barras" && (
+          <GraficoBarras {...comunes} items={filas.map((f) => ({ clave: f.clave, nombre: f.nombre, valor: f.cantidad }))} antes={previo} />
+        )}
+        {filas.length > 0 && tarjeta.grafico !== "barras" && <TablaTickets titulo={titulo} columnas={actual.columnas} filas={filas} antes={previo} />}
+        {nota && <p className="text-xs text-muted">{nota}</p>}
+      </>
+    );
+  }
+
   const items = actual.items;
   if (items.every((i) => i.valor === 0)) return <Aviso>Todavía no hay datos para este período.</Aviso>;
   const previo = antes && (antes.forma === "categorias" || antes.forma === "embudo") ? aMapa(antes.items) : null;
@@ -139,6 +157,14 @@ function Grafico({
   }
 }
 
+/** Por qué una tarjeta no tiene nada que mostrar, o null. Los tickets no dependen de los chats de ventas. */
+function sinDatos(dato: TipoTarjeta["dato"], datos: Performance): string | null {
+  if (!esDeSoporte(dato)) return datos.datos === "sin_datos" ? "No hay datos de este período: empezamos a medir con el primer chat." : null;
+  if (!datos.soporte) return "Prendé Soporte en Tus asistentes para ver los tickets.";
+  if (dato === "preguntasSoporte") return datos.soporte.preguntas.chats === 0 ? "Todavía no hay chats de Soporte en este período." : null;
+  return datos.soporte.datos === "sin_datos" ? "Todavía no hay tickets en este período." : null;
+}
+
 /** El contenido de una tarjeta: título, período y gráfico. La usan el panel y la vista previa del editor. */
 export function ContenidoTarjeta({ tarjeta, contexto }: Readonly<{ tarjeta: TipoTarjeta; contexto: ContextoPanel }>) {
   const dato = DATOS[tarjeta.dato];
@@ -152,14 +178,14 @@ export function ContenidoTarjeta({ tarjeta, contexto }: Readonly<{ tarjeta: Tipo
   const titulo = dato.nombre;
 
   const datos = principal.datos;
-  const sinDatosAntes = comparacion.datos?.datos === "sin_datos";
+  const sinDatosAntes = comparacion.datos !== null && sinDatos(tarjeta.dato, comparacion.datos) !== null;
   const actual = datos ? valoresDe(tarjeta.dato, datos, resuelto.hastaHora) : null;
   const antes = usaComparacion && comparacion.datos && !sinDatosAntes ? valoresDe(tarjeta.dato, comparacion.datos, resuelto.hastaHora) : null;
   const periodo = unDia && incluyeHoy ? "Hoy" : textoRango(resuelto.rango);
   let aviso: string | null = null;
   if (principal.error) aviso = principal.error;
   else if (!datos || !actual) aviso = "Cargando…";
-  else if (datos.datos === "sin_datos") aviso = "No hay datos de este período: empezamos a medir con el primer chat.";
+  else aviso = sinDatos(tarjeta.dato, datos);
 
   return (
     <>

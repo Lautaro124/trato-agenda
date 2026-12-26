@@ -49,10 +49,12 @@ function armar(respuestas: BaseMessage[], { tipos = [TIPO], abiertos = [] as unk
     venta: { findMany: vi.fn().mockResolvedValue([]) },
     message: { create: vi.fn().mockResolvedValue({}), count: vi.fn().mockResolvedValue(1), findMany: vi.fn().mockResolvedValue([]) },
   };
+  const registro = { tocarSoporte: vi.fn().mockResolvedValue(undefined) };
   const checkpointer = new MemorySaver();
   const grafo = construirGrafoSoporte({
     prisma: prisma as unknown as PrismaService,
     soporte,
+    registro,
     notificaciones: notificaciones as never,
     openRouter: {} as OpenRouterClient,
     llm: modelo as unknown as BaseChatModel,
@@ -64,7 +66,7 @@ function armar(respuestas: BaseMessage[], { tipos = [TIPO], abiertos = [] as unk
       { configurable: { thread_id: 'conv-1' }, recursionLimit: 14 },
     );
   const sistema = () => String((invoke.mock.calls[0][0] as BaseMessage[])[0].content);
-  return { decir, soporte, notificaciones, bindTools, checkpointer, sistema };
+  return { decir, registro, soporte, notificaciones, bindTools, checkpointer, sistema };
 }
 
 const FOTO = `${PREFIJO_IMAGEN}un mate rajado`;
@@ -81,6 +83,15 @@ describe('grafo de soporte', () => {
     expect(bindTools.mock.calls[0][0].map((h) => h.name)).toEqual(['abrir_ticket', 'derivar_consulta']);
   });
 
+  it('registra el chat para Rendimiento, menos en la prueba del dueño', async () => {
+    const cliente = armar([new AIMessage('Hola')]);
+    await cliente.decir(['hola']);
+    expect(cliente.registro.tocarSoporte).toHaveBeenCalledWith('user-1', 'conv-1');
+    const prueba = armar([new AIMessage('Hola')]);
+    await prueba.decir(['hola'], { esPropietario: true });
+    expect(prueba.registro.tocarSoporte).not.toHaveBeenCalled();
+  });
+
   it('sin foto no abre el ticket y dice qué falta', async () => {
     const { decir, soporte } = armar([abrir(), new AIMessage('¿Me mandás una foto?')]);
     const salida = await decir(['no enciende, pedido 12']);
@@ -89,7 +100,7 @@ describe('grafo de soporte', () => {
   });
 
   it('con todo, lo abre, avisa sin datos del cliente por email y compromete la vuelta', async () => {
-    const { decir, soporte, notificaciones } = armar([abrir(), new AIMessage('Listo.')]);
+    const { decir, soporte, notificaciones } = armar([abrir({ producto: 'Mate' }), new AIMessage('Listo.')]);
     const cancelacion = new Cancelacion();
     const comprometer = vi.spyOn(cancelacion, 'comprometer');
     await decir(['no enciende, pedido 12', FOTO], { cancelacion });
@@ -98,6 +109,7 @@ describe('grafo de soporte', () => {
       conversationId: 'conv-1',
       tipo: TIPO,
       resumen: 'No enciende',
+      producto: 'Mate',
       datos: [
         { etiqueta: 'Número de pedido', valor: '12' },
         { etiqueta: 'Foto del problema', valor: 'La mandó por el chat. Se ve: un mate rajado' },

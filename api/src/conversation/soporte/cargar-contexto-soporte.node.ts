@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../prisma/prisma.service.js';
+import type { RegistroPerformanceService } from '../../performance/registro.service.js';
 import type { SoporteService } from '../../soporte/soporte.service.js';
 import { bloqueEquipo } from '../derivacion.rules.js';
 import { bloqueAtencionHumana, ultimaAtencionHumana } from '../graph/atencion-humana.js';
@@ -12,6 +13,8 @@ import type { EstadoSoporteUpdate, EstadoSoporteValue } from './state.js';
 export type DepsContextoSoporte = {
   prisma: PrismaService;
   soporte: Pick<SoporteService, 'tipos' | 'abiertosDe'>;
+  /** Las métricas de Rendimiento. */
+  registro?: Pick<RegistroPerformanceService, 'tocarSoporte'>;
   /** Hasta cuánto para atrás ve el modelo el historial (HISTORIAL_IA_VENTANA). Por defecto, 14 días. */
   ventanaHistorialMs?: number;
 };
@@ -26,6 +29,8 @@ export function crearNodoCargarContextoSoporte(deps: DepsContextoSoporte) {
     const ventanaMs = deps.ventanaHistorialMs ?? VENTANA_POR_DEFECTO_MS;
     const historial = prepararHistorial(state.messages, new Date(), ventanaMs);
     const guardada = await deps.prisma.conversation.findUniqueOrThrow({ where: { userId_remoteJid: { userId, remoteJid } } });
+    // El banco de pruebas del Home no cuenta para Rendimiento.
+    if (!state.esPropietario) await deps.registro?.tocarSoporte(userId, guardada.id);
     // Mismo criterio que los otros: con historial fuera de la ventana, tampoco el resumen.
     const conversation = historial.hayHistorialOculto ? { ...guardada, resumen: null } : guardada;
 
