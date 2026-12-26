@@ -105,7 +105,9 @@ function Soporte() {
   const eliminar = async (tipo: TipoTicket) => {
     const ok = await confirmar({
       titulo: `¿Eliminar «${tipo.nombre.trim() || "este tipo de ticket"}»?`,
-      texto: "Los tickets que ya se abrieron quedan como están. Se aplica cuando guardás.",
+      texto:
+        "Los tickets que ya se abrieron quedan como están. Se aplica cuando guardás." +
+        (tipos.length === 1 ? " Es el único que tenés: sin tipos de ticket, Soporte no atiende." : ""),
       confirmar: "Eliminar",
       tono: "peligro",
     });
@@ -128,7 +130,8 @@ function Soporte() {
       const lista = await guardarTipos(tipos);
       setGuardados(lista);
       setTipos(lista);
-      avisar("Guardado. Soporte ya lo usa.", "exito");
+      if (lista.length > 0) avisar("Guardado. Soporte ya lo usa.", "exito");
+      else avisar("Guardado. Soporte no atiende hasta que cargues un tipo de ticket.", "info");
     } catch (err) {
       setProblema(err instanceof ErrorDeApi ? err.message : "No pudimos guardar los cambios. Probá de nuevo.");
     } finally {
@@ -210,7 +213,9 @@ function Soporte() {
                   />
                 </section>
               ) : (
-                <p className="text-ink-secondary">Sin tipos de ticket, Soporte escucha el problema y te pasa la consulta.</p>
+                <p className="text-ink-secondary">
+                  Cargá al menos un tipo de ticket, con los problemas que tienen tus clientes. Hasta entonces, Soporte no atiende.
+                </p>
               )}
             </div>
           </>

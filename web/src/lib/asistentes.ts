@@ -11,7 +11,7 @@ export type EstadoAsistente = {
   id: Asistente;
   activo: boolean;
   /** Lo que le falta cargar para poder atender. */
-  falta: "productos" | "reuniones" | null;
+  falta: "productos" | "reuniones" | "tickets" | null;
   /** Las respuestas de Preguntas que lo eligen. */
   respuestas: string[];
 };

@@ -54,15 +54,6 @@ export type TipoTicket = {
 /** Un dato que contestó el cliente, con la etiqueta de cuando se abrió el ticket. */
 export type DatoDado = { etiqueta: string; valor: string };
 
-/** Con lo que arranca la cuenta al prender Soporte: sin casos ni plazos, que son de cada negocio. */
-export const TIPOS_INICIALES: TipoTicket[] = [
-  { id: 'fallas', nombre: 'Llegó dañado o con fallas', ambitos: ['productos'], casos: [], datos: ['pedido', 'foto', 'quePaso'], otros: [], alCompletar: 'pasar' },
-  { id: 'no-llego', nombre: 'El pedido no llegó', ambitos: ['productos'], casos: [], datos: ['pedido', 'fechaCompra'], otros: [], alCompletar: 'pasar' },
-  { id: 'cambio', nombre: 'Cambio o devolución', ambitos: ['productos'], casos: [], datos: ['pedido', 'quePaso'], otros: [], alCompletar: 'pasar' },
-  { id: 'suscripcion', nombre: 'Problema con la suscripción', ambitos: ['suscripciones'], casos: [], datos: ['quePaso', 'nombre'], otros: [], alCompletar: 'pasar' },
-  { id: 'reprogramar', nombre: 'Reprogramar un servicio', ambitos: ['servicios'], casos: [], datos: ['nombre', 'diaHorario'], otros: [], alCompletar: 'avisar' },
-];
-
 function esObjeto(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === 'object' && valor !== null && !Array.isArray(valor);
 }

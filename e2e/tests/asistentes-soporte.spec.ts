@@ -23,7 +23,7 @@ test('el dueño prende Soporte, lo enlaza desde Preguntas y configura un ticket 
   await expect(modal.getByLabel('La pregunta')).toHaveValue('¿En qué te ayudamos?');
   await modal.getByRole('button', { name: 'Ahora no' }).click();
   await expect(modal).toHaveCount(0);
-  await expect(page.getByText('Falta elegir cuándo atiende')).toBeVisible();
+  await expect(page.getByText('Falta cargar los tipos de ticket')).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Tickets' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Ventas' })).toBeChecked();
 
@@ -42,12 +42,13 @@ test('el dueño prende Soporte, lo enlaza desde Preguntas y configura un ticket 
 
   await page.goto('/asistentes');
   await expect(page.getByText('Atiende cuando el cliente responde «Tengo un problema»')).toBeVisible();
-  await expect(page.getByText('Falta elegir cuándo atiende')).toHaveCount(0);
 
-  // El ticket: un caso común y un dato propio, sin repetidos.
-  await page.getByRole('link', { name: 'Configurar tickets' }).click();
+  // Arranca vacío y no atiende hasta cargar uno. El ticket: un caso común y un dato propio, sin repetidos.
+  await page.getByRole('link', { name: 'Cargar tipos de ticket' }).click();
   await expect(page.getByRole('heading', { name: 'Tickets', level: 1 })).toBeVisible();
-  await expect(page.getByLabel('Cómo se llama')).toHaveValue('Llegó dañado o con fallas');
+  await expect(page.getByText(/Hasta entonces, Soporte no atiende/)).toBeVisible();
+  await page.getByRole('button', { name: '+ Nuevo tipo de ticket' }).click();
+  await page.getByLabel('Cómo se llama').fill('Llegó dañado');
   await page.getByRole('button', { name: '+ Agregar caso' }).click();
   await page.getByLabel('Si el cliente dice').fill('No enciende');
   await page.getByRole('button', { name: 'Guardar', exact: true }).click();
@@ -66,8 +67,9 @@ test('el dueño prende Soporte, lo enlaza desde Preguntas y configura un ticket 
   const res = await context.request.get(`${API_URL}/soporte/tipos`);
   expect(res.ok(), await res.text()).toBe(true);
   const { tipos } = (await res.json()) as { tipos: Array<Record<string, unknown>> };
-  expect(tipos).toHaveLength(5);
+  expect(tipos).toHaveLength(1);
   expect(tipos[0]).toMatchObject({
+    nombre: 'Llegó dañado',
     casos: [{ dice: 'No enciende', responde: 'Cargalo una hora y probá de nuevo.' }],
     otros: ['Número de serie'],
     alCompletar: 'avisar',
@@ -75,6 +77,10 @@ test('el dueño prende Soporte, lo enlaza desde Preguntas y configura un ticket 
 
   await page.getByRole('button', { name: 'De tus clientes' }).click();
   await expect(page.getByText('No hay tickets abiertos.')).toBeVisible();
+
+  await page.goto('/asistentes');
+  await expect(page.getByRole('link', { name: 'Configurar tickets' })).toBeVisible();
+  await expect(page.getByText('Falta cargar los tipos de ticket')).toHaveCount(0);
 });
 
 test('una cuenta de ventas suma el Calendario y carga su horario', async ({ page, context, usuarioDev }) => {

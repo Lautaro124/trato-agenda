@@ -561,16 +561,15 @@ describe('soporte', () => {
     expect(soporte.guardarTipos).toHaveBeenCalledWith(USUARIO, [{ ...TIPO, datos: ['quePaso'] }]);
   });
 
-  it('antes de prenderlo por primera vez no se cargan tipos: se perderían los de ejemplo', async () => {
+  it('el primer tipo se puede cargar antes de prender Soporte', async () => {
     const { deps, soporte, asistentes } = dependencias();
     soporte.tipos.mockResolvedValue([]);
     asistentes.panel.mockResolvedValue(panel(['ventas']));
-    const respuesta = await cliente(deps)('tools/call', {
+    await cliente(deps)('tools/call', {
       name: 'crear_tipo_ticket',
       arguments: { nombre: 'No llegó', ambitos: ['productos'], datos: ['pedido'] },
     });
-    expect(respuesta.result?.isError).toBe(true);
-    expect(soporte.guardarTipos).not.toHaveBeenCalled();
+    expect(soporte.guardarTipos).toHaveBeenCalledWith(USUARIO, [expect.objectContaining({ nombre: 'No llegó' })]);
   });
 
   it('las herramientas dependen de los asistentes prendidos', async () => {
