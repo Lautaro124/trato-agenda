@@ -24,4 +24,5 @@ Los tres grafos comparten el hilo de LangGraph. Lo que el dueño definió para e
 - `abrir_ticket` exige en código el tipo, todos los datos y, si pide foto, que haya llegado una imagen después del último ticket. De la foto se guarda la descripción.
 - Uno por mensaje, hasta cinco abiertos por chat. En la prueba del dueño no se guarda.
 - Se guarda el producto del problema si se reconoce entre lo que compró en el chat o en el catálogo; las métricas están en [performance](performance.md).
+- Por MCP (`api/src/mcp/herramientas-soporte.ts`) se prende Soporte y se administran los tipos; los tickets no se exponen.
 - Se borran a los 12 meses (`retention.service.ts`).

@@ -4,6 +4,7 @@ import { All, Controller, Logger, Req, Res, type OnModuleDestroy } from '@nestjs
 import { createMcpHandler, type AuthInfo, type McpHttpHandler } from '@modelcontextprotocol/server';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
+import { AsistentesService } from '../agents/asistentes.service.js';
 import { Limitador } from '../auth/limitador.js';
 import { CondicionesPagoService } from '../comercio/condiciones-pago.service.js';
 import { CuotasPromocionesService } from '../comercio/cuotas-promociones.service.js';
@@ -16,6 +17,7 @@ import { AnunciosService } from '../comercio/anuncios.service.js';
 import { PreguntasService } from '../comercio/preguntas.service.js';
 import { RecomendacionesService } from '../comercio/recomendaciones.service.js';
 import { EnviosService } from '../envios/envios.service.js';
+import { SoporteService } from '../soporte/soporte.service.js';
 import type { Env } from '../config/env.js';
 import { DescargaError, descargar, type CodigoDescarga } from '../importacion/fetch-seguro.js';
 import { hostsDePrueba } from '../importacion/hosts-de-prueba.js';
@@ -78,6 +80,8 @@ export class McpController implements OnModuleDestroy {
     preguntas: PreguntasService,
     recomendaciones: RecomendacionesService,
     anuncios: AnunciosService,
+    soporte: SoporteService,
+    asistentes: AsistentesService,
   ) {
     const hosts = hostsDePrueba(config.get('IMPORTACION_HOSTS_DE_PRUEBA', { infer: true }) ?? '');
     const deps: DependenciasHerramientas = {
@@ -91,6 +95,8 @@ export class McpController implements OnModuleDestroy {
       preguntas,
       recomendaciones,
       anuncios,
+      soporte,
+      asistentes,
       descargarFoto: async (url) => {
         try {
           const descarga = await descargar(url, { maxBytes: MAX_BYTES_SUBIDA, tipos: TIPOS_FOTO, timeoutMs: TIMEOUT_FOTO_MS, hostsDePrueba: hosts });
@@ -148,8 +154,9 @@ export class McpController implements OnModuleDestroy {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }
-    if (!(await this.oauth.esCuentaDeVentas(acceso.userId))) {
-      res.status(403).json({ error: 'forbidden', error_description: 'La cuenta no tiene asistente de ventas.' });
+    const asistentes = await this.oauth.asistentesConectables(acceso.userId);
+    if (!asistentes) {
+      res.status(403).json({ error: 'forbidden', error_description: 'La cuenta no tiene el asistente de Ventas ni el de Soporte.' });
       return;
     }
 
@@ -163,6 +170,7 @@ export class McpController implements OnModuleDestroy {
         userId: acceso.userId,
         conexionId: acceso.conexionId,
         scopes: acceso.scopes,
+        asistentes,
       } satisfies DatosDeAcceso,
     };
     const peticion = new Request(`${this.oauth.emisor}${req.originalUrl}`, {

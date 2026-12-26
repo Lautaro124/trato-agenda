@@ -41,6 +41,15 @@ export class PreguntasService {
     return leerPreguntas(fila?.preguntas);
   }
 
+  /** Las etiquetas de chat que puede poner una respuesta. */
+  etiquetas(userId: string): Promise<Array<{ id: string; nombre: string; descripcion: string | null }>> {
+    return this.prisma.etiquetaChat.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, nombre: true, descripcion: true },
+    });
+  }
+
   /**
    * Reemplaza todas las preguntas. Valida la forma (normalizarPreguntas), que
    * los productos y categorías sean del catálogo de la cuenta y que las
