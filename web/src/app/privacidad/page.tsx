@@ -192,7 +192,9 @@ export default function PrivacidadPage() {
             <Fuerte>Si conectás ChatGPT, Claude u otra app de IA</Fuerte> a tu cuenta: el nombre
             que da la app, la dirección a la que vuelve, la fecha en que la conectaste y la última vez
             que la usó. Guardamos sólo una huella de las claves que le damos, nunca la clave en sí. La
-            app ve y cambia tu catálogo (productos, fotos, promociones, descuentos y cuotas), tus
+            app ve y cambia tu perfil comercial (el nombre del negocio y del asistente, la dirección y
+            los horarios del local, y la web, el Instagram, el teléfono y el email que les das a tus
+            clientes), el saludo del asistente, tu catálogo (productos, fotos, promociones, descuentos y cuotas), tus
             envíos, las preguntas, las recomendaciones, los anuncios (con cuántos chats trajo cada uno)
             y la configuración de Soporte (si está prendido y sus tipos de ticket). También ve qué
             asistentes tenés y el nombre y la descripción de tus etiquetas de chats, y nada más: no ve

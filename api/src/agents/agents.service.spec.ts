@@ -429,6 +429,41 @@ describe('AgentsService.actualizarDatosCliente', () => {
   });
 });
 
+describe('AgentsService.actualizarPerfil', () => {
+  const ventas = { ...agenteGuardado, tipoAsistente: 'ventas' };
+
+  it('cambiar un nombre regenera el prompt y la descripción', async () => {
+    const { service, findUnique, update } = crearServicio();
+    findUnique.mockResolvedValue(ventas);
+    await service.actualizarPerfil('user-1', { nombreTitular: ' Mates "del Sur" ' });
+    const [{ data }] = update.mock.calls[0] as [{ data: Record<string, unknown> }];
+    expect(data).toMatchObject({ nombreTitular: 'Mates "del Sur"', nombreBot: ventas.nombreBot, templateVersion: PLANTILLA_VENTAS_VERSION });
+    expect(data.systemPrompt).toContain(JSON.stringify('Mates "del Sur"'));
+    expect(data.descripcion).toContain('Mates "del Sur"');
+    expect(data).not.toHaveProperty('local');
+  });
+
+  it('en uno de turnos conserva las reuniones, y sólo el local no toca el prompt', async () => {
+    const { service, findUnique, update } = crearServicio();
+    findUnique.mockResolvedValue(agenteGuardado);
+    await service.actualizarPerfil('user-1', { nombreBot: 'Sofi' });
+    await service.actualizarPerfil('user-1', { local: { tieneLocal: false } });
+    const datos = update.mock.calls.map(([llamada]) => (llamada as { data: Record<string, unknown> }).data);
+    expect(datos[0]).toMatchObject({ nombreBot: 'Sofi', templateVersion: PLANTILLA_VERSION });
+    expect(datos[0]).not.toHaveProperty('tiposEvento');
+    expect(datos[1]).toEqual({ local: { tieneLocal: false, horarios: [], retiroEnLocal: false } });
+  });
+
+  it('con un local inválido no guarda nada, ni el nombre', async () => {
+    const { service, findUnique, update } = crearServicio();
+    findUnique.mockResolvedValue(ventas);
+    await expect(
+      service.actualizarPerfil('user-1', { nombreBot: 'Nina', local: { tieneLocal: true, enlaceUbicacion: 'http://mapa.test' } }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+
 describe('AgentsService.actualizarMensajes', () => {
   const ventas = { ...agenteGuardado, tipoAsistente: 'ventas', mensajes: { saludo: { modo: 'propio', texto: 'Hola' } } };
 

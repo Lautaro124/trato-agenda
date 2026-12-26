@@ -30,6 +30,7 @@ const QUE_HACE: Record<Asistente, string> = {
 const LO_QUE_FALTA = {
   productos: { texto: "Falta cargar productos", enlace: "Cargar productos", href: "/productos" },
   reuniones: { texto: "Falta cargar las reuniones", enlace: "Cargar reuniones", href: "/reuniones" },
+  tickets: { texto: "Falta cargar los tipos de ticket", enlace: "Cargar tipos de ticket", href: "/soporte" },
 } as const;
 
 export default function AsistentesPage() {
@@ -242,7 +243,7 @@ function Detalle({
       {cuantos > 1 && respuestas.length > 0 && (
         <span>Atiende cuando el cliente responde {respuestas.map((respuesta) => `«${respuesta}»`).join(" o ")}</span>
       )}
-      {pendiente && (
+      {pendiente && id !== "soporte" && (
         <Link href={pendiente.href} className={ENLACE}>
           {pendiente.enlace}
         </Link>
@@ -259,7 +260,7 @@ function Detalle({
       )}
       {id === "soporte" && verTickets && (
         <Link href="/soporte" className={ENLACE}>
-          Configurar tickets
+          {pendiente?.enlace ?? "Configurar tickets"}
         </Link>
       )}
     </div>

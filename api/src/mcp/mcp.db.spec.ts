@@ -8,6 +8,7 @@ import type { ConfigService } from '@nestjs/config';
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, createMcpHandler, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../../test/base-de-prueba.js';
+import { AgentsService } from '../agents/agents.service.js';
 import { AsistentesService } from '../agents/asistentes.service.js';
 import { CondicionesPagoService } from '../comercio/condiciones-pago.service.js';
 import { CuotasPromocionesService } from '../comercio/cuotas-promociones.service.js';
@@ -21,7 +22,6 @@ import { RecomendacionesService } from '../comercio/recomendaciones.service.js';
 import { EnviosService } from '../envios/envios.service.js';
 import { IndexadorService } from '../comercio/indexador.service.js';
 import { ProductosService } from '../comercio/productos.service.js';
-import { TIPOS_INICIALES } from '../soporte/soporte.rules.js';
 import { SoporteService } from '../soporte/soporte.service.js';
 import type { Env } from '../config/env.js';
 import type { User } from '../generated/prisma/client.js';
@@ -171,6 +171,7 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
       anuncios: new AnunciosService(prisma, {} as never, {} as never, {} as never),
       soporte: new SoporteService(prisma),
       asistentes: new AsistentesService(prisma),
+      agentes: new AgentsService(prisma),
       descargarFoto: () => Promise.reject(new Error('sin red en los tests')),
     };
     const handler = createMcpHandler(() => construirServidor(deps, { ...acceso!, asistentes: ['ventas'] }));
@@ -259,17 +260,37 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
     const resumen = await llamar({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'ver_promociones', arguments: {} } });
     expect(JSON.parse(resumen.result!.content![0].text).promociones).toEqual([expect.objectContaining({ id: creada.id })]);
 
-    // Soporte: prenderlo carga los tipos de ejemplo; uno nuevo se suma y pedir el DNI se rechaza.
+    // Soporte: arranca sin tipos y avisa; uno nuevo se suma y pedir el DNI se rechaza.
     let id = 10;
     const usar = async (name: string, args: Record<string, unknown>) =>
       (await llamar({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } })).result!;
-    expect(JSON.parse((await usar('configurar_soporte', { prendido: true })).content![0].text)).toMatchObject({ prendido: true });
+    expect(JSON.parse((await usar('configurar_soporte', { prendido: true })).content![0].text)).toMatchObject({
+      prendido: true,
+      avisos: expect.arrayContaining([expect.stringContaining('crear_tipo_ticket')]),
+    });
     const garantia = { nombre: 'Garantía', ambitos: ['productos'], otros_datos: ['Número de serie'] };
     expect((await usar('crear_tipo_ticket', garantia)).isError).toBeFalsy();
     expect((await usar('crear_tipo_ticket', { ...garantia, nombre: 'Otra', otros_datos: ['DNI'] })).isError).toBe(true);
     const visto = JSON.parse((await usar('ver_soporte', {})).content![0].text) as { tipos_de_ticket: Array<{ nombre: string }> };
-    expect(visto.tipos_de_ticket.map((t) => t.nombre)).toEqual([...TIPOS_INICIALES.map((t) => t.nombre), 'Garantía']);
+    expect(visto.tipos_de_ticket.map((t) => t.nombre)).toEqual(['Garantía']);
     expect(await new SoporteService(prisma).tipos(deAgenda.id)).not.toContainEqual(expect.objectContaining({ nombre: 'Garantía' }));
+
+    // El perfil y el saludo, sólo de la cuenta del token.
+    const ajeno = await prisma.agent.findUnique({ where: { userId: deAgenda.id } });
+    const perfil = JSON.parse((await usar('editar_perfil_comercial', { nombre_negocio: 'Mates del Sur', tiene_local: false, instagram: '@mates' })).content![0].text);
+    expect(perfil).toMatchObject({ nombre_negocio: 'Mates del Sur', tiene_local: false, instagram: 'mates' });
+    expect((await usar('editar_saludo', { texto: 'Hola {inventado}' })).isError).toBe(true);
+    await usar('editar_saludo', { texto: 'Hola, soy {asistente}' });
+    const agente = await prisma.agent.findUniqueOrThrow({ where: { userId: dueno.id } });
+    expect(agente.systemPrompt).toContain('Mates del Sur');
+    expect(agente.mensajes).toEqual({ saludo: { modo: 'propio', texto: 'Hola, soy {asistente}' } });
+    expect(await prisma.agent.findUnique({ where: { userId: deAgenda.id } })).toEqual(ajeno);
+
+    // Una suscripción exige Mercado Pago conectado.
+    const club = { codigo: 'CLUB', nombre: 'Club del mate', precio: 9000, suscripcion: { frecuencia: 'mensual' } };
+    const sinCuenta = await usar('crear_producto', club);
+    expect(sinCuenta.isError).toBe(true);
+    expect(sinCuenta.content![0].text).toContain('Mercado Pago');
 
     // Otra cuenta no la ve.
     expect(await new DescuentosService(prisma).listar(deAgenda.id)).toEqual([]);

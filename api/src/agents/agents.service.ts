@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type Agent } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { configuracionVigente } from './actualizacion-agentes.js';
 import { PLANTILLA_VERSION, construirConfiguracion } from './agent-template.js';
 import { PLANTILLA_VENTAS_VERSION, construirConfiguracionVentas } from './agent-template-ventas.js';
 import { tipoAsistenteDe, type TipoAsistente, type TipoTitular, type TipoUso } from './agent-catalog.js';
@@ -319,6 +320,33 @@ export class AgentsService {
       where: { userId },
       data: { local: local as unknown as Prisma.InputJsonValue },
     });
+  }
+
+  /**
+   * El perfil comercial: los nombres del negocio y del asistente, y el local.
+   * Lo que no viene no cambia. Los nombres están en el system prompt y en la
+   * descripción, así que se regeneran desde la fila; todo en una escritura.
+   */
+  async actualizarPerfil(
+    userId: string,
+    cambios: { nombreTitular?: string; nombreBot?: string; local?: LocalPresencialDto },
+  ): Promise<Agent> {
+    const agent = await this.prisma.agent.findUnique({ where: { userId } });
+    if (!agent) throw new NotFoundException('Todavía no configuraste tu asistente.');
+    const nombres = {
+      nombreTitular: cambios.nombreTitular?.trim() ?? agent.nombreTitular,
+      nombreBot: cambios.nombreBot?.trim() ?? agent.nombreBot,
+    };
+    const data: Prisma.AgentUpdateInput = {};
+    if (nombres.nombreTitular !== agent.nombreTitular || nombres.nombreBot !== agent.nombreBot) {
+      const vigente = configuracionVigente({ ...agent, ...nombres });
+      if (!vigente.ok) throw new BadRequestException(`No se pudieron cambiar los nombres: ${vigente.motivo}.`);
+      Object.assign(data, nombres, vigente.data);
+    }
+    if (cambios.local) {
+      data.local = this.validarLocal(cambios.local, tipoAsistenteDe(agent)) as unknown as Prisma.InputJsonValue;
+    }
+    return this.prisma.agent.update({ where: { userId }, data });
   }
 
   /**

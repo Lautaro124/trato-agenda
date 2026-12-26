@@ -18,7 +18,7 @@ import {
 
 /** Quiénes pueden atender: con uno solo prendido no hace falta mirar nada más. Nunca vacío. */
 export async function candidatosDe(
-  prisma: Pick<PrismaService, 'producto'>,
+  prisma: Pick<PrismaService, 'producto' | 'configuracionSoporte'>,
   userId: string,
   agent: AgenteAEvaluar,
 ): Promise<Asistente[]> {

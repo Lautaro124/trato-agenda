@@ -1,17 +1,15 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { leerPreguntas, respuestasFiltro } from '../comercio/preguntas-pedido.rules.js';
-import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { TIPOS_INICIALES } from '../soporte/soporte.rules.js';
 import { tieneReuniones } from './agente-para.js';
-import { tieneProductos } from './asistentes-listos.js';
+import { tieneProductos, tieneTiposTicket } from './asistentes-listos.js';
 import { ASISTENTES, asistentesDe, normalizarAsistentes, porDefectoDe, type Asistente } from './asistentes.rules.js';
 
 export type EstadoAsistente = {
   id: Asistente;
   activo: boolean;
   /** Lo que le falta cargar para poder atender; null si no le falta nada. */
-  falta: 'productos' | 'reuniones' | null;
+  falta: 'productos' | 'reuniones' | 'tickets' | null;
   /** Las respuestas de Preguntas que lo eligen. */
   respuestas: string[];
 };
@@ -24,10 +22,11 @@ export class AsistentesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async panel(userId: string): Promise<PanelAsistentes> {
-    const [agent, filaPreguntas, conProductos] = await Promise.all([
+    const [agent, filaPreguntas, conProductos, conTipos] = await Promise.all([
       this.prisma.agent.findUnique({ where: { userId } }),
       this.prisma.configuracionPreguntas.findUnique({ where: { userId }, select: { preguntas: true } }),
       tieneProductos(this.prisma, userId),
+      tieneTiposTicket(this.prisma, userId),
     ]);
     if (!agent) throw new NotFoundException('Todavía no configuraste tu asistente.');
     const activos = asistentesDe(agent);
@@ -35,7 +34,7 @@ export class AsistentesService {
     const falta: Record<Asistente, EstadoAsistente['falta']> = {
       ventas: conProductos ? null : 'productos',
       agenda: tieneReuniones(agent) ? null : 'reuniones',
-      soporte: null,
+      soporte: conTipos ? null : 'tickets',
     };
     return {
       asistentes: ASISTENTES.map((id) => ({
@@ -48,19 +47,13 @@ export class AsistentesService {
     };
   }
 
-  /** Prende y apaga. Soporte arranca con sus tipos de ticket de fábrica; apagarlo no los borra. */
+  /** Prende y apaga. Lo que cargó el dueño para cada uno queda guardado al apagarlo. */
   async guardar(userId: string, asistentes: string[], porDefecto: string | null): Promise<PanelAsistentes> {
     const resultado = normalizarAsistentes(asistentes, porDefecto);
     if ('error' in resultado) throw new BadRequestException(resultado.error);
     const existe = await this.prisma.agent.findUnique({ where: { userId }, select: { id: true } });
     if (!existe) throw new NotFoundException('Todavía no configuraste tu asistente.');
-    const tipos = TIPOS_INICIALES as unknown as Prisma.InputJsonValue;
-    await this.prisma.$transaction([
-      this.prisma.agent.update({ where: { userId }, data: resultado }),
-      ...(resultado.asistentes.includes('soporte')
-        ? [this.prisma.configuracionSoporte.upsert({ where: { userId }, create: { userId, tipos }, update: {} })]
-        : []),
-    ]);
+    await this.prisma.agent.update({ where: { userId }, data: resultado });
     return this.panel(userId);
   }
 }

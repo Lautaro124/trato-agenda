@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { datosDelTicket, etiquetasDe, leerTiposTicket, normalizarTiposTicket, TIPOS_INICIALES, type TipoTicket, reconocerProducto } from './soporte.rules.js';
+import { datosDelTicket, etiquetasDe, leerTiposTicket, normalizarTiposTicket, type TipoTicket, reconocerProducto } from './soporte.rules.js';
 
 const FALLA: TipoTicket = {
   id: 'fallas',
@@ -17,11 +17,6 @@ const errorDe = (cambio: Record<string, unknown>) => {
 };
 
 describe('tipos de ticket', () => {
-  it('los de fábrica son válidos y no traen casos inventados', () => {
-    expect(normalizarTiposTicket(TIPOS_INICIALES)).toEqual({ tipos: TIPOS_INICIALES });
-    expect(TIPOS_INICIALES.every((tipo) => tipo.casos.length === 0)).toBe(true);
-  });
-
   it('guarda los datos propios limpios y descarta los casos vacíos', () => {
     const resultado = normalizarTiposTicket([
       { ...FALLA, otros: ['  Número   de serie ', ''], casos: [{ dice: '', responde: '' }, ...FALLA.casos] },

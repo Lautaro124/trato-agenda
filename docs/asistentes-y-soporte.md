@@ -4,7 +4,7 @@
 
 - `Agent.tipoAsistente` es el principal: se elige en el onboarding y no cambia. `Agent.asistentes` son los prendidos (`ventas`, `soporte`, `agenda`); vacío, sólo el principal. Reglas en `api/src/agents/asistentes.rules.ts`.
 - El que no es el principal no se guarda: su system prompt y sus acciones salen de la plantilla al atender (`agente-para.ts`).
-- Uno prendido sin lo que necesita (Ventas sin productos, Calendario sin reuniones) no atiende: `asistentes-listos.ts`.
+- Uno prendido sin lo que necesita (Ventas sin productos, Calendario sin reuniones, Soporte sin tipos de ticket) no atiende: `asistentes-listos.ts`.
 
 ## Cuál atiende cada mensaje
 
@@ -20,6 +20,7 @@ Los tres grafos comparten el hilo de LangGraph. Lo que el dueño definió para e
 
 ## Tickets
 
+- No hay tipos de fábrica: los carga el dueño y sin al menos uno Soporte no atiende.
 - Los tipos son `ConfiguracionSoporte.tipos` (`api/src/soporte/soporte.rules.ts`, copia en `web/src/lib/soporte.ts`): casos comunes, datos que se piden (de la lista o propios) y qué pasa al completarse. No se puede pedir un documento de identidad.
 - `abrir_ticket` exige en código el tipo, todos los datos y, si pide foto, que haya llegado una imagen después del último ticket. De la foto se guarda la descripción.
 - Uno por mensaje, hasta cinco abiertos por chat. En la prueba del dueño no se guarda.

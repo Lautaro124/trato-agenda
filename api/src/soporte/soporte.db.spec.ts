@@ -3,12 +3,23 @@ import { HumanMessage } from '@langchain/core/messages';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../../test/base-de-prueba.js';
 import { construirConfiguracionVentas } from '../agents/agent-template-ventas.js';
+import { asistentesListos } from '../agents/asistentes-listos.js';
 import { AsistentesService } from '../agents/asistentes.service.js';
 import { candidatosDe, DerivadorService } from '../conversation/derivador.service.js';
 import type { Conversation, User } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { TIPOS_INICIALES } from './soporte.rules.js';
+import type { TipoTicket } from './soporte.rules.js';
 import { SoporteService } from './soporte.service.js';
+
+const FALLAS: TipoTicket = {
+  id: 'fallas',
+  nombre: 'Llegó con fallas',
+  ambitos: ['productos'],
+  casos: [],
+  datos: ['quePaso'],
+  otros: [],
+  alCompletar: 'pasar',
+};
 
 describe.skipIf(!hayBaseDePrueba)('soporte (Postgres)', () => {
   let prisma: PrismaService;
@@ -74,20 +85,24 @@ describe.skipIf(!hayBaseDePrueba)('soporte (Postgres)', () => {
     await prisma.$disconnect();
   });
 
-  it('prender Soporte siembra los tipos una sola vez y muestra qué respuestas lo eligen', async () => {
+  it('Soporte arranca sin tipos y no atiende hasta tener uno; apagarlo no los borra, y muestra qué respuestas lo eligen', async () => {
     const panel = await asistentes.guardar(dueno.id, ['ventas', 'soporte'], 'ventas');
     expect(panel.porDefecto).toBe('ventas');
     expect(panel.asistentes).toEqual([
       { id: 'ventas', activo: true, falta: 'productos', respuestas: [] },
-      { id: 'soporte', activo: true, falta: null, respuestas: ['Un problema'] },
+      { id: 'soporte', activo: true, falta: 'tickets', respuestas: ['Un problema'] },
       { id: 'agenda', activo: false, falta: 'reuniones', respuestas: [] },
     ]);
-    expect(await soporte.tipos(dueno.id)).toEqual(TIPOS_INICIALES);
+    expect(await soporte.tipos(dueno.id)).toEqual([]);
+    const agent = await prisma.agent.findUniqueOrThrow({ where: { userId: dueno.id } });
+    expect(await asistentesListos(prisma, dueno.id, agent)).toEqual([]);
 
-    await soporte.guardarTipos(dueno.id, [TIPOS_INICIALES[0]]);
+    await soporte.guardarTipos(dueno.id, [FALLAS]);
+    expect(await asistentesListos(prisma, dueno.id, agent)).toEqual(['soporte']);
     await asistentes.guardar(dueno.id, ['ventas'], null);
-    await asistentes.guardar(dueno.id, ['ventas', 'soporte'], null);
-    expect(await soporte.tipos(dueno.id)).toEqual([TIPOS_INICIALES[0]]);
+    const denuevo = await asistentes.guardar(dueno.id, ['ventas', 'soporte'], null);
+    expect(denuevo.asistentes[1]).toMatchObject({ id: 'soporte', falta: null });
+    expect(await soporte.tipos(dueno.id)).toEqual([FALLAS]);
     await expect(asistentes.guardar(dueno.id, [], null)).rejects.toThrow(/al menos un/);
   });
 
@@ -116,7 +131,7 @@ describe.skipIf(!hayBaseDePrueba)('soporte (Postgres)', () => {
   it('abre un ticket, le pasa el chat al dueño y nadie de otra cuenta lo toca', async () => {
     const { id, pasada } = await soporte.abrir(dueno.id, {
       conversationId: chat.id,
-      tipo: TIPOS_INICIALES[0],
+      tipo: FALLAS,
       resumen: 'Llegó  roto',
       datos: [{ etiqueta: 'Qué pasó', valor: 'Se rajó' }],
     });
@@ -155,7 +170,7 @@ describe.skipIf(!hayBaseDePrueba)('soporte (Postgres)', () => {
       },
     });
     const productoDe = async (producto?: string) => {
-      const { id } = await soporte.abrir(dueno.id, { conversationId: chat.id, tipo: TIPOS_INICIALES[1], resumen: 'x', datos: [], producto });
+      const { id } = await soporte.abrir(dueno.id, { conversationId: chat.id, tipo: FALLAS, resumen: 'x', datos: [], producto });
       return (await soporte.listar(dueno.id, 'abierto')).tickets.find((ticket) => ticket.id === id)?.producto;
     };
     // En el catálogo hay dos bombillas, pero compró una sola.

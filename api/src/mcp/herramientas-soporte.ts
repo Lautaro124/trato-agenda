@@ -91,8 +91,10 @@ function avisosDe(panel: PanelAsistentes): string[] {
       ? []
       : ['Sin Ventas ni Soporte prendidos, las apps de IA dejan de tener acceso a la cuenta.'];
   }
-  if (prendidos.length === 1 || panel.porDefecto === 'soporte' || soporte.respuestas.length > 0) return [];
+  const sinTipos = soporte.falta === 'tickets' ? ['Soporte no atiende hasta que tenga al menos un tipo de ticket: cargalo con crear_tipo_ticket.'] : [];
+  if (prendidos.length === 1 || panel.porDefecto === 'soporte' || soporte.respuestas.length > 0) return sinTipos;
   return [
+    ...sinTipos,
     'Ninguna respuesta de las preguntas elige a Soporte, así que todavía no le llegan chats: creá o editá una pregunta de ' +
       'opciones, con alcance global, con una respuesta cuyo al_contestar.despues sea {"tipo":"asistente","asistente":"soporte"}.',
   ];
@@ -142,8 +144,8 @@ export function registrarSoporte(servidor: McpServer, deps: DependenciasHerramie
       title: 'Prender o apagar Soporte',
       description:
         'Prende o apaga el asistente de Soporte en el WhatsApp de la cuenta y elige si atiende cuando no queda claro qué ' +
-        'necesita el cliente. La primera vez arranca con tipos de ticket de ejemplo; apagarlo no los borra. Con varios ' +
-        'asistentes, los chats le llegan por las preguntas que lo eligen (crear_pregunta).',
+        'necesita el cliente. Arranca sin tipos de ticket y no atiende hasta que haya al menos uno (crear_tipo_ticket): ' +
+        'preguntale al dueño cuáles son, no los inventes. Apagarlo no los borra. Con varios asistentes, los chats le llegan por las preguntas que lo eligen (crear_pregunta).',
       inputSchema: z.object({
         prendido: z.boolean().optional(),
         por_defecto: z.boolean().optional().describe('true: atiende Soporte cuando no queda claro. false: vuelve al asistente principal.'),
@@ -179,10 +181,6 @@ export function registrarSoporte(servidor: McpServer, deps: DependenciasHerramie
     (entrada) =>
       capturar(async () => {
         const tipos = await soporte.tipos(userId);
-        // Guardar uno antes de prenderlo por primera vez dejaría a la cuenta sin los de ejemplo.
-        if (tipos.length === 0 && !estaPrendido(await asistentes.panel(userId))) {
-          return error('Primero prendé Soporte con configurar_soporte: arranca con tipos de ticket de ejemplo.');
-        }
         const nuevo = tipoGuardado(entrada);
         const guardados = await soporte.guardarTipos(userId, [...tipos, nuevo]);
         const creado = guardados.find(({ id }) => id === nuevo.id);
@@ -214,7 +212,7 @@ export function registrarSoporte(servidor: McpServer, deps: DependenciasHerramie
     'eliminar_tipo_ticket',
     {
       title: 'Borrar un tipo de ticket',
-      description: 'Soporte deja de abrir tickets de ese problema. Los que ya abrió quedan como están.',
+      description: 'Soporte deja de abrir tickets de ese problema. Los que ya abrió quedan como están. Sin ningún tipo, deja de atender.',
       inputSchema: z.object({ id: idTipo }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
