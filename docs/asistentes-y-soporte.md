@@ -23,4 +23,5 @@ Los tres grafos comparten el hilo de LangGraph. Lo que el dueño definió para e
 - Los tipos son `ConfiguracionSoporte.tipos` (`api/src/soporte/soporte.rules.ts`, copia en `web/src/lib/soporte.ts`): casos comunes, datos que se piden (de la lista o propios) y qué pasa al completarse. No se puede pedir un documento de identidad.
 - `abrir_ticket` exige en código el tipo, todos los datos y, si pide foto, que haya llegado una imagen después del último ticket. De la foto se guarda la descripción.
 - Uno por mensaje, hasta cinco abiertos por chat. En la prueba del dueño no se guarda.
+- Se guarda el producto del problema si se reconoce entre lo que compró en el chat o en el catálogo; las métricas están en [performance](performance.md).
 - Se borran a los 12 meses (`retention.service.ts`).

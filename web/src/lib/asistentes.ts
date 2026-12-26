@@ -30,6 +30,11 @@ export function usaAgenda(user: ConAsistentes): boolean {
   return tiene(user, "agenda") || (user?.asistentes.length ?? 0) === 0;
 }
 
+/** Rendimiento es de quien vende (los chats y productos) o tiene Soporte (los tickets). */
+export function usaRendimiento(user: ConAsistentes): boolean {
+  return tiene(user, "ventas") || tiene(user, "soporte");
+}
+
 /** Preguntas es de quien vende, y de quien tiene varios asistentes: ahí se elige cuál atiende. */
 export function usaPreguntas(user: ConAsistentes): boolean {
   return tiene(user, "ventas") || (user?.asistentes.length ?? 0) > 1;

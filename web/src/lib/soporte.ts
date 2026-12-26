@@ -45,6 +45,8 @@ export type EstadoTicket = "abierto" | "resuelto";
 export type Ticket = {
   id: string;
   tipo: string;
+  /** El producto del problema, o null si no se reconoció ninguno. */
+  producto: string | null;
   resumen: string;
   datos: Array<{ etiqueta: string; valor: string }>;
   estado: EstadoTicket;

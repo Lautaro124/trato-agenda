@@ -12,8 +12,7 @@ import {
   ETAPAS,
   ETIQUETA_ETAPA,
   type ConteosConversion,
-  type DiaPerformance,
-  type HoraPerformance,
+  type ConteosTickets,
   type Performance,
   type ProductoPerformance,
 } from "@/lib/performance";
@@ -23,7 +22,7 @@ import { claveDia, rangoDePeriodo, sumarDias } from "@/lib/ventas";
 // --- Catálogo ------------------------------------------------------------------
 
 export type Forma = "serie" | "categorias" | "embudo" | "calor" | "tabla";
-export type Formato = "numero" | "monto" | "tasa";
+export type Formato = "numero" | "monto" | "tasa" | "duracion";
 
 export const GRAFICOS = ["numero", "lineas", "area", "columnas", "barras", "dona", "embudo", "tabla", "calor"] as const;
 export type Grafico = (typeof GRAFICOS)[number];
@@ -80,11 +79,35 @@ export const DATOS = {
   sinResolver: { forma: "categorias", grupo: "Preguntas", nombre: "Preguntas sin resolver", descripcion: "Las que el asistente no pudo responder, por tema", formato: "numero", sugerido: "barras" },
   horas: { forma: "calor", grupo: "Preguntas", nombre: "Cuándo escriben", descripcion: "Chats nuevos por día de la semana y hora", formato: "numero", sugerido: "calor" },
   envio: { forma: "embudo", grupo: "Envíos", nombre: "Envíos cotizados", descripcion: "Chats a los que se les cotizó el envío", formato: "numero", sugerido: "embudo" },
+  tickets: { forma: "serie", grupo: "Soporte", nombre: "Tickets", descripcion: "Problemas de clientes que tomó Soporte", formato: "numero", sugerido: "columnas" },
+  ticketsSinResolver: { forma: "serie", grupo: "Soporte", nombre: "Tickets sin resolver", descripcion: "Tickets del período que siguen abiertos", formato: "numero", sugerido: "numero" },
+  ticketsResueltos: { forma: "serie", grupo: "Soporte", nombre: "Tickets resueltos", descripcion: "De cada 100 tickets del período, cuántos ya se resolvieron", formato: "tasa", sugerido: "numero" },
+  tiempoResolucion: { forma: "serie", grupo: "Soporte", nombre: "Tiempo de resolución", descripcion: "Promedio desde que se abre un ticket hasta que lo marcás resuelto", formato: "duracion", sugerido: "numero" },
+  ticketsPorTipo: { forma: "tabla", grupo: "Soporte", nombre: "Problemas más comunes", descripcion: "Qué tipos de ticket se abrieron más y cuánto tardan", formato: "numero", sugerido: "tabla" },
+  ticketsPorProducto: { forma: "tabla", grupo: "Soporte", nombre: "Productos con más problemas", descripcion: "De qué productos son los tickets y qué les pasa", formato: "numero", sugerido: "tabla" },
+  preguntasSoporte: { forma: "tabla", grupo: "Soporte", nombre: "Qué le preguntan a Soporte", descripcion: "Las consultas de quienes ya compraron, por tema", formato: "numero", sugerido: "tabla" },
 } as const satisfies Record<string, DefinicionDato>;
 
 export type DatoId = keyof typeof DATOS;
 export const IDS_DATOS = Object.keys(DATOS) as DatoId[];
 export const GRUPOS_DATOS = [...new Set(IDS_DATOS.map((id) => DATOS[id].grupo))];
+
+/** Menos es mejor: que suban se marca en rojo. */
+const MENOS_ES_MEJOR = new Set<DatoId>(["tickets", "ticketsSinResolver", "tiempoResolucion"]);
+export function menosEsMejor(dato: DatoId): boolean {
+  return MENOS_ES_MEJOR.has(dato);
+}
+
+export function esDeSoporte(dato: DatoId): boolean {
+  return DATOS[dato].grupo === "Soporte";
+}
+
+/** Los asistentes de la cuenta que definen qué datos tiene. */
+export type Alcance = { vende: boolean; soporte: boolean };
+
+export function datosDisponibles({ vende, soporte }: Alcance): DatoId[] {
+  return IDS_DATOS.filter((id) => (esDeSoporte(id) ? soporte : vende));
+}
 
 export function graficosDe(dato: DatoId): readonly Grafico[] {
   return GRAFICOS_POR_FORMA[DATOS[dato].forma];
@@ -155,8 +178,42 @@ export function tarjetasDeFabrica(): Tarjeta[] {
   ];
 }
 
-export function panelDeFabrica(): Panel {
-  return { activa: "mi-panel", vistas: [{ id: "mi-panel", nombre: "Mi panel", tarjetas: tarjetasDeFabrica() }] };
+/** Lo de Soporte: cuántos tickets, cuánto tardan, de qué son y qué preguntan los clientes. */
+function tarjetasDeSoporte(vende: boolean): Tarjeta[] {
+  return [
+    tarjeta("s-tickets", "tickets", "numero", "chico"),
+    tarjeta("s-abiertos", "ticketsSinResolver", "numero", "chico"),
+    tarjeta("s-tiempo", "tiempoResolucion", "numero", "chico"),
+    tarjeta("s-resueltos", "ticketsResueltos", "numero", "chico"),
+    tarjeta("s-tipos", "ticketsPorTipo", "tabla", "ancho"),
+    tarjeta("s-tickets-dia", "tickets", "columnas", "mediano"),
+    tarjeta("s-productos", "ticketsPorProducto", "tabla", "ancho"),
+    tarjeta("s-tiempo-dia", "tiempoResolucion", "lineas", "mediano"),
+    tarjeta("s-preguntas", "preguntasSoporte", "tabla", "ancho"),
+    // Lo que preguntan antes de comprar, para verlo al lado.
+    ...(vende ? [tarjeta("s-temas", "temas", "dona", "mediano")] : []),
+  ];
+}
+
+export function vistaDeSoporte(vende: boolean): Vista {
+  return { id: "soporte", nombre: "Soporte", tarjetas: tarjetasDeSoporte(vende) };
+}
+
+/** Las tarjetas con las que arranca una vista nueva. */
+export function tarjetasIniciales({ vende }: Alcance): Tarjeta[] {
+  return vende ? tarjetasDeFabrica() : tarjetasDeSoporte(false);
+}
+
+export function panelDeFabrica({ vende, soporte }: Alcance): Panel {
+  const vistas = [
+    ...(vende ? [{ id: "mi-panel", nombre: "Mi panel", tarjetas: tarjetasDeFabrica() }] : []),
+    ...(soporte ? [vistaDeSoporte(vende)] : []),
+  ];
+  return { activa: vistas[0].id, vistas };
+}
+
+export function tieneVistaDeSoporte(panel: Panel): boolean {
+  return panel.vistas.some((vista) => vista.tarjetas.some((t) => esDeSoporte(t.dato)));
 }
 
 /** Lo que devuelve la API: el panel guardado o null (todavía usa el de fábrica). */
@@ -264,14 +321,20 @@ export type Valores =
   | { forma: "serie"; formato: Formato; total: number | null; puntos: Punto[] }
   | { forma: "categorias" | "embudo"; formato: Formato; items: Item[] }
   | { forma: "calor"; formato: Formato; tabla: number[][]; porHora: number[] }
-  | { forma: "tabla"; formato: Formato; productos: ProductoPerformance[] };
+  | { forma: "tabla"; formato: Formato; productos: ProductoPerformance[] }
+  | { forma: "tickets"; formato: Formato; columnas: [string, string, string, string]; filas: FilaTickets[]; nota: string | null };
+
+/** Un tipo de ticket, un producto o un tema, con sus tickets o preguntas. `detalle` va en la última columna. */
+export type FilaTickets = { clave: string; nombre: string; cantidad: number; sinResolver: number; detalle: string };
 
 const SIN: ConteosConversion = { chats: 0, conPedido: 0, pedidos: 0, pagados: 0, conPago: 0, cobradoCentavos: 0 };
 
-function sumar(filas: ConteosConversion[]): ConteosConversion {
-  const total = { ...SIN };
-  for (const fila of filas) for (const clave of Object.keys(SIN) as Array<keyof ConteosConversion>) total[clave] += fila[clave];
-  return total;
+const SIN_TICKETS: ConteosTickets = { tickets: 0, resueltos: 0, segundosResolucion: 0 };
+
+function sumar<C extends Record<string, number>>(cero: C, filas: C[]): C {
+  const total: Record<string, number> = { ...cero };
+  for (const fila of filas) for (const clave of Object.keys(cero)) total[clave] += fila[clave];
+  return total as C;
 }
 
 function tasa(numerador: number, base: number): number | null {
@@ -304,25 +367,46 @@ function deConteos(dato: DatoId, c: ConteosConversion): number | null {
   }
 }
 
+function deTickets(dato: DatoId, c: ConteosTickets): number | null {
+  switch (dato) {
+    case "tickets":
+      return c.tickets;
+    case "ticketsSinResolver":
+      return c.tickets - c.resueltos;
+    case "ticketsResueltos":
+      return tasa(c.resueltos, c.tickets);
+    case "tiempoResolucion":
+      return tasa(c.segundosResolucion, c.resueltos);
+    default:
+      return null;
+  }
+}
+
 /**
  * Un rango de un día se muestra hora por hora, acumulado (cómo va el día);
  * uno más largo, día por día. `hastaHora` corta las horas que todavía no
  * pasaron (o, en la comparación, las que están después de la hora de hoy).
  */
-function serie(dato: DatoId, p: Performance, hastaHora: number | null): { total: number | null; puntos: Punto[] } {
-  if (p.rango.primerDia === p.rango.ultimoDia) {
-    const horas: HoraPerformance[] = hastaHora === null ? p.porHora : p.porHora.slice(0, hastaHora + 1);
-    const puntos = horas.map((_, i) => ({ etiqueta: `${horas[i].hora} h`, valor: deConteos(dato, sumar(horas.slice(0, i + 1))) }));
-    return { total: deConteos(dato, sumar(horas)), puntos };
+function serie<C extends Record<string, number>>(
+  rango: Performance["rango"],
+  { porDia, porHora }: { porDia: Array<C & { dia: string }>; porHora: Array<C & { hora: number }> },
+  cero: C,
+  valorDe: (conteos: C) => number | null,
+  hastaHora: number | null,
+): { total: number | null; puntos: Punto[] } {
+  if (rango.primerDia === rango.ultimoDia) {
+    const horas = hastaHora === null ? porHora : porHora.slice(0, hastaHora + 1);
+    const puntos = horas.map((_, i) => ({ etiqueta: `${horas[i].hora} h`, valor: valorDe(sumar(cero, horas.slice(0, i + 1))) }));
+    return { total: valorDe(sumar(cero, horas)), puntos };
   }
-  const dias: DiaPerformance[] = p.porDia;
   return {
-    total: deConteos(dato, sumar(dias)),
-    puntos: dias.map((d) => ({ etiqueta: `${Number(d.dia.slice(8, 10))}/${Number(d.dia.slice(5, 7))}`, valor: deConteos(dato, d) })),
+    total: valorDe(sumar(cero, porDia)),
+    puntos: porDia.map((d) => ({ etiqueta: `${Number(d.dia.slice(8, 10))}/${Number(d.dia.slice(5, 7))}`, valor: valorDe(d) })),
   };
 }
 
 const MAX_ITEMS = 8;
+const MAX_FILAS_TICKETS = 10;
 
 function ordenados(items: Item[]): Item[] {
   return items.filter((i) => i.valor > 0).sort((a, b) => b.valor - a.valor || a.nombre.localeCompare(b.nombre)).slice(0, MAX_ITEMS);
@@ -400,8 +484,57 @@ export function valoresDe(dato: DatoId, p: Performance, hastaHora: number | null
       };
     case "horas":
       return { forma: "calor", formato, tabla: p.porDiaYHora, porHora: p.porHora.map((h) => h.chats) };
+    case "ticketsPorTipo":
+      return {
+        forma: "tickets",
+        formato,
+        columnas: ["Problema", "Tickets", "Sin resolver", "Tarda en promedio"],
+        filas: (p.soporte?.porTipo ?? []).slice(0, MAX_FILAS_TICKETS).map((t) => ({
+          clave: t.tipoId,
+          nombre: t.nombre,
+          cantidad: t.tickets,
+          sinResolver: t.sinResolver,
+          detalle: t.segundosPromedio === null ? "—" : duracion(t.segundosPromedio),
+        })),
+        nota: null,
+      };
+    case "ticketsPorProducto": {
+      const sinProducto = p.soporte?.sinProducto ?? 0;
+      return {
+        forma: "tickets",
+        formato,
+        columnas: ["Producto", "Tickets", "Sin resolver", "Problema más común"],
+        filas: (p.soporte?.porProducto ?? []).slice(0, MAX_FILAS_TICKETS).map((x) => ({
+          clave: x.productoId,
+          nombre: x.nombre,
+          cantidad: x.tickets,
+          sinResolver: x.sinResolver,
+          detalle: x.tipoPrincipal,
+        })),
+        nota: sinProducto > 0 ? `${sinProducto} ${sinProducto === 1 ? "ticket" : "tickets"} sin un producto reconocido.` : null,
+      };
+    }
+    case "preguntasSoporte": {
+      const { chats, analizados, porTema } = p.soporte?.preguntas ?? { chats: 0, analizados: 0, porTema: [] };
+      return {
+        forma: "tickets",
+        formato,
+        columnas: ["Tema", "Preguntas", "Sin responder", "Por ejemplo"],
+        filas: porTema.map((t) => ({ clave: t.tema, nombre: t.nombre, cantidad: t.total, sinResolver: t.sinResolver, detalle: t.ejemplos[0] ?? "—" })),
+        nota: `${analizados} de ${chats} ${chats === 1 ? "chat analizado" : "chats analizados"}. La IA las agrupa cuando el chat queda quieto 48 horas: es una estimación.`,
+      };
+    }
+    case "tickets":
+    case "ticketsSinResolver":
+    case "ticketsResueltos":
+    case "tiempoResolucion":
+      return {
+        forma: "serie",
+        formato,
+        ...serie(p.rango, p.soporte ?? { porDia: [], porHora: [] }, SIN_TICKETS, (c) => deTickets(dato, c), hastaHora),
+      };
     default:
-      return { forma: forma as "serie", formato, ...serie(dato, p, hastaHora) };
+      return { forma: forma as "serie", formato, ...serie(p.rango, p, SIN, (c) => deConteos(dato, c), hastaHora) };
   }
 }
 
@@ -411,10 +544,29 @@ const NUMERO = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
 const COMPACTO = new Intl.NumberFormat("es-AR", { notation: "compact", maximumFractionDigits: 1 });
 const PORCENTAJE = new Intl.NumberFormat("es-AR", { style: "percent", maximumFractionDigits: 0 });
 
+const UN_DECIMAL = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
+
+/** "45 min", "3 h 20 min", "2 días 4 h"; compacta, con una sola unidad: "3,3 h". */
+export function duracion(segundos: number, compacta = false): string {
+  const minutos = Math.round(segundos / 60);
+  if (compacta) {
+    if (minutos < 60) return `${minutos} min`;
+    return minutos < 24 * 60 ? `${UN_DECIMAL.format(minutos / 60)} h` : `${UN_DECIMAL.format(minutos / (24 * 60))} d`;
+  }
+  if (segundos > 0 && minutos < 1) return "menos de 1 min";
+  if (minutos < 60) return `${minutos} min`;
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) return minutos % 60 > 0 ? `${horas} h ${minutos % 60} min` : `${horas} h`;
+  const dias = Math.floor(horas / 24);
+  const texto = dias === 1 ? "1 día" : `${dias} días`;
+  return horas % 24 > 0 ? `${texto} ${horas % 24} h` : texto;
+}
+
 /** Cómo se lee un valor: "1.284", "$ 1.284.500", "19 %" o "Sin datos". */
 export function formatear(valor: number | null, formato: Formato, moneda: string, compacto = false): string {
   if (valor === null) return "Sin datos";
   if (formato === "tasa") return PORCENTAJE.format(valor);
+  if (formato === "duracion") return duracion(valor, compacto);
   if (formato === "monto") {
     const signo = moneda === "USD" ? "US$" : "$";
     return `${signo} ${(compacto ? COMPACTO : NUMERO).format(valor / 100)}`;
@@ -422,20 +574,23 @@ export function formatear(valor: number | null, formato: Formato, moneda: string
   return (compacto ? COMPACTO : NUMERO).format(valor);
 }
 
-export type Cambio = { tono: "sube" | "baja" | "igual" | "nuevo"; texto: string; descripcion: string };
+/** `tono` es si el cambio es bueno o malo; la flecha del texto, para dónde fue. */
+export type Cambio = { tono: "mejor" | "peor" | "igual" | "nuevo"; texto: string; descripcion: string };
 
 /**
  * Cómo cambió un valor contra la comparación: en puntos para las tasas, en
  * porcentaje para lo demás. null si alguno no tiene datos (no se inventa).
+ * `alReves`: es un dato en el que bajar es bueno.
  */
-export function cambioEntre(actual: number | null, antes: number | null, formato: Formato, contra: string): Cambio | null {
+export function cambioEntre(actual: number | null, antes: number | null, formato: Formato, contra: string, alReves = false): Cambio | null {
+  const tonoDe = (subio: boolean) => (subio === alReves ? "peor" : "mejor");
   if (actual === null || antes === null) return null;
   if (formato === "tasa") {
     const puntos = Math.round((actual - antes) * 100);
     if (puntos === 0) return { tono: "igual", texto: "igual", descripcion: `igual que ${contra}` };
     const n = Math.abs(puntos);
     return {
-      tono: puntos > 0 ? "sube" : "baja",
+      tono: tonoDe(puntos > 0),
       texto: `${puntos > 0 ? "▲" : "▼"} ${n} pts`,
       descripcion: `${n} ${n === 1 ? "punto" : "puntos"} ${puntos > 0 ? "más" : "menos"} que ${contra}`,
     };
@@ -445,7 +600,7 @@ export function cambioEntre(actual: number | null, antes: number | null, formato
   const cambio = Math.round(((actual - antes) / antes) * 100);
   if (cambio === 0) return { tono: "igual", texto: "≈ igual", descripcion: `casi igual que ${contra}` };
   return {
-    tono: cambio > 0 ? "sube" : "baja",
+    tono: tonoDe(cambio > 0),
     texto: `${cambio > 0 ? "▲" : "▼"} ${Math.abs(cambio)} %`,
     descripcion: `${Math.abs(cambio)} % ${cambio > 0 ? "más" : "menos"} que ${contra}`,
   };

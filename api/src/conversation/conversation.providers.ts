@@ -117,7 +117,7 @@ export const grafoVentasProvider = {
 /** El grafo del asistente de soporte, con el mismo modelo y el mismo checkpointer. */
 export const grafoSoporteProvider = {
   provide: GRAFO_SOPORTE,
-  inject: [PrismaService, SoporteService, NotificacionesService, OpenRouterClient, LLM_CONVERSACION, CheckpointerService, ConfigService],
+  inject: [PrismaService, SoporteService, NotificacionesService, OpenRouterClient, LLM_CONVERSACION, CheckpointerService, ConfigService, RegistroPerformanceService],
   useFactory: (
     prisma: PrismaService,
     soporte: SoporteService,
@@ -126,10 +126,12 @@ export const grafoSoporteProvider = {
     llm: BaseChatModel,
     checkpointer: CheckpointerService,
     config: ConfigService<Env, true>,
+    registro: RegistroPerformanceService,
   ): GrafoSoporte =>
     construirGrafoSoporte({
       prisma,
       soporte,
+      registro,
       notificaciones,
       openRouter,
       llm,

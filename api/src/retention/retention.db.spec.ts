@@ -214,6 +214,7 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     await prisma.etapaChat.create({
       data: { userId: dueno.id, conversationId: conversation.id, etapa: 'pagado', ultimaActividadAt: viejo },
     });
+    const deSoporte = await prisma.chatSoporte.create({ data: { userId: dueno.id, conversationId: conversation.id, ultimaActividadAt: viejo } });
     await prisma.interesProducto.createMany({
       data: [
         { userId: dueno.id, conversationId: conversation.id, productoId: producto.id, tipo: 'vio', createdAt: viejo },
@@ -232,6 +233,7 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     expect(await prisma.etapaChat.findMany({ where: { userId: dueno.id } })).toEqual([
       expect.objectContaining({ conversationId: null, etapa: 'pagado' }),
     ]);
+    expect(await prisma.chatSoporte.findUniqueOrThrow({ where: { id: deSoporte.id } })).toMatchObject({ conversationId: null });
     const intereses = await prisma.interesProducto.findMany({ where: { userId: dueno.id }, orderBy: { tipo: 'asc' } });
     expect(intereses.map((interes) => [interes.tipo, interes.conversationId])).toEqual([
       ['pidio', conversation.id],
@@ -252,7 +254,18 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     const nueva = await pregunta(ligada.id, reciente(DIAS_RETENCION_MENSAJES));
     const deDesligado = await pregunta(desligada.id, reciente(DIAS_RETENCION_MENSAJES));
 
+    const aSoporte = (conversationId: string | null, createdAt: Date) =>
+      prisma.chatSoporte.create({
+        data: { userId: dueno.id, conversationId, preguntas: { create: [{ userId: dueno.id, texto: '¿Me lo cambian?', tema: 'cambio', resuelta: true, createdAt }] } },
+      });
+    const otroChat = await prisma.conversation.create({ data: { userId: dueno.id, remoteJid: 'a-soporte@s.whatsapp.net' } });
+    const vigente = await aSoporte(otroChat.id, reciente(DIAS_RETENCION_MENSAJES));
+    await aSoporte(null, reciente(DIAS_RETENCION_MENSAJES));
+
     await servicio['purgarPreguntas'](AHORA);
+
+    const conTexto = await prisma.preguntaSoporte.findMany({ where: { userId: dueno.id, texto: { not: null } } });
+    expect(conTexto.map(({ chatSoporteId }) => chatSoporteId)).toEqual([vigente.id]);
 
     const trasPurga = await prisma.preguntaChat.findMany({
       where: { id: { in: [vieja.id, nueva.id, deDesligado.id] } },

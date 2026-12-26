@@ -142,6 +142,58 @@ describe.skipIf(!hayBaseDePrueba)('clasificación de preguntas (Postgres)', () =
     expect(await prisma.preguntaChat.count({ where: { userId: dueno.id } })).toBe(0);
   });
 
+  describe('chats de Soporte', () => {
+    const preguntas = (tema: string) => ({ content: JSON.stringify({ preguntas: [{ texto: '¿Me lo cambian?', tema, productoId: 'x', resuelta: false }] }) });
+
+    async function deSoporte(quieto: number, mensajes: Array<[string, Date]>, clasificadaAt?: Date) {
+      const conversacion = await prisma.conversation.create({
+        data: { userId: dueno.id, remoteJid: `54911${String(++numero).padStart(8, '0')}@s.whatsapp.net` },
+      });
+      for (const [texto, createdAt] of mensajes) {
+        await prisma.message.create({ data: { conversationId: conversacion.id, role: 'user', content: { content: texto }, createdAt } });
+      }
+      if (clasificadaAt !== undefined) {
+        await prisma.etapaChat.create({
+          data: { userId: dueno.id, conversationId: conversacion.id, etapa: 'pagado', ultimaActividadAt: hace(400), clasificadaAt },
+        });
+      }
+      return prisma.chatSoporte.create({
+        data: { userId: dueno.id, conversationId: conversacion.id, createdAt: hace(quieto), ultimaActividadAt: hace(quieto) },
+      });
+    }
+
+    it('uno que sólo pasó por Soporte se clasifica una vez, con sus temas, y no toca las preguntas de ventas', async () => {
+      const chatSoporte = await deSoporte(60, [['se rompió, ¿me lo cambian?', hace(60)]]);
+      await deSoporte(3, [['hola', hace(3)]]);
+      chat.mockResolvedValue(preguntas('cambio'));
+
+      expect(await servicio.barrer(AHORA, cuentas())).toBe(1);
+      expect(await servicio.barrer(AHORA, cuentas())).toBe(0);
+      expect(chat).toHaveBeenCalledTimes(1);
+      const [{ messages }] = chat.mock.calls[0] as [{ messages: Array<{ content: string }> }];
+      expect(messages[0].content).toContain('"garantia" (Garantía)');
+      expect(await prisma.preguntaSoporte.findMany({ where: { userId: dueno.id } })).toEqual([
+        expect.objectContaining({ chatSoporteId: chatSoporte.id, tema: 'cambio', texto: '¿Me lo cambian?', resuelta: false }),
+      ]);
+      expect(await prisma.preguntaChat.count({ where: { userId: dueno.id } })).toBe(0);
+      expect(await prisma.etapaChat.count({ where: { userId: dueno.id } })).toBe(0);
+    });
+
+    it('si ya había comprado, sólo manda lo que llegó desde que lo atiende Soporte', async () => {
+      await deSoporte(60, [['¿cuánto sale?', hace(400)], ['¿me lo cambian?', hace(60)]], hace(300));
+      // Volvió a Soporte sin escribir nada nuevo desde que se clasificó: no gasta un llamado.
+      await deSoporte(60, [['¿cuánto sale?', hace(60)]], hace(10));
+      chat.mockResolvedValue(preguntas('un tema inventado'));
+
+      expect(await servicio.barrer(AHORA, cuentas())).toBe(1);
+      expect(chat).toHaveBeenCalledTimes(1);
+      const [{ messages }] = chat.mock.calls[0] as [{ messages: Array<{ content: string }> }];
+      expect(messages[1].content).toContain('¿me lo cambian?');
+      expect(messages[1].content).not.toContain('cuánto sale');
+      expect((await prisma.preguntaSoporte.findFirstOrThrow({ where: { userId: dueno.id } })).tema).toBe('otro');
+    });
+  });
+
   it('sin mensajes del cliente no llama al modelo, y sin clave no hace nada', async () => {
     await chatDe(dueno.id, { quieto: 60, mensajes: [['assistant', 'Hola, ¿en qué te ayudo?']] });
     expect(await servicio.barrer(AHORA, cuentas())).toBe(0);

@@ -107,6 +107,8 @@ model User {
   etapasChat            EtapaChat[]
   interesProductos      InteresProducto[]
   preguntasChat         PreguntaChat[]
+  chatsSoporte          ChatSoporte[]
+  preguntasSoporte      PreguntaSoporte[]
   necesidadesChat       NecesidadChat[]
   gruposNecesidad       GrupoNecesidad[]
   configEnvios          ConfiguracionEnvios?
@@ -265,6 +267,7 @@ model Conversation {
   ventas           Venta[]
 
   etapaChat        EtapaChat?
+  chatSoporte      ChatSoporte?
   interesProductos InteresProducto[]
   etiquetas        EtiquetaDeChat[]
   tickets          Ticket[]
@@ -566,6 +569,7 @@ model Producto {
   itemsVenta ItemVenta[]
   intereses  InteresProducto[]
   preguntas  PreguntaChat[]
+  tickets     Ticket[]
   /// El descuento propio del producto (del formulario), si tiene.
   descuento  Descuento?
   /// Hasta MAX_IMAGENES_POR_PRODUCTO fotos; la de menor `orden` es la principal
@@ -1102,6 +1106,50 @@ model PreguntaChat {
   @@index([etapaChatId])
 }
 
+/// Un chat que atendió Soporte, para saber qué le preguntan. Va aparte de
+/// EtapaChat para no contar en la conversión de ventas. Se desliga de la
+/// conversación a los 12 meses, como EtapaChat.
+model ChatSoporte {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  conversationId String?       @unique
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  /// Último mensaje del cliente que atendió Soporte.
+  ultimaActividadAt DateTime  @default(now())
+  /// Cuándo se clasificaron sus preguntas; se reserva antes de llamar al modelo.
+  clasificadaAt     DateTime?
+
+  preguntas PreguntaSoporte[]
+  createdAt DateTime          @default(now())
+
+  @@index([userId, createdAt])
+  @@index([clasificadaAt, ultimaActividadAt])
+}
+
+/// Pregunta de un cliente a Soporte, clasificada por el modelo cuando el chat
+/// queda quieto. Reglas en performance/preguntas.rules.ts.
+model PreguntaSoporte {
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatSoporteId String
+  chatSoporte   ChatSoporte @relation(fields: [chatSoporteId], references: [id], onDelete: Cascade)
+
+  /// Saneada en código. Null pasados 90 días.
+  texto     String?
+  /// Clave de TEMAS_SOPORTE.
+  tema      String
+  /// Si el asistente la contestó con información concreta (inferencia del modelo).
+  resuelta  Boolean
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([chatSoporteId])
+}
+
 /// La necesidad principal que contó el cliente de un chat de ventas, detectada
 /// por el modelo cuando el chat compra o se estanca (recomendaciones
 /// aprendidas, fase 1). Una por chat. Reglas en
@@ -1382,6 +1430,9 @@ model Ticket {
   /// El tipo de ConfiguracionSoporte y su nombre al abrirlo: el dueño puede cambiarlo o borrarlo después.
   tipoId     String
   tipoNombre String
+  /// El producto del problema, si se pudo reconocer entre lo que compró o el catálogo.
+  productoId String?
+  producto   Producto? @relation(fields: [productoId], references: [id], onDelete: SetNull)
   /// Qué pasa, en una línea, escrito por el asistente.
   resumen    String
   /// Lo que se le pidió al cliente: [{ etiqueta, valor }], foto de la etiqueta al abrirlo.
@@ -1394,8 +1445,10 @@ model Ticket {
   updatedAt DateTime @updatedAt
 
   @@index([userId, estado, createdAt])
+  @@index([userId, createdAt])
   @@index([conversationId, estado])
   @@index([createdAt])
+  @@index([productoId])
 }
 
 /// Imagen de una pregunta o de una opción (LAU-100). Se procesa igual que

@@ -23,6 +23,23 @@ export const TEMAS = {
 } as const;
 export type Tema = keyof typeof TEMAS;
 
+/** Lo que se le pregunta a Soporte es otra cosa: ya compraron. */
+export const TEMAS_SOPORTE = {
+  falla: 'Fallas y roturas',
+  cambio: 'Cambios y devoluciones',
+  garantia: 'Garantía',
+  entrega: 'Dónde está el pedido',
+  uso: 'Uso y armado',
+  pago: 'Pagos y facturas',
+  suscripcion: 'Suscripciones',
+  turno: 'Turnos y servicios',
+  otro: 'Otro',
+} as const;
+export type TemaSoporte = keyof typeof TEMAS_SOPORTE;
+
+/** Un catálogo de temas: siempre tiene "otro", donde cae lo que no se reconoce. */
+type CatalogoTemas = Readonly<Record<string, string> & { otro: string }>;
+
 /** Un chat se clasifica cuando está quieto este tiempo (estancado) o cuando ya pagó. */
 export const HORAS_PARA_CLASIFICAR = HORAS_ESTANCADO;
 export const MAX_PREGUNTAS_POR_CHAT = 10;
@@ -34,8 +51,16 @@ export const MAX_CARACTERES_A_CLASIFICAR = 6000;
 /** Lo que identifica el pedido de clasificación (lo usa el stub de E2E). */
 export const MARCA_CLASIFICACION = 'Clasificá las preguntas de un cliente';
 
+function temaDe<C extends CatalogoTemas>(catalogo: C, valor: unknown): keyof C & string {
+  return typeof valor === 'string' && Object.hasOwn(catalogo, valor) ? valor : 'otro';
+}
+
 export function esTema(valor: unknown): valor is Tema {
-  return typeof valor === 'string' && Object.prototype.hasOwnProperty.call(TEMAS, valor);
+  return typeof valor === 'string' && Object.hasOwn(TEMAS, valor);
+}
+
+export function temaDeSoporte(valor: unknown): TemaSoporte {
+  return temaDe(TEMAS_SOPORTE, valor);
 }
 
 const OCULTO = '[…]';
@@ -82,8 +107,9 @@ export function mensajesParaClasificar(mensajes: MensajeAClasificar[]): MensajeA
 export function armarPedidoDeClasificacion(
   mensajes: MensajeAClasificar[],
   productos: ProductoDelChat[],
+  catalogo: CatalogoTemas = TEMAS,
 ): Array<{ role: 'system' | 'user'; content: string }> {
-  const temas = (Object.keys(TEMAS) as Tema[]).map((tema) => `"${tema}" (${TEMAS[tema]})`).join(', ');
+  const temas = Object.entries(catalogo).map(([tema, nombre]) => `"${tema}" (${nombre})`).join(', ');
   const listado =
     productos.length > 0
       ? productos.map((producto) => `[${producto.id}] ${JSON.stringify(producto.nombre)}`).join('\n')
@@ -108,7 +134,7 @@ export function armarPedidoDeClasificacion(
   ];
 }
 
-export type PreguntaClasificada = { texto: string | null; tema: Tema; productoId: string | null; resuelta: boolean };
+export type PreguntaClasificada<T extends string = Tema> = { texto: string | null; tema: T; productoId: string | null; resuelta: boolean };
 
 const RESPUESTA = z.object({
   preguntas: z.array(
@@ -126,6 +152,19 @@ const RESPUESTA = z.object({
  * error): un chat sin clasificar es mejor que uno mal clasificado.
  */
 export function leerClasificacion(contenido: string | null, productosDelChat: ReadonlySet<string>): PreguntaClasificada[] | null {
+  return leerConTemas(contenido, productosDelChat, TEMAS);
+}
+
+/** Lo mismo para un chat de Soporte, con sus temas y sin productos. */
+export function leerClasificacionDeSoporte(contenido: string | null): PreguntaClasificada<TemaSoporte>[] | null {
+  return leerConTemas(contenido, new Set(), TEMAS_SOPORTE);
+}
+
+function leerConTemas<C extends CatalogoTemas>(
+  contenido: string | null,
+  productosDelChat: ReadonlySet<string>,
+  catalogo: C,
+): PreguntaClasificada<keyof C & string>[] | null {
   if (!contenido) return null;
   const inicio = contenido.indexOf('{');
   const fin = contenido.lastIndexOf('}');
@@ -138,11 +177,11 @@ export function leerClasificacion(contenido: string | null, productosDelChat: Re
   }
   const leida = RESPUESTA.safeParse(json);
   if (!leida.success) return null;
-  return leida.data.preguntas.slice(0, MAX_PREGUNTAS_POR_CHAT).flatMap((pregunta): PreguntaClasificada[] => {
+  return leida.data.preguntas.slice(0, MAX_PREGUNTAS_POR_CHAT).flatMap((pregunta): PreguntaClasificada<keyof C & string>[] => {
     const texto = typeof pregunta.texto === 'string' ? sanear(pregunta.texto) : '';
     if (!texto) return [];
     const productoId =
       typeof pregunta.productoId === 'string' && productosDelChat.has(pregunta.productoId) ? pregunta.productoId : null;
-    return [{ texto, tema: esTema(pregunta.tema) ? pregunta.tema : 'otro', productoId, resuelta: pregunta.resuelta === true }];
+    return [{ texto, tema: temaDe(catalogo, pregunta.tema), productoId, resuelta: pregunta.resuelta === true }];
   });
 }

@@ -135,7 +135,7 @@ const destino = (pantalla: Pantalla, href: string, label: string, icono?: ReactN
 /**
  * Las pantallas dependen de los asistentes prendidos: Ventas trae el catálogo,
  * Calendario la agenda y Soporte los tickets, debajo de Productos. Lo que se parece va junto:
- * en Resultados, Tratos (la plata) y Rendimiento (el recorrido de los chats);
+ * en Resultados, Tratos (la plata) y Rendimiento (el recorrido de los chats y los tickets);
  * en Tus asistentes, cuáles atienden, cómo responden y los mensajes para retomar. Plan y pago va
  * aparte, al final, con el centro de ayuda debajo.
  */
@@ -173,6 +173,8 @@ function todasLasSecciones(user: Usuario): Seccion[] {
   const vende = tiene(user, "ventas");
   // Lo que se le pregunta al cliente: para el pedido (LAU-100) y para elegir qué asistente lo atiende.
   const preguntas = destino("preguntas", "/preguntas", "Preguntas");
+  // Cómo les va a los productos en los chats: conversión, etapas y abandono (LAU-30), y los tickets.
+  const rendimiento = destino("rendimiento", "/rendimiento", "Rendimiento");
   const asistente: Grupo = {
     tipo: "grupo",
     id: "asistente",
@@ -209,8 +211,7 @@ function todasLasSecciones(user: Usuario): Seccion[] {
       destinos: [
         // Los pedidos: los que arma el asistente y los tratos que cerrás vos.
         destino("ventas", "/ventas", "Tratos"),
-        // Cómo les va a los productos en los chats: conversión, etapas y abandono (LAU-30).
-        destino("rendimiento", "/rendimiento", "Rendimiento"),
+        rendimiento,
       ],
     },
     {
@@ -238,7 +239,8 @@ function todasLasSecciones(user: Usuario): Seccion[] {
     label: "Soporte",
     icono: ICONOS.soporte,
     fijo: true,
-    destinos: [destino("soporte", "/soporte", "Tickets")],
+    // Quien vende lo tiene en Resultados.
+    destinos: [destino("soporte", "/soporte", "Tickets"), ...(vende ? [] : [rendimiento])],
   };
   const trabajo: Seccion = [
     ...(tiene(user, "agenda") || user.asistentes.length === 0 ? agenda : []),

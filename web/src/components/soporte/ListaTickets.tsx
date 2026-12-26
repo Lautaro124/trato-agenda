@@ -85,6 +85,12 @@ export function ListaTickets({ onAbiertos }: Readonly<{ onAbiertos: (cantidad: n
                 </p>
                 <p className="mt-2 text-[14.5px] break-words text-ink">{ticket.resumen}</p>
                 <dl className="mt-2 grid gap-x-4 gap-y-1 text-[14px] sm:grid-cols-[max-content_1fr]">
+                  {ticket.producto && (
+                    <div className="contents">
+                      <dt className="text-ink-secondary">Producto</dt>
+                      <dd className="min-w-0 break-words text-ink">{ticket.producto}</dd>
+                    </div>
+                  )}
                   {ticket.datos.map(({ etiqueta, valor }) => (
                     <div key={etiqueta} className="contents">
                       <dt className="text-ink-secondary">{etiqueta}</dt>

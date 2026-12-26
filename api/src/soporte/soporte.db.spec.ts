@@ -128,8 +128,41 @@ describe.skipIf(!hayBaseDePrueba)('soporte (Postgres)', () => {
     const { tickets, abiertos } = await soporte.listar(dueno.id, 'abierto');
     expect(abiertos).toBe(1);
     expect(tickets[0]).toMatchObject({ cliente: 'Ana', resumen: 'Llegó roto', datos: [{ etiqueta: 'Qué pasó', valor: 'Se rajó' }] });
+    expect(tickets[0].producto).toBeNull();
     await soporte.cambiarEstado(dueno.id, id, 'resuelto');
     expect(await soporte.abiertosDe(chat.id)).toEqual([]);
     expect((await soporte.listar(dueno.id, 'resuelto')).tickets[0].resueltoAt).not.toBeNull();
+  });
+
+  it('ata el ticket al producto que compró en el chat o a uno del catálogo, nunca al de otra cuenta', async () => {
+    const crear = (userId: string, codigo: string, nombre: string) =>
+      prisma.producto.create({ data: { userId, codigo, nombre, precioCentavos: 100, textoBusqueda: nombre.toLowerCase() } });
+    const comprado = await crear(dueno.id, 'IMP-1', 'Bombilla Imperial');
+    await crear(dueno.id, 'IMP-2', 'Bombilla Imperial Larga');
+    await crear(dueno.id, 'TER', 'Termo');
+    await crear(ajeno.id, 'YER', 'Yerbera');
+    await prisma.venta.create({
+      data: {
+        userId: dueno.id,
+        conversationId: chat.id,
+        estado: 'pagada',
+        totalCentavos: 100,
+        items: {
+          create: [
+            { productoId: comprado.id, codigo: 'IMP-1', nombreProducto: 'Bombilla Imperial', cantidad: 1, precioUnitarioCentavos: 100, subtotalCentavos: 100 },
+          ],
+        },
+      },
+    });
+    const productoDe = async (producto?: string) => {
+      const { id } = await soporte.abrir(dueno.id, { conversationId: chat.id, tipo: TIPOS_INICIALES[1], resumen: 'x', datos: [], producto });
+      return (await soporte.listar(dueno.id, 'abierto')).tickets.find((ticket) => ticket.id === id)?.producto;
+    };
+    // En el catálogo hay dos bombillas, pero compró una sola.
+    expect(await productoDe('la bombilla imperial')).toBe('Bombilla Imperial');
+    expect(await productoDe('bombilla')).toBe('Bombilla Imperial');
+    expect(await productoDe('termo')).toBe('Termo');
+    expect(await productoDe('Yerbera')).toBeNull();
+    expect(await productoDe()).toBeNull();
   });
 });

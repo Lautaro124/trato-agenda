@@ -377,6 +377,81 @@ describe.skipIf(!hayBaseDePrueba)('lectura de performance (Postgres)', () => {
     expect(suya.productos.map((producto) => producto.codigo)).toEqual(['AJENO']);
   });
 
+  it('los tickets de soporte: por su fecha, con producto, zona y sin mezclar cuentas', async () => {
+    expect((await lectura.leer(dueno.id, OCTUBRE, AHORA)).soporte).toBeNull();
+    await prisma.agent.updateMany({ where: { userId: { in: [dueno.id, otro.id] } }, data: { asistentes: ['ventas', 'soporte'] } });
+    // El chat de Córdoba que pagó el 2, y uno que sólo pasó por Soporte.
+    const { conversationId } = await prisma.etapaChat.findFirstOrThrow({ where: { userId: dueno.id, etapa: 'pagado', provincia: 'cordoba' } });
+    const soloSoporte = await prisma.conversation.create({ data: { userId: dueno.id, remoteJid: 'solo-soporte@s.whatsapp.net' } });
+    const ticket = (chatId: string, createdAt: Date, resueltoAt: Date | null, productoId?: string) =>
+      prisma.ticket.create({
+        data: { userId: dueno.id, conversationId: chatId, tipoId: 'fallas', tipoNombre: 'Con fallas', resumen: 'x', createdAt, resueltoAt, productoId, estado: resueltoAt ? 'resuelto' : 'abierto' },
+      });
+    await ticket(conversationId as string, dia(12), dia(12, '14:00'), mate.id);
+    await ticket(soloSoporte.id, dia(20), null);
+    const pregunta = (tema: string, resuelta: boolean, texto: string | null) => ({ userId: dueno.id, tema, resuelta, texto });
+    const chatSoporte = await prisma.chatSoporte.create({
+      data: {
+        userId: dueno.id,
+        conversationId: soloSoporte.id,
+        createdAt: dia(20),
+        clasificadaAt: dia(23),
+        preguntas: { create: [pregunta('uso', true, '¿Cómo se cura?'), pregunta('cambio', false, '¿Me lo cambian?'), pregunta('cambio', true, null)] },
+      },
+    });
+    try {
+      const { soporte } = await lectura.leer(dueno.id, OCTUBRE, AHORA);
+      expect(soporte).toMatchObject({
+        datos: 'parciales',
+        porTipo: [{ tipoId: 'fallas', tickets: 2, sinResolver: 1, segundosPromedio: 4 * 3600 }],
+        porProducto: [{ productoId: mate.id, nombre: 'Mate', tickets: 1, tipoPrincipal: 'Con fallas' }],
+        sinProducto: 1,
+      });
+      expect(soporte?.preguntas).toEqual({
+        chats: 1,
+        analizados: 1,
+        porTema: [
+          { tema: 'cambio', nombre: 'Cambios y devoluciones', total: 2, sinResolver: 1, ejemplos: ['¿Me lo cambian?'] },
+          { tema: 'uso', nombre: 'Uso y armado', total: 1, sinResolver: 0, ejemplos: ['¿Cómo se cura?'] },
+        ],
+      });
+      // No cuenta como chat nuevo de ventas.
+      expect((await lectura.leer(dueno.id, OCTUBRE, AHORA)).conversion.chats).toBe(5);
+      expect((await lectura.leer(dueno.id, { ...OCTUBRE, zona: 'cordoba' }, AHORA)).soporte?.preguntas.chats).toBe(0);
+      expect(soporte?.porDia[11]).toEqual({ dia: '2026-10-12', tickets: 1, resueltos: 1, segundosResolucion: 4 * 3600 });
+
+      const enZona = async (zona: 'cordoba' | 'sin_zona' | 'mendoza') =>
+        (await lectura.leer(dueno.id, { ...OCTUBRE, zona }, AHORA)).soporte?.porTipo.map((tipo) => tipo.tickets);
+      expect(await enZona('cordoba')).toEqual([1]);
+      expect(await enZona('sin_zona')).toEqual([1]);
+      expect(await enZona('mendoza')).toEqual([]);
+
+      const septiembre = await lectura.leer(dueno.id, { desde: '2026-09-01', hasta: '2026-09-30' }, AHORA);
+      expect(septiembre.soporte?.datos).toBe('sin_datos');
+      expect((await lectura.leer(otro.id, OCTUBRE, AHORA)).soporte).toMatchObject({
+        datos: 'sin_datos',
+        porTipo: [],
+        preguntas: { chats: 0, porTema: [] },
+      });
+    } finally {
+      await prisma.chatSoporte.delete({ where: { id: chatSoporte.id } });
+      await prisma.conversation.delete({ where: { id: soloSoporte.id } });
+      await prisma.ticket.deleteMany({ where: { userId: dueno.id } });
+      await prisma.agent.updateMany({ where: { userId: { in: [dueno.id, otro.id] } }, data: { asistentes: [] } });
+    }
+  });
+
+  it('una cuenta de agenda con Soporte ve sus tickets', async () => {
+    const deAgenda = await crearUsuarioDePrueba(prisma);
+    try {
+      await cuentaDeVentas(deAgenda.id);
+      await prisma.agent.update({ where: { userId: deAgenda.id }, data: { tipoAsistente: 'agenda', asistentes: ['agenda', 'soporte'] } });
+      expect((await lectura.leer(deAgenda.id, OCTUBRE, AHORA)).soporte).toMatchObject({ datos: 'sin_datos' });
+    } finally {
+      await prisma.user.delete({ where: { id: deAgenda.id } });
+    }
+  });
+
   it('una cuenta de agenda no tiene performance', async () => {
     const deAgenda = await crearUsuarioDePrueba(prisma);
     try {

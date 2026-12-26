@@ -18,6 +18,14 @@ export const esquemaAbrirTicket = z.object({
     )
     .max(20)
     .describe('Los datos que pide el tipo de ticket. La foto no va acá: el sistema ve si la mandó.'),
+  producto: z
+    .string()
+    .max(LARGOS_SOPORTE.producto)
+    .optional()
+    .describe(
+      'El nombre del producto con el problema: tal cual figura en sus pedidos o, si no está ahí, como lo dijo el cliente. ' +
+        'Si el problema no es de un producto o no sabés cuál es, no lo mandes ni se lo preguntes sólo por esto.',
+    ),
   otroProblema: z
     .boolean()
     .optional()

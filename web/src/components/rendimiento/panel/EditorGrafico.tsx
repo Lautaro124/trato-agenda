@@ -8,7 +8,7 @@ import {
   DATOS,
   graficosDe,
   GRUPOS_DATOS,
-  IDS_DATOS,
+  datosDisponibles,
   NOMBRE_GRAFICO,
   NOMBRE_PERIODO,
   NOMBRE_TAMANO,
@@ -16,6 +16,7 @@ import {
   PERIODOS_TARJETA,
   resolverTarjeta,
   TAMANOS,
+  type Alcance,
   type Comparar,
   type DatoId,
   type Grafico,
@@ -60,11 +61,14 @@ function Paso({ numero, children }: Readonly<{ numero: number; children: string 
 export function EditorGrafico({
   inicial,
   contexto,
+  alcance,
   onGuardar,
   onCerrar,
-}: Readonly<{ inicial: Tarjeta | null; contexto: ContextoPanel; onGuardar: (tarjeta: Tarjeta) => void; onCerrar: () => void }>) {
-  const [dato, setDato] = useState<DatoId>(inicial?.dato ?? "chats");
-  const [grafico, setGrafico] = useState<Grafico>(inicial?.grafico ?? DATOS.chats.sugerido);
+}: Readonly<{ inicial: Tarjeta | null; alcance: Alcance; contexto: ContextoPanel; onGuardar: (tarjeta: Tarjeta) => void; onCerrar: () => void }>) {
+  const disponibles = datosDisponibles(alcance);
+  const porDefecto = inicial?.dato ?? disponibles[0];
+  const [dato, setDato] = useState<DatoId>(porDefecto);
+  const [grafico, setGrafico] = useState<Grafico>(inicial?.grafico ?? DATOS[porDefecto].sugerido);
   const [periodo, setPeriodo] = useState<PeriodoTarjeta>(inicial?.periodo ?? "panel");
   const [comparar, setComparar] = useState<Comparar>(inicial?.comparar ?? "panel");
   const hoy = claveDia(new Date());
@@ -118,7 +122,7 @@ export function EditorGrafico({
   const permitidos = graficosDe(dato);
   const sinComparacion = DATOS[dato].forma === "calor";
   const filtro = busqueda.trim().toLowerCase();
-  const visibles = IDS_DATOS.filter((id) => !filtro || DATOS[id].nombre.toLowerCase().includes(filtro) || DATOS[id].grupo.toLowerCase().includes(filtro));
+  const visibles = disponibles.filter((id) => !filtro || DATOS[id].nombre.toLowerCase().includes(filtro) || DATOS[id].grupo.toLowerCase().includes(filtro));
 
   // Cómo se llama cada comparación con el período elegido: con un día, "ayer a esta hora".
   const unDia = (() => {

@@ -237,7 +237,11 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       where: { createdAt: { lt: limite }, conversationId: { not: null } },
       data: { conversationId: null },
     });
-    return etapas.count + intereses.count;
+    const soporte = await this.prisma.chatSoporte.updateMany({
+      where: { ultimaActividadAt: { lt: limite }, conversationId: { not: null } },
+      data: { conversationId: null },
+    });
+    return etapas.count + intereses.count + soporte.count;
   }
 
   /**
@@ -254,7 +258,14 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       },
       data: { texto: null },
     });
-    return count;
+    const aSoporte = await this.prisma.preguntaSoporte.updateMany({
+      where: {
+        texto: { not: null },
+        OR: [{ createdAt: { lt: fechaLimite(DIAS_RETENCION_MENSAJES, ahora) } }, { chatSoporte: { conversationId: null } }],
+      },
+      data: { texto: null },
+    });
+    return count + aSoporte.count;
   }
 
   /**
