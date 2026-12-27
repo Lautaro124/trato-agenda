@@ -20,6 +20,25 @@ test.describe('suscripciones en el catálogo', () => {
     expect(respuesta.status()).toBe(422);
   });
 
+  test('con sólo una suscripción, «Tu tienda» da el catálogo por cargado', async ({ page, context, usuarioDev }) => {
+    expect(usuarioDev.email).toBeTruthy();
+    await crearAgenteVentasPorApi(context.request);
+    await page.goto('/inicio');
+    const tienda = page.getByRole('region', { name: 'Tu tienda' });
+    await expect(tienda.getByText('Cargá tu catálogo (pendiente)')).toBeVisible();
+
+    await conectarMercadoPago(page);
+    const res = await context.request.post(`${API_URL}/productos`, {
+      data: { codigo: 'PLAN-100', nombre: 'Internet 100 GB', precioCentavos: 6_000_000, suscripcion: { frecuencia: 'mensual' } },
+    });
+    expect(res.status(), await res.text()).toBe(201);
+
+    await page.goto('/inicio');
+    await expect(tienda.getByText('Cargá tu catálogo (hecho)')).toBeVisible();
+    await expect(tienda.getByText('1 producto cargado.')).toBeVisible();
+    await expect(tienda.getByText(/pago en efectivo/)).toHaveCount(0);
+  });
+
   test('se carga desde el formulario, se ve y se filtra en el catálogo, y el asistente no la vende como pago único', async ({
     page,
     context,
