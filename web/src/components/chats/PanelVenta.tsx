@@ -4,9 +4,19 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { EtiquetaTemperatura } from "@/components/chats/ListaChats";
 import { useAvisos } from "@/components/ui/Avisos";
-import type { AnalisisVenta, CambioDeTrato, EstadoTrato, FichaChat, ProductoDeInteres } from "@/lib/chats";
+import type {
+  AnalisisVenta,
+  CambioDeTrato,
+  EstadoSuscripcionCliente,
+  EstadoTrato,
+  FichaChat,
+  PedidoLinkSuscripcion,
+  ProductoDeInteres,
+  SuscripcionDelChat,
+} from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { formatearMonto, listarProductos, type Producto } from "@/lib/productos";
+import { periodoDe } from "@/lib/suscripcion-producto";
 import { ETIQUETA_ESTADO, type EstadoVenta } from "@/lib/ventas";
 
 const OPCION_HECHO = { id: "hecho" as EstadoTrato, label: "Trato hecho", activo: "border-primary bg-primary-subtle text-primary-active" };
@@ -20,6 +30,24 @@ const AYUDA: Record<EstadoTrato | "ninguno", string> = {
   cancelado: "El trato se cayó. Si había un pedido sin pagar, se canceló y el stock quedó libre.",
 };
 
+const ESTADO_SUSCRIPCION: Record<EstadoSuscripcionCliente, { label: string; clase: string }> = {
+  pendiente: { label: "Link sin usar", clase: "bg-warning-subtle text-warning-text" },
+  activa: { label: "Activa", clase: "bg-success-subtle text-success-text" },
+  pausada: { label: "Pausada", clase: "bg-sunken text-ink-secondary" },
+  cancelada: { label: "Cancelada", clase: "bg-danger-subtle text-danger-text" },
+  terminada: { label: "Terminada", clase: "bg-sunken text-ink-secondary" },
+};
+
+/** Una suscripción para la que el dueño pide el link. */
+type SuscripcionParaLink = { id: string; nombre: string; precio: string };
+
+/** Si el chat ya tiene esa suscripción andando o un link que todavía sirve: no hace falta otro. */
+function yaTieneLink(suscripciones: SuscripcionDelChat[], productoId: string): boolean {
+  return suscripciones.some(
+    (s) => s.productoId === productoId && (s.estado === "activa" || s.estado === "pausada" || s.linkPago !== null),
+  );
+}
+
 /** Lo que tiene que mostrar el dueño para cerrar la venta: resumen, interés, precios y el estado del trato. */
 export function PanelVenta({
   ficha,
@@ -27,6 +55,7 @@ export function PanelVenta({
   error,
   trabajando,
   onTrato,
+  onLinkSuscripcion,
 }: Readonly<{
   ficha: FichaChat | null;
   /** La etapa de la venta, como la muestra la etiqueta del chat. */
@@ -35,8 +64,11 @@ export function PanelVenta({
   trabajando: boolean;
   /** Devuelve true si se guardó. */
   onTrato: (cambio: CambioDeTrato) => Promise<boolean>;
+  /** Devuelve la suscripción con su link, o null si no se pudo (ya avisó). */
+  onLinkSuscripcion: (pedido: PedidoLinkSuscripcion) => Promise<SuscripcionDelChat | null>;
 }>) {
   const [armando, setArmando] = useState<"hecho" | "pagado" | null>(null);
+  const [paraLink, setParaLink] = useState<SuscripcionParaLink | null>(null);
 
   if (error) return <p className="text-sm text-danger-text">No pudimos cargar los datos de la venta.</p>;
   if (!ficha) return <p className="text-sm text-muted">Cargando los datos de la venta…</p>;
@@ -56,13 +88,30 @@ export function PanelVenta({
   };
 
   const pedidos = ficha.productos.filter((producto) => producto.tipo === "pidio");
+  // Las suscripciones que le interesaron y todavía no tienen un link que sirva.
+  const sinLink = ficha.productos.filter((producto) => producto.suscripcion && !yaTieneLink(ficha.suscripciones, producto.id));
+
+  if (paraLink) {
+    return (
+      <FormularioLink
+        suscripcion={paraLink}
+        trabajando={trabajando}
+        onGenerar={(email) => onLinkSuscripcion({ productoId: paraLink.id, email })}
+        onCerrar={() => setParaLink(null)}
+      />
+    );
+  }
 
   if (armando) {
     return (
       <FormularioTicket
         estado={armando}
-        interes={ficha.productos}
+        interes={ficha.productos.filter((producto) => !producto.suscripcion)}
         trabajando={trabajando}
+        onSuscripcion={(suscripcion) => {
+          setArmando(null);
+          setParaLink(suscripcion);
+        }}
         onCancelar={() => setArmando(null)}
         onCrear={async (cambio) => {
           if (await onTrato(cambio)) setArmando(null);
@@ -106,6 +155,36 @@ export function PanelVenta({
           </ul>
         )}
       </section>
+
+      {(ficha.suscripciones.length > 0 || sinLink.length > 0) && (
+        <section aria-labelledby="titulo-suscripciones" className="flex flex-none flex-col gap-2">
+          <h3 id="titulo-suscripciones" className="text-xs font-bold text-ink-secondary">
+            Suscripciones
+          </h3>
+          {ficha.suscripciones.length > 0 && (
+            <ul className="flex flex-col gap-1.5">
+              {ficha.suscripciones.map((suscripcion) => (
+                <SuscripcionDelCliente key={suscripcion.id} suscripcion={suscripcion} />
+              ))}
+            </ul>
+          )}
+          {sinLink.map((producto) => (
+            <Button
+              key={producto.id}
+              variant="secondary"
+              size="sm"
+              className="min-h-11"
+              disabled={trabajando}
+              onClick={() => setParaLink({ id: producto.id, nombre: producto.nombre, precio: producto.suscripcion?.precio ?? "" })}
+            >
+              <span className="truncate">Generar link · {producto.nombre}</span>
+            </Button>
+          ))}
+          <p className="text-xs leading-[1.45] text-ink-secondary">
+            No van en un pedido: el cliente la contrata con su link y cada cobro aprobado se registra solo como venta.
+          </p>
+        </section>
+      )}
 
       {analisis && (
         <p className="flex-none text-xs leading-[1.45] text-ink-secondary">
@@ -155,7 +234,144 @@ export function PanelVenta({
 }
 
 function ProductoInteres({ producto }: Readonly<{ producto: ProductoDeInteres }>) {
-  return <li className="truncate rounded-md bg-sunken px-2.5 py-1.5 text-[13px] font-semibold text-ink">{producto.nombre}</li>;
+  return (
+    <li className="flex justify-between gap-2 rounded-md bg-sunken px-2.5 py-1.5 text-[13px] font-semibold text-ink">
+      <span className="truncate">{producto.nombre}</span>
+      {producto.suscripcion && <span className="flex-none font-normal text-ink-secondary">{producto.suscripcion.precio}</span>}
+    </li>
+  );
+}
+
+/** Copia un link al portapapeles y avisa cómo seguir. */
+function useCopiarLink() {
+  const { avisar } = useAvisos();
+  return async (link: string) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      avisar("Copiamos el link. Pegalo en el chat para que el cliente contrate la suscripción.", "exito");
+    } catch {
+      avisar("No pudimos copiar el link. Seleccionalo y copialo a mano.", "error");
+    }
+  };
+}
+
+function SuscripcionDelCliente({ suscripcion }: Readonly<{ suscripcion: SuscripcionDelChat }>) {
+  const copiar = useCopiarLink();
+  const estado = ESTADO_SUSCRIPCION[suscripcion.estado];
+  const link = suscripcion.linkPago;
+  return (
+    <li className="flex flex-col gap-1.5 rounded-md border border-line px-2.5 py-2 text-[13px]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate font-semibold text-ink">{suscripcion.nombreProducto}</span>
+        <span className={cn("inline-flex h-[22px] flex-none items-center rounded-full px-2 text-xs font-bold", estado.clase)}>
+          {estado.label}
+        </span>
+      </div>
+      <span className="text-ink-secondary">
+        {suscripcion.precio}
+        {suscripcion.cobrosHechos > 0 && ` · ${suscripcion.cobrosHechos} ${suscripcion.cobrosHechos === 1 ? "cobro" : "cobros"}`}
+      </span>
+      {link && (
+        <Button variant="secondary" size="sm" className="min-h-11" onClick={() => void copiar(link)}>
+          Copiar link de pago
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/**
+ * El link de Mercado Pago para una suscripción. Mercado Pago pide el email de
+ * la cuenta con la que va a pagar el cliente; el precio sale del catálogo.
+ */
+function FormularioLink({
+  suscripcion,
+  trabajando,
+  onGenerar,
+  onCerrar,
+}: Readonly<{
+  suscripcion: SuscripcionParaLink;
+  trabajando: boolean;
+  onGenerar: (email: string) => Promise<SuscripcionDelChat | null>;
+  onCerrar: () => void;
+}>) {
+  const copiar = useCopiarLink();
+  const [email, setEmail] = useState("");
+  const [link, setLink] = useState<string | null>(null);
+
+  const generar = async () => {
+    const creada = await onGenerar(email.trim());
+    if (creada?.linkPago) setLink(creada.linkPago);
+  };
+
+  return (
+    <form
+      aria-label="Generar link de suscripción"
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (link) onCerrar();
+        else void generar();
+      }}
+    >
+      <h3 className="font-display text-base font-bold text-ink">Link de suscripción</h3>
+      <p className="flex justify-between gap-2 rounded-md bg-sunken px-3 py-2 text-sm">
+        <span className="min-w-0 truncate font-semibold text-ink">{suscripcion.nombre}</span>
+        <span className="flex-none text-ink-secondary">{suscripcion.precio}</span>
+      </p>
+
+      {link ? (
+        <>
+          <label className="flex flex-col gap-1.5 text-xs font-bold text-ink-secondary">
+            Link de pago
+            <input
+              readOnly
+              value={link}
+              onFocus={(e) => e.target.select()}
+              className="h-11 rounded-md border border-line-strong bg-card px-3 text-sm font-normal text-ink"
+            />
+          </label>
+          <p className="text-[13px] leading-[1.45] text-ink-secondary">
+            Mandáselo al cliente por el chat. Vale por 3 días; cuando lo autorice, cada cobro se registra solo como venta.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => void copiar(link)}>
+              Copiar link
+            </Button>
+            <Button type="submit" variant="secondary">
+              Listo
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <label className="flex flex-col gap-1.5 text-xs font-bold text-ink-secondary">
+            Email del cliente
+            <input
+              type="email"
+              required
+              autoComplete="off"
+              maxLength={120}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="h-11 rounded-md border border-line-strong bg-card px-3 text-sm font-normal text-ink"
+            />
+          </label>
+          <p className="text-[13px] leading-[1.45] text-ink-secondary">
+            Mercado Pago lo pide: tiene que ser el de la cuenta con la que va a pagar.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={trabajando || email.trim() === ""}>
+              Generar link
+            </Button>
+            <Button type="button" variant="secondary" disabled={trabajando} onClick={onCerrar}>
+              Cancelar
+            </Button>
+          </div>
+        </>
+      )}
+    </form>
+  );
 }
 
 type Renglon = { id: string; nombre: string; cantidad: number };
@@ -168,12 +384,16 @@ function FormularioTicket({
   estado,
   interes,
   trabajando,
+  onSuscripcion,
   onCancelar,
   onCrear,
 }: Readonly<{
   estado: "hecho" | "pagado";
+  /** Sólo los de pago único: las suscripciones no van en un pedido. */
   interes: ProductoDeInteres[];
   trabajando: boolean;
+  /** Eligió una suscripción del buscador: se le arma el link en vez del pedido. */
+  onSuscripcion: (suscripcion: SuscripcionParaLink) => void;
   onCancelar: () => void;
   onCrear: (cambio: CambioDeTrato) => Promise<void>;
 }>) {
@@ -202,7 +422,7 @@ function FormularioTicket({
   const buscar = async () => {
     const q = busqueda.trim();
     if (!q) return;
-    // Trae también las suscripciones para poder explicar por qué no se agregan: no van en un pedido.
+    // Trae también las suscripciones: no van en un pedido, pero se les puede generar el link.
     const listado = await listarProductos({ q }).catch(() => null);
     const activos = listado?.productos.filter((producto) => producto.activo) ?? [];
     setResultados(activos.filter((producto) => !producto.suscripcion).slice(0, 5));
@@ -308,16 +528,25 @@ function FormularioTicket({
         {resultados && suscripciones.length > 0 && (
           <div className="flex flex-col gap-1 rounded-md bg-sunken px-3 py-2">
             <ul aria-label="Suscripciones encontradas" className="flex flex-col gap-0.5">
-              {suscripciones.map((producto) => (
-                <li key={producto.id} className="flex justify-between gap-2 text-sm text-ink-secondary">
-                  <span className="truncate">{producto.nombre}</span>
-                  <span className="flex-none">{formatearMonto(producto.precioCentavos, producto.moneda)} por mes</span>
-                </li>
-              ))}
+              {suscripciones.map((producto) => {
+                const precio = `${formatearMonto(producto.precioCentavos, producto.moneda)} ${producto.suscripcion ? periodoDe(producto.suscripcion.frecuencia) : ""}`.trim();
+                return (
+                  <li key={producto.id}>
+                    <button
+                      type="button"
+                      onClick={() => onSuscripcion({ id: producto.id, nombre: producto.nombre, precio })}
+                      className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1 text-left text-sm text-ink hover:bg-card"
+                    >
+                      <span className="truncate">{producto.nombre}</span>
+                      <span className="flex-none text-ink-secondary">{precio}</span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
             <p className="text-[13px] leading-[1.45] text-ink-secondary">
-              {suscripciones.length === 1 ? "Es una suscripción" : "Son suscripciones"}: no van en un pedido. El cliente la
-              contrata con su propio link y cada cobro aprobado se registra solo como venta.
+              {suscripciones.length === 1 ? "Es una suscripción" : "Son suscripciones"}: no van en un pedido. Tocala para
+              generar el link de pago; cada cobro aprobado se registra solo como venta.
             </p>
           </div>
         )}
@@ -474,7 +703,7 @@ function financiacionDe(producto: ProductoDeInteres): string | null {
 function Detalles({ analisis, productos }: Readonly<{ analisis: AnalisisVenta; productos: ProductoDeInteres[] }>) {
   const principal = productos.find((producto) => producto.tipo === "pidio") ?? productos[0] ?? null;
   const financiacion = principal ? financiacionDe(principal) : null;
-  const precio = principal ? formatearMonto(principal.precioListaCentavos, principal.moneda) : null;
+  const precio = principal ? (principal.suscripcion?.precio ?? formatearMonto(principal.precioListaCentavos, principal.moneda)) : null;
   const filas: Array<{ etiqueta: string; valor: string }> = [];
   if (principal && precio) {
     filas.push({ etiqueta: "Producto", valor: principal.nombre }, { etiqueta: "Precio de lista", valor: precio });
