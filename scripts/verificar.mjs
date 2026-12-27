@@ -453,8 +453,8 @@ async function imagenes(a) {
     servicios.map((servicio) => {
       const imagen = `trato-${servicio}:verificar`;
       return paso(`Imagen de producción (${servicio}): build, usuario y Grype`, async () => {
-        // --no-cache-filter prod: `apk upgrade` corre siempre (ver docs/seguridad.md, hallazgo 16).
-        await correr('docker', ['build', '--target', 'prod', '--no-cache-filter', 'prod', '-t', imagen, servicio]);
+        // --no-cache-filter sistema: `apk upgrade` corre siempre (ver docs/seguridad.md, hallazgo 16).
+        await correr('docker', ['build', '--target', 'prod', '--no-cache-filter', 'sistema', '-t', imagen, servicio]);
         const usuario = (await leer('docker', ['run', '--rm', '--entrypoint', 'id', imagen, '-un'])).trim();
         log(`Usuario de la imagen: ${usuario}`);
         if (usuario === 'root') throw new FallaDeVerificacion(`La imagen de ${servicio} corre como root.`);
