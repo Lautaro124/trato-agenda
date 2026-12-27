@@ -3,6 +3,7 @@ import type { RegistroPerformanceService } from '../../performance/registro.serv
 import type { SoporteService } from '../../soporte/soporte.service.js';
 import { bloqueEquipo } from '../derivacion.rules.js';
 import { bloqueAtencionHumana, ultimaAtencionHumana } from '../graph/atencion-humana.js';
+import { bloquePreguntasDeInicio, cargarPreguntasDeInicio } from '../graph/preguntas-inicio.js';
 import { yaSePresento } from '../graph/saludo.js';
 import type { AgentConUser } from '../graph/state.js';
 import { prepararHistorial, VENTANA_POR_DEFECTO_MS } from '../graph/ventana-historial.js';
@@ -45,6 +46,8 @@ export function crearNodoCargarContextoSoporte(deps: DepsContextoSoporte) {
       }),
       ultimaAtencionHumana(deps.prisma, guardada, new Date(Date.now() - ventanaMs)),
     ]);
+    // Con un ticket abierto ya se sabe por qué escribe.
+    const preguntasDeInicio = abiertos.length > 0 ? [] : await cargarPreguntasDeInicio(deps.prisma, agent, state.messages, state.equipo);
     const prompt = promptDeSoporte({
       agent,
       conversation,
@@ -63,10 +66,16 @@ export function crearNodoCargarContextoSoporte(deps: DepsContextoSoporte) {
         conversation,
         tipos,
         abiertos,
-        bloqueSistema: prompt + bloqueEquipo(state.equipo) + (atencionHumana ? `\n\n${atencionHumana}` : ''),
+        preguntasDeInicio,
+        bloqueSistema:
+          prompt +
+          bloqueEquipo(state.equipo) +
+          bloquePreguntasDeInicio(preguntasDeInicio) +
+          (atencionHumana ? `\n\n${atencionHumana}` : ''),
       },
       indiceDesde: Math.max(state.messages.length - 1, 0),
       inicioVisible: historial.inicio,
+      correccion: '',
     };
   };
 }

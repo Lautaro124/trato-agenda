@@ -22,6 +22,7 @@ import { AIMessage, RemoveMessage, type BaseMessage, type ToolMessage } from '@l
 import { Logger } from '@nestjs/common';
 import { avisarASentry } from '../../../observabilidad/aviso-a-sentry.js';
 import { filtrosResueltos } from '../../derivacion.rules.js';
+import { preguntasDeInicioPendientes } from '../../graph/preguntas-inicio.js';
 import { mensajesVisibles } from '../../graph/ventana-historial.js';
 import { MENSAJE_CUAL_TE_INTERESA, MENSAJE_PRECIO_SIN_VERIFICAR } from '../../mensajes.js';
 import { imagenesDeLaVuelta } from '../imagenes-de-la-vuelta.js';
@@ -131,21 +132,14 @@ export function crearNodoVerificarRespuesta() {
    * (el bloqueo del pedido las exige antes de anotarlo).
    */
   function verificarPreguntasDeInicio(state: EstadoVentasValue, id: string, texto: string): EstadoVentasUpdate {
-    const deInicio = (state.contexto.preguntas ?? []).filter((pregunta) => pregunta.momento === 'inicio' && !pregunta.dependeDe);
-    if (state.correccion || state.reacciones?.derivada || deInicio.length === 0) return {};
-    const anteriores = state.messages
-      .slice(0, -1)
-      .filter((mensaje) => mensaje.getType() === 'ai')
-      .map(textoDe)
-      .filter((dicho) => dicho.trim() !== '');
-    if (anteriores.length > deInicio.length) return {};
+    if (state.correccion || state.reacciones?.derivada) return {};
+    const faltan = preguntasDeInicioPendientes(state.contexto.preguntas ?? [], state.messages.slice(0, -1), state.equipo);
+    if (faltan.length === 0) return {};
     // Pidió hablar con alguien y se avisó: no es momento de preguntarle nada.
     const enLaVuelta = state.messages.slice(state.indiceDesde ?? 0);
     if (enLaVuelta.some((mensaje) => mensaje.getType() === 'tool' && (mensaje as ToolMessage).name === 'derivar_consulta')) return {};
     // Ya pregunta una de la cuenta (la que sigue o la que eligió una respuesta): va de a una por mensaje.
     if ((state.contexto.preguntas ?? []).some((pregunta) => yaSeHizo(pregunta, [texto]))) return {};
-    const faltan = preguntasSinHacer(deInicio, [], anteriores, filtrosResueltos(state.equipo));
-    if (faltan.length === 0) return {};
     return {
       messages: [new RemoveMessage({ id })],
       correccion: correccionDePreguntasDeInicio(faltan, state.contexto.preguntas ?? []),

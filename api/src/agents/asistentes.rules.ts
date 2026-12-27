@@ -36,6 +36,11 @@ export function tieneAsistente(agent: ConAsistentes | null | undefined, asistent
   return agent ? asistentesDe(agent).includes(asistente) : false;
 }
 
+/** Si la cuenta usa la pantalla Preguntas: vende, o tiene varios asistentes (web/src/lib/asistentes.ts). */
+export function usaPreguntas(agent: ConAsistentes): boolean {
+  return tieneAsistente(agent, 'ventas') || asistentesDe(agent).length > 1;
+}
+
 /** El que atiende cuando no queda claro, entre `candidatos` (por defecto, los prendidos). */
 export function porDefectoDe(agent: ConAsistentes, candidatos: Asistente[] = asistentesDe(agent)): Asistente {
   const elegido = candidatos.find((asistente) => asistente === agent.asistentePorDefecto);

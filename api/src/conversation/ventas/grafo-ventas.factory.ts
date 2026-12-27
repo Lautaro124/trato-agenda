@@ -60,11 +60,10 @@ export type DepsGrafoVentas = {
 };
 
 /**
- * Tope de supersteps del grafo de ventas: el de la agenda más lo que suma
- * `verificar_respuesta` (pasar por él al final, y una vuelta de corrección
- * cuando rechaza un precio).
+ * Tope de supersteps del grafo de ventas: el de la agenda, que ya cuenta la
+ * verificación final y su vuelta de corrección, y uno más de margen.
  */
-export const LIMITE_RECURSION_VENTAS = LIMITE_RECURSION + 4;
+export const LIMITE_RECURSION_VENTAS = LIMITE_RECURSION + 1;
 
 function hayToolCalls(state: EstadoVentasValue): boolean {
   const ultimo = state.messages.at(-1);

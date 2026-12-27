@@ -20,6 +20,8 @@ export type OpcionesDeAccion = Readonly<{
   onEtiquetaNueva: (etiqueta: EtiquetaChat) => void;
   /** Los prendidos en «Tus asistentes»; con uno solo no hay a quién pasarla. */
   asistentes: Asistente[];
+  /** Los que todavía no pueden atender porque les falta cargar algo. */
+  incompletos: Asistente[];
 }>;
 
 const INTENCIONES = [
@@ -221,6 +223,11 @@ export function QuePasa({
           {accion.asistente && !opciones.asistentes.includes(accion.asistente) && (
             <p className="mt-2 text-[13px] font-semibold text-warning-text">
               {NOMBRE_ASISTENTE[accion.asistente]} está apagado: por ahora sigue el que venía atendiendo.
+            </p>
+          )}
+          {accion.asistente && opciones.asistentes.includes(accion.asistente) && opciones.incompletos.includes(accion.asistente) && (
+            <p className="mt-2 text-[13px] font-semibold text-warning-text">
+              {NOMBRE_ASISTENTE[accion.asistente]} todavía no puede atender: por ahora le contesta otro asistente.
             </p>
           )}
           <p className="mt-2 text-[13px] text-ink-secondary">
