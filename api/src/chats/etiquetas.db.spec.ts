@@ -12,6 +12,7 @@ import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../.
 import { ChatsService } from './chats.service.js';
 import { MAX_ETIQUETAS } from './etiquetas.rules.js';
 import { EtiquetasService } from './etiquetas.service.js';
+import type { SuscripcionesClientesService } from '../comercio/suscripciones-clientes.service.js';
 import type { SeguimientosService } from '../seguimientos/seguimientos.service.js';
 import type { EnvioSeguimientos } from '../whatsapp/cloud/envio-seguimientos.service.js';
 import type { EnviosPlantilla } from '../whatsapp/cloud/envios-plantilla.service.js';
@@ -28,6 +29,7 @@ describe.skipIf(!hayBaseDePrueba)('Etiquetas de chats (Postgres)', () => {
       {} as EnviosPlantilla,
       {} as SeguimientosService,
       {} as EnvioSeguimientos,
+      {} as SuscripcionesClientesService,
     );
 
   async function chatDe(userId: string, numero: string) {
