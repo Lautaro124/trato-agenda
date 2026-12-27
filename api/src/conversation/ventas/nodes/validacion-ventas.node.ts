@@ -6,6 +6,7 @@
  */
 import { ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import { esAccionDeVentas } from '../../../agents/agent-catalog.js';
+import { normalizarTexto } from '../../../comercio/catalogo.rules.js';
 import { leerConfigDatosCliente, problemaDeNombre, validarDatosPedido } from '../../../comercio/datos-cliente.rules.js';
 import { MAX_IMAGENES_POR_MENSAJE } from '../../../comercio/imagenes.rules.js';
 import { describirPregunta, preguntasSinHacer, tieneReaccion, yaSeHizo, type RespuestaDelModelo } from '../../../comercio/preguntas-pedido.rules.js';
@@ -105,6 +106,41 @@ function bloqueoPorPreguntas(
     'palabras de la pregunta, una respuesta por vez si son varias) y esperá lo que conteste; no sigas con envío, ' +
     `formas de pago ni creación del pedido hasta entonces:\n${sinHacer.map((pregunta) => `- ${describirPregunta(pregunta, todas)}`).join('\n')}`
   );
+}
+
+/**
+ * Si en un mensaje anterior de la charla ya se registró esa misma respuesta y
+ * se hizo lo que definió el comercio. Volver a registrarla repetía el texto
+ * fijo y la acción (por ejemplo, la lista de productos) cuando el cliente sólo
+ * decía que no había entendido. Con otra respuesta, el cliente la cambió: vale.
+ */
+export function respuestaYaRegistrada(
+  state: Pick<EstadoVentasValue, 'messages' | 'inicioVisible' | 'indiceDesde'>,
+  preguntaId: string,
+  respuesta: string,
+): boolean {
+  const anteriores = state.messages.slice(state.inicioVisible ?? 0, state.indiceDesde ?? state.messages.length);
+  // Las rechazadas (o que fallaron) vuelven con status "error": ésas no se hicieron.
+  const hechas = new Set(
+    anteriores.flatMap((mensaje) => {
+      if (mensaje.getType() !== 'tool') return [];
+      const resultado = mensaje as ToolMessage;
+      return resultado.name === HERRAMIENTA_RESPUESTA && resultado.status !== 'error' ? [resultado.tool_call_id] : [];
+    }),
+  );
+  const buscada = normalizarTexto(respuesta);
+  return anteriores.some((mensaje) => {
+    if (mensaje.getType() !== 'ai') return false;
+    const llamadas = (mensaje as { tool_calls?: Array<{ id?: string; name: string; args?: Record<string, unknown> }> }).tool_calls ?? [];
+    return llamadas.some(
+      (llamada) =>
+        llamada.name === HERRAMIENTA_RESPUESTA &&
+        llamada.id !== undefined &&
+        hechas.has(llamada.id) &&
+        String(llamada.args?.preguntaId ?? '').trim() === preguntaId &&
+        normalizarTexto(String(llamada.args?.respuesta ?? '')) === buscada,
+    );
+  });
 }
 
 /**
@@ -370,12 +406,22 @@ export function validarLlamadaVentas(
     if (!yaSeHizo(pregunta, historial.mensajesDelAsistente ?? [])) {
       return { ok: false, motivo: `Todavía no se la hiciste. Preguntale ${JSON.stringify(pregunta.texto)} y esperá lo que conteste.` };
     }
+    const respuesta = String(args.respuesta).trim();
+    if (respuestaYaRegistrada(state, pregunta.id, respuesta)) {
+      return {
+        ok: false,
+        motivo:
+          'Esa respuesta ya la registraste en un mensaje anterior y el cliente ya recibió lo que definió el comercio: no ' +
+          'la registres de nuevo ni le repitas ese texto o esa lista. Si no entendió algo, explicáselo con tus palabras ' +
+          'y seguí con el paso pendiente.',
+      };
+    }
     const segun = typeof args.segun === 'string' ? args.segun.trim() : '';
     return {
       ok: true,
       operacion: {
         ...llamada,
-        args: { preguntaId: pregunta.id, respuesta: String(args.respuesta).trim(), ...(segun ? { segun } : {}) },
+        args: { preguntaId: pregunta.id, respuesta, ...(segun ? { segun } : {}) },
       },
     };
   }
@@ -500,7 +546,9 @@ export function crearNodoValidacionVentas() {
         if (veredicto.operacion.nombre === 'buscar_productos') historial.busquedasEnElMensaje += 1;
         pendientes.push(veredicto.operacion);
       }
-      else mensajes.push(new ToolMessage({ content: veredicto.motivo, tool_call_id: llamada.id, name: llamada.nombre }));
+      else {
+        mensajes.push(new ToolMessage({ content: veredicto.motivo, tool_call_id: llamada.id, name: llamada.nombre, status: 'error' }));
+      }
     }
     return { messages: mensajes, pendientes };
   };

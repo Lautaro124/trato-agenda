@@ -2061,6 +2061,106 @@ describe('grafo de ventas', () => {
       expect(String(resultadoDe(resultado.messages, 'registrar_respuesta').content)).toContain('[pregunta grabado]');
     });
 
+    it('si el texto fijo ya muestra los productos, la lista no sale otra vez', async () => {
+      const PLANES = 'Tenemos el plan de 100 GB a $60.000 y el de 300 GB a $80.000 por mes.';
+      const planes = [
+        { productoId: 's-1', nombre: 'Plan 100 GB', categoria: 'Planes', descripcion: '', precioFinalCentavos: 6_000_000 },
+        { productoId: 's-2', nombre: 'Plan 300 GB', categoria: 'Planes', descripcion: '', precioFinalCentavos: 8_000_000 },
+      ];
+      const sugerencias = {
+        verCatalogo: vi.fn().mockResolvedValue({ tipo: 'listado', productos: planes, categoria: 'Planes', restantes: 0 }),
+        descuentosVigentes: sinDescuentos(),
+      };
+      const reaccion = { respuesta: { tipo: 'fija', texto: PLANES }, accion: { tipo: 'productos', categoria: 'Planes' } };
+      const conLista = `${PLANES}\n\nPlan 100 GB · $ 60.000 por mes\nPlan 300 GB · $ 80.000 por mes\n\n¿Cuál te sirve?`;
+
+      const terco = crearModelo([REGISTRAR(), new AIMessage(conLista), new AIMessage(conLista)]);
+      const resultado = await contestar(reaccion, terco, { sugerencias });
+      expect(String(resultadoDe(resultado.messages, 'registrar_respuesta').content)).toContain('no se los vuelvas a listar');
+      expect(resultado.messages.at(-1)?.content).toBe(`${PLANES}\n\n¿Cuál te sirve?`);
+      const [segunda] = terco.invoke.mock.calls[2] as unknown as [BaseMessage[]];
+      expect(String(segunda[0].content)).toContain('ya le muestra al cliente los productos');
+
+      // Sin el texto del comercio y con la lista: el texto va primero y la lista se va.
+      const sinTexto = crearModelo([REGISTRAR(), new AIMessage('Plan 100 GB · $ 60.000\n¿Cuál te sirve?')]);
+      expect((await contestar(reaccion, sinTexto, { sugerencias })).messages.at(-1)?.content).toBe(`${PLANES}\n\n¿Cuál te sirve?`);
+    });
+
+    it('no vuelve a registrar una respuesta de un mensaje anterior, salvo que la cambie', async () => {
+      const reaccion = { respuesta: { tipo: 'fija', texto: FIJO }, accion: { tipo: 'seguir' } };
+      const antes = (status?: 'error') => [
+        ...charla(),
+        llamada('registrar_respuesta', { preguntaId: 'uso', respuesta: 'Papá' }, 'vieja'),
+        new ToolMessage({ content: 'ok', tool_call_id: 'vieja', name: 'registrar_respuesta', ...(status ? { status } : {}) }),
+        new AIMessage(`${FIJO}\n\n¿Qué le gusta?`),
+        new HumanMessage('no entendí la pregunta'),
+      ];
+      const correrCon = (historial: BaseMessage[], llm: ReturnType<typeof crearModelo>) =>
+        correr(
+          { prisma: crearPrisma({ preguntas: [uso(reaccion)] }), llm, busqueda: { buscar: vi.fn() }, preguntas: servicio() },
+          false,
+          historial,
+        );
+
+      const repetida = crearModelo([REGISTRAR(), new AIMessage('Perdón: te preguntaba qué cosas le gustan.')]);
+      const resultado = await correrCon(antes(), repetida);
+      expect(String(resultadoDe(resultado.messages, 'registrar_respuesta').content)).toContain('ya la registraste en un mensaje anterior');
+      expect(resultado.messages.at(-1)?.content).toBe('Perdón: te preguntaba qué cosas le gustan.');
+
+      // La anterior se rechazó: ésa no se hizo, así que ahora sí vale.
+      const rechazada = crearModelo([REGISTRAR(), new AIMessage(`${FIJO}\n\n¿Qué le gusta?`)]);
+      expect(String(resultadoDe((await correrCon(antes('error'), rechazada)).messages, 'registrar_respuesta').content)).not.toContain(
+        'ya la registraste',
+      );
+
+      // Cambió la respuesta: vale.
+      const cambio = crearModelo([llamada('registrar_respuesta', { preguntaId: 'uso', respuesta: 'Otra persona' }), new AIMessage('Dale.')]);
+      expect(String(resultadoDe((await correrCon(antes(), cambio)).messages, 'registrar_respuesta').content)).not.toContain(
+        'ya la registraste',
+      );
+    });
+
+    it('al elegir una suscripción, sale la pregunta del pedido aunque el modelo pregunte otra cosa', async () => {
+      const barrio = {
+        id: 'barrio',
+        texto: '¿En qué barrio y localidad querés instalar internet?',
+        tipo: 'texto',
+        obligatoria: false,
+        alcance: 'global',
+        momento: 'pedido',
+      };
+      const prisma = () => {
+        const base = crearPrisma({ preguntas: [barrio] });
+        vi.mocked(base.producto.findMany).mockResolvedValue([
+          { id: 's-1', nombre: 'Internet 100 GB' },
+          { id: 's-2', nombre: 'Internet 300 GB' },
+        ] as never);
+        return base;
+      };
+      const charlaDePlanes = (ultimo: string) => [
+        conMarcaDeLlegada(new HumanMessage('ver planes'), new Date()),
+        llamada('ver_catalogo', {}, 'cat'),
+        new ToolMessage({ content: '- "Internet 100 GB": $ 60.000\n- "Internet 300 GB": $ 80.000', tool_call_id: 'cat', name: 'ver_catalogo' }),
+        new AIMessage('Tenemos Internet 100 GB a $ 60.000 e Internet 300 GB a $ 80.000. ¿Cuál te sirve?'),
+        new HumanMessage(ultimo),
+      ];
+
+      const llm = crearModelo([
+        new AIMessage('¿Ya sabés cuánto consumen por mes en casa?'),
+        new AIMessage('¡Buenísimo! ¿En qué barrio y localidad querés instalar internet?'),
+      ]);
+      const elegida = await correr({ prisma: prisma(), llm, busqueda: { buscar: vi.fn() } }, false, charlaDePlanes('el de 100 gb me gusta'));
+      expect(elegida.messages.at(-1)?.content).toBe('¡Buenísimo! ¿En qué barrio y localidad querés instalar internet?');
+      const [segunda] = llm.invoke.mock.calls[1] as unknown as [BaseMessage[]];
+      expect(String(segunda[0].content)).toContain('El cliente eligió "Internet 100 GB"');
+
+      // Una pregunta para decidir no es elegir: se contesta como venga.
+      const comparar = crearModelo([new AIMessage('El de 300 GB te rinde más.')]);
+      const pregunta = await correr({ prisma: prisma(), llm: comparar, busqueda: { buscar: vi.fn() } }, false, charlaDePlanes('¿Cuál de los 2 es más rápido?'));
+      expect(pregunta.messages.at(-1)?.content).toBe('El de 300 GB te rinde más.');
+      expect(comparar.invoke).toHaveBeenCalledTimes(1);
+    });
+
     it('no registra una respuesta a una pregunta que todavía no hizo', async () => {
       const preguntas = servicio();
       const llm = crearModelo([REGISTRAR(), new AIMessage('¿Para quién es el regalo?')]);

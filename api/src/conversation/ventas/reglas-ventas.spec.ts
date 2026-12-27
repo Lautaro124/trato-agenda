@@ -16,6 +16,9 @@ import {
   formatearStockDueno,
   leyendaDeProducto,
   lineasQueRepitenFotos,
+  lineasQueRepitenTextoFijo,
+  suscripcionNombrada,
+  textoMuestraListado,
   MAX_CATEGORIAS_EN_PROMPT,
   MAX_PRODUCTOS_POR_MENSAJE,
   montosEnTexto,
@@ -870,5 +873,43 @@ describe('suscripciones', () => {
     const texto = formatearCatalogo({ tipo: 'listado', productos: [plan], categoria: null, restantes: 0 });
     expect(texto).toMatch(/- "Internet 100 GB": \$\s45\.000 por mes \(suscripción: 7 días gratis antes del primer cobro, hasta que la cancele\)/);
     expect(preciosSinRespaldo('El de 100 GB sale $ 45.000 por mes.', [texto])).toEqual([]);
+  });
+});
+
+describe('texto fijo que ya muestra los productos', () => {
+  const FIJO = 'Tenemos el plan de 100 GB a $60.000 y el de 300 GB a $80.000 por mes.';
+  const LISTADO = 'Productos con stock (mostrale la lista entera):\n- "Plan 100 GB": $ 60.000 por mes\n- "Plan 300 GB": $ 80.000 por mes';
+
+  it('lo reconoce si cada renglón del listado tiene un precio que el texto dice', () => {
+    expect(textoMuestraListado(FIJO, LISTADO)).toBe(true);
+    expect(textoMuestraListado('Tenemos el plan de 100 GB a $60.000.', LISTADO)).toBe(false);
+    expect(textoMuestraListado('¡Mirá nuestros planes!', LISTADO)).toBe(false);
+    expect(textoMuestraListado(FIJO, 'No hay productos.')).toBe(false);
+  });
+
+  it('marca los renglones que repiten sus precios, no los del texto ni los demás', () => {
+    const respuesta = `${FIJO}\n\nPlan 100 GB · $ 60.000 por mes\nPlan 300 GB · $ 80.000 por mes\nEl envío sale $ 5.000.\n¿Cuál te sirve?`;
+    expect(lineasQueRepitenTextoFijo(respuesta, [FIJO])).toEqual(['Plan 100 GB · $ 60.000 por mes', 'Plan 300 GB · $ 80.000 por mes']);
+    expect(lineasQueRepitenTextoFijo(`${FIJO}\n\n¿Cuál te sirve?`, [FIJO])).toEqual([]);
+  });
+});
+
+describe('suscripcionNombrada', () => {
+  const PLANES = [
+    { id: 's-1', nombre: 'Internet por Starlink · 100 GB al mes' },
+    { id: 's-2', nombre: 'Internet por Starlink · 300 GB al mes' },
+  ];
+  const MOSTRADOS = ['- "Internet por Starlink · 100 GB al mes": $ 60.000\n- "Internet por Starlink · 300 GB al mes": $ 80.000'];
+
+  it('reconoce la que eligió por lo que la distingue de las otras', () => {
+    expect(suscripcionNombrada('el de 100 gb me gusta', PLANES, MOSTRADOS)?.id).toBe('s-1');
+    expect(suscripcionNombrada('Quiero el de 300GB', PLANES, MOSTRADOS)?.id).toBe('s-2');
+  });
+
+  it('no elige ninguna si no la distingue, nombra las dos o todavía no se le mostró', () => {
+    expect(suscripcionNombrada('¿Cuál de los 2 es más rápido?', PLANES, MOSTRADOS)).toBeNull();
+    expect(suscripcionNombrada('quiero internet por starlink', PLANES, MOSTRADOS)).toBeNull();
+    expect(suscripcionNombrada('¿el de 100 o el de 300?', PLANES, MOSTRADOS)).toBeNull();
+    expect(suscripcionNombrada('el de 100 gb', PLANES, [])).toBeNull();
   });
 });

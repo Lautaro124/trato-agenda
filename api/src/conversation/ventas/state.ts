@@ -38,6 +38,8 @@ export type ContextoVentas = {
   cobraSuscripciones?: boolean;
   /** Las de este cliente que todavía pueden cobrar: con alguna se ofrece cancelar_suscripcion. */
   suscripcionesDelChat?: SuscripcionConCobros[];
+  /** Las suscripciones activas del catálogo: al elegir una, salen las preguntas del pedido. */
+  suscripciones?: Array<{ id: string; nombre: string }>;
 };
 
 /** Lo que dejaron las reacciones a las respuestas del cliente en esta vuelta (registrar_respuesta). */
@@ -48,9 +50,11 @@ export type ReaccionesDeLaVuelta = {
   textos: string[];
   /** La charla ya es de una persona: el asistente se despide y no hace nada más. */
   derivada: boolean;
+  /** Textos fijos que ya le muestran al cliente los productos de la acción: la lista no sale otra vez. */
+  listados: string[];
 };
 
-export const SIN_REACCIONES: ReaccionesDeLaVuelta = { hechas: [], textos: [], derivada: false };
+export const SIN_REACCIONES: ReaccionesDeLaVuelta = { hechas: [], textos: [], derivada: false, listados: [] };
 
 export const EstadoVentas = new StateSchema({
   messages: MessagesValue,

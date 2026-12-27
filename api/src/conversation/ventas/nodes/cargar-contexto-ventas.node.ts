@@ -153,6 +153,9 @@ async function leerSeguimiento(
   }
 }
 
+/** Hasta cuántas suscripciones se reconocen por el nombre cuando el cliente elige una. */
+const MAX_SUSCRIPCIONES_PARA_ELEGIR = 50;
+
 export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
   return async (state: EstadoVentasValue): Promise<EstadoVentasUpdate> => {
     const fila = (await deps.prisma.agent.findUnique({
@@ -232,6 +235,16 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
     ]);
     // Las preguntas (LAU-100): las globales van acá; las de cada producto, con su búsqueda.
     const preguntas = leerPreguntas(filaPreguntas?.preguntas);
+    // Con preguntas del pedido, elegir una suscripción las dispara (verificar-respuesta.node.ts).
+    const suscripciones =
+      totalSuscripciones > 0 && preguntas.some((pregunta) => pregunta.momento === 'pedido')
+        ? await deps.prisma.producto.findMany({
+            where: { userId: state.ownerUserId, activo: true, ...SOLO_SUSCRIPCIONES },
+            select: { id: true, nombre: true },
+            orderBy: { createdAt: 'asc' },
+            take: MAX_SUSCRIPCIONES_PARA_ELEGIR,
+          })
+        : [];
     const delPedido = bloquePreguntas(preguntas);
     // Las recomendaciones (LAU-105): acá sólo cuándo se activa cada una; el resto lo resuelve consultar_recomendacion.
     const recomendaciones = leerConfiguracion(filaRecomendaciones, preguntas);
@@ -277,6 +290,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
       seguimientoActivo: seguimiento.activo,
       cobraSuscripciones,
       suscripcionesDelChat,
+      suscripciones,
       bloqueSistema:
         `${agent.systemPrompt}\n\n${contextoFijoVentas(agent, conversation, state.esPropietario, {
           mpConectado,

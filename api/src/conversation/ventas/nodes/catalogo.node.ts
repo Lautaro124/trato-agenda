@@ -50,6 +50,8 @@ import {
   formatearStockDueno,
   formatearSuscripcionCreada,
   leyendaDeEncontrado,
+  lineasDeListado,
+  textoMuestraListado,
   leyendaDeProducto,
   yaSeHablaronDescuentos,
 } from '../reglas-ventas.js';
@@ -550,6 +552,7 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
     filtro: { preguntaId: string; opcionId: string } | null,
     ofrecer: Ofrecer,
     reacciones: ReaccionesDeLaVuelta,
+    textoFijo: string | null,
   ): Promise<ConFotos> {
     const { conversation } = state.contexto;
     const sigue = 'Después seguí la charla: si corresponde otra pregunta, hacela; si el cliente había pedido algo, contestáselo.';
@@ -568,6 +571,16 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
       }
       case 'productos': {
         const listado = await verCatalogo(state, accion.categoria, ofrecer);
+        const texto = typeof listado === 'string' ? listado : listado.texto;
+        // El texto del comercio ya los muestra con su precio: la lista (y sus fotos) sería la misma otra vez.
+        if (textoFijo && textoMuestraListado(textoFijo, texto)) {
+          reacciones.listados.push(textoFijo);
+          return (
+            'Después seguí la charla: el texto del comercio ya le muestra estos productos con su precio, así que no ' +
+            'se los vuelvas a listar ni repitas los precios; preguntale en una frase cuál le interesa. Para que sepas ' +
+            `cuáles son (no se los muestres):\n${lineasDeListado(texto).join('\n')}`
+          );
+        }
         const antes = 'Después, en el mismo mensaje, mostrale estos productos:\n';
         if (typeof listado === 'string') return antes + listado;
         return { ...listado, texto: antes + listado.texto };
@@ -641,7 +654,8 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
 
     const opcion = pregunta.opciones.find((candidata) => candidata.texto === respuesta && candidata.reaccion === reaccion);
     const filtro = opcion ? { preguntaId: pregunta.id, opcionId: opcion.id } : null;
-    const accion = await hacerAccion(state, reaccion.accion, { pregunta: pregunta.texto, respuesta }, filtro, ofrecer, reacciones);
+    const textoFijo = reaccion.respuesta?.tipo === 'fija' ? reaccion.respuesta.texto : null;
+    const accion = await hacerAccion(state, reaccion.accion, { pregunta: pregunta.texto, respuesta }, filtro, ofrecer, reacciones, textoFijo);
     let antes = '';
     if (reaccion.respuesta?.tipo === 'fija') {
       reacciones.textos.push(reaccion.respuesta.texto);
@@ -751,17 +765,27 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
     const mensajes: ToolMessage[] = [];
     const ofrecer = crearOferta(state);
     const previas = state.reacciones ?? SIN_REACCIONES;
-    const reacciones: ReaccionesDeLaVuelta = { ...previas, hechas: [...previas.hechas], textos: [...previas.textos] };
+    const reacciones: ReaccionesDeLaVuelta = {
+      ...previas,
+      hechas: [...previas.hechas],
+      textos: [...previas.textos],
+      listados: [...previas.listados],
+    };
     // Una por una y en orden, a propósito: la oferta va en el primer resultado
     // que muestra productos, y los pedidos no tienen que correr en paralelo.
     for (const operacion of state.pendientes) {
       let resultado: Resultado;
+      const registradas = reacciones.hechas.length;
+      let fallo = false;
       try {
         resultado = await ejecutar(state, operacion, ofrecer, reacciones);
       } catch (error) {
         logger.error(`Falló ${operacion.nombre} en la conversación ${state.contexto.conversation.id}: ${(error as Error).message}`);
         resultado = MENSAJE_CATALOGO_CAIDO;
+        fallo = true;
       }
+      // Una respuesta que no quedó registrada no cuenta como hecha en los mensajes que siguen (validacion-ventas.node.ts).
+      if (operacion.nombre === HERRAMIENTA_RESPUESTA && reacciones.hechas.length === registradas) fallo = true;
       const [texto, artifact] =
         typeof resultado === 'string'
           ? [resultado, undefined]
@@ -769,7 +793,9 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
             ? [resultado.texto, resultado.imagen]
             : [resultado.texto, resultado.artifact];
       // `artifact` no lo ve el modelo: lo levanta la fachada (imagenes-de-la-vuelta.ts).
-      mensajes.push(new ToolMessage({ content: texto, tool_call_id: operacion.id, name: operacion.nombre, artifact }));
+      mensajes.push(
+        new ToolMessage({ content: texto, tool_call_id: operacion.id, name: operacion.nombre, artifact, ...(fallo ? { status: 'error' as const } : {}) }),
+      );
     }
     return { messages: mensajes, pendientes: [], reacciones };
   };
