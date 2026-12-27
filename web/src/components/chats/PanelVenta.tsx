@@ -186,6 +186,7 @@ function FormularioTicket({
   const [forma, setForma] = useState("contado");
   const [busqueda, setBusqueda] = useState("");
   const [resultados, setResultados] = useState<Producto[] | null>(null);
+  const [suscripciones, setSuscripciones] = useState<Producto[]>([]);
 
   const elegidos = renglones.filter((renglon) => renglon.cantidad > 0);
   // Cuotas: los planes que comparten los productos de interés elegidos (la API vuelve a validar).
@@ -201,8 +202,11 @@ function FormularioTicket({
   const buscar = async () => {
     const q = busqueda.trim();
     if (!q) return;
-    const listado = await listarProductos({ q, tipo: "unico" }).catch(() => null);
-    setResultados(listado?.productos.filter((producto) => producto.activo).slice(0, 5) ?? []);
+    // Trae también las suscripciones para poder explicar por qué no se agregan: no van en un pedido.
+    const listado = await listarProductos({ q }).catch(() => null);
+    const activos = listado?.productos.filter((producto) => producto.activo) ?? [];
+    setResultados(activos.filter((producto) => !producto.suscripcion).slice(0, 5));
+    setSuscripciones(activos.filter((producto) => producto.suscripcion).slice(0, 3));
   };
 
   const agregar = (producto: Producto) => {
@@ -212,6 +216,7 @@ function FormularioTicket({
         : [...previos, { id: producto.id, nombre: producto.nombre, cantidad: 1 }],
     );
     setResultados(null);
+    setSuscripciones([]);
     setBusqueda("");
   };
 
@@ -283,7 +288,9 @@ function FormularioTicket({
         </div>
         {resultados && (
           <ul aria-label="Productos encontrados" className="flex flex-col gap-1">
-            {resultados.length === 0 && <li className="text-sm text-ink-secondary">No encontramos productos con ese nombre.</li>}
+            {resultados.length === 0 && suscripciones.length === 0 && (
+              <li className="text-sm text-ink-secondary">No encontramos productos con ese nombre.</li>
+            )}
             {resultados.map((producto) => (
               <li key={producto.id}>
                 <button
@@ -297,6 +304,22 @@ function FormularioTicket({
               </li>
             ))}
           </ul>
+        )}
+        {resultados && suscripciones.length > 0 && (
+          <div className="flex flex-col gap-1 rounded-md bg-sunken px-3 py-2">
+            <ul aria-label="Suscripciones encontradas" className="flex flex-col gap-0.5">
+              {suscripciones.map((producto) => (
+                <li key={producto.id} className="flex justify-between gap-2 text-sm text-ink-secondary">
+                  <span className="truncate">{producto.nombre}</span>
+                  <span className="flex-none">{formatearMonto(producto.precioCentavos, producto.moneda)} por mes</span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-[13px] leading-[1.45] text-ink-secondary">
+              {suscripciones.length === 1 ? "Es una suscripción" : "Son suscripciones"}: no van en un pedido. El cliente la
+              contrata con su propio link y cada cobro aprobado se registra solo como venta.
+            </p>
+          </div>
         )}
       </fieldset>
 
