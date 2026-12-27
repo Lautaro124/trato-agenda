@@ -17,10 +17,11 @@ export type Asistente = (typeof ASISTENTES)[number];
 /** Cómo se llama cada uno en el panel (web/src/lib/asistentes.ts). */
 export const NOMBRE_ASISTENTE: Record<Asistente, string> = { ventas: 'Ventas', soporte: 'Soporte', agenda: 'Calendario' };
 
-export type ConAsistentes = Pick<Agent, 'tipoAsistente'> & Partial<Pick<Agent, 'asistentes' | 'asistentePorDefecto'>>;
+export type ConAsistentes = Pick<Agent, 'tipoAsistente'> &
+  Partial<Pick<Agent, 'asistentes' | 'asistentePorDefecto' | 'rubro'>>;
 
 /** Lo que hay que pedirle a Prisma para usar `asistentesDe` y `tieneAsistente`. */
-export const SELECT_ASISTENTES = { tipoAsistente: true, asistentes: true } as const;
+export const SELECT_ASISTENTES = { tipoAsistente: true, asistentes: true, rubro: true } as const;
 
 export function esAsistente(valor: unknown): valor is Asistente {
   return (ASISTENTES as readonly unknown[]).includes(valor);

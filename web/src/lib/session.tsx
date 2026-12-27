@@ -11,6 +11,7 @@ import {
 } from "react";
 import { API_URL, apiFetch } from "./api";
 import type { Asistente } from "./asistentes";
+import type { Rubro } from "./rubro";
 import { primerDestino, puedeVerRuta, type Permisos } from "./equipo";
 import type { ClaveTutorial } from "./tutoriales";
 
@@ -35,6 +36,8 @@ export type Usuario = {
   tipoAsistente: "agenda" | "ventas" | null;
   /** Los prendidos en «Tus asistentes»: definen la navegación. Vacío antes del onboarding. */
   asistentes: Asistente[];
+  /** Qué vende una cuenta de ventas (lib/rubro.ts). null antes del onboarding. */
+  rubro: Rubro | null;
   /** Recorridos guiados que ya vio o salteó: no se vuelven a abrir solos. */
   tutorialesVistos: ClaveTutorial[];
   /** Email verificado para recuperar el acceso sin WhatsApp (LAU-109). Distinto de `email`, que es el de Google. */

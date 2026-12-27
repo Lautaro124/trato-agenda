@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { tiene, usaPreguntas } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import { puedeVerRuta } from "@/lib/equipo";
+import { vendeServicios } from "@/lib/rubro";
 import type { Usuario } from "@/lib/session";
 
 export type Pantalla =
@@ -95,6 +96,14 @@ const ICONOS = {
       <path d="M17 19h4" />
     </Icono>
   ),
+  // Un maletín: lo que se contrata. Lo usa el grupo Servicios en lugar de Productos.
+  servicios: (
+    <Icono>
+      <rect x="3" y="7" width="18" height="13" rx="2.5" />
+      <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" />
+      <path d="M3 12.5h18" />
+    </Icono>
+  ),
   soporte: (
     <Icono>
       <path d="M4 14v-2a8 8 0 0 1 16 0v2" />
@@ -171,6 +180,8 @@ function todasLasSecciones(user: Usuario): Seccion[] {
   // Las conversaciones de WhatsApp, el control bot/humano (LAU-81) y el estado del trato.
   const inicio = destino("inicio", "/inicio", "Inicio", ICONOS.inicio);
   const vende = tiene(user, "ventas");
+  // Vende servicios: el grupo Productos pasa a ser Servicios (lib/rubro.ts).
+  const servicios = vende && vendeServicios(user);
   // Lo que se le pregunta al cliente: para el pedido (LAU-100) y para elegir qué asistente lo atiende.
   const preguntas = destino("preguntas", "/preguntas", "Preguntas");
   // Cómo les va a los productos en los chats: conversión, etapas y abandono (LAU-30), y los tickets.
@@ -214,24 +225,37 @@ function todasLasSecciones(user: Usuario): Seccion[] {
         rendimiento,
       ],
     },
-    {
-      tipo: "grupo",
-      id: "productos",
-      label: "Productos",
-      icono: ICONOS.productos,
-      destinos: [
-        destino("productos", "/productos", "Catálogo"),
-        // Cuotas, descuentos y promos: de todo el catálogo, de una categoría o de cada producto.
-        destino("promociones", "/promociones", "Promociones y cuotas"),
-        preguntas,
-        // Lo que el asistente recomienda o responde según lo que necesita el cliente (LAU-105).
-        destino("recomendaciones", "/recomendaciones", "Recomendaciones"),
-        // Zonas, tarifas y respuestas del asistente sobre envíos (LAU-102).
-        destino("envios", "/envios", "Envíos"),
-        // Los anuncios de Facebook o Instagram desde los que escriben los clientes (LAU-103).
-        destino("anuncios", "/anuncios", "Anuncios"),
-      ],
-    },
+    servicios
+      ? {
+          // El mismo catálogo, con lo que ofrece una cuenta de servicios: sin promociones, envíos ni anuncios.
+          tipo: "grupo",
+          id: "productos",
+          label: "Servicios",
+          icono: ICONOS.servicios,
+          destinos: [
+            destino("productos", "/productos", "Servicios"),
+            preguntas,
+            destino("recomendaciones", "/recomendaciones", "Recomendaciones"),
+          ],
+        }
+      : {
+          tipo: "grupo",
+          id: "productos",
+          label: "Productos",
+          icono: ICONOS.productos,
+          destinos: [
+            destino("productos", "/productos", "Catálogo"),
+            // Cuotas, descuentos y promos: de todo el catálogo, de una categoría o de cada producto.
+            destino("promociones", "/promociones", "Promociones y cuotas"),
+            preguntas,
+            // Lo que el asistente recomienda o responde según lo que necesita el cliente (LAU-105).
+            destino("recomendaciones", "/recomendaciones", "Recomendaciones"),
+            // Zonas, tarifas y respuestas del asistente sobre envíos (LAU-102).
+            destino("envios", "/envios", "Envíos"),
+            // Los anuncios de Facebook o Instagram desde los que escriben los clientes (LAU-103).
+            destino("anuncios", "/anuncios", "Anuncios"),
+          ],
+        },
   ];
   const soporte: Grupo = {
     tipo: "grupo",

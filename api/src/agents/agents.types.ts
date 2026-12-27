@@ -1,4 +1,5 @@
 import { Type } from 'class-transformer';
+import { RUBROS, type Rubro } from './rubro.rules.js';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -301,6 +302,11 @@ export class GenerarAgenteVentasDto {
   @MinLength(2)
   @MaxLength(40)
   nombreBot!: string;
+
+  /** Qué vende: productos o servicios (rubro.rules.ts). Sin esto, productos, como siempre. */
+  @IsOptional()
+  @IsIn(RUBROS)
+  rubro?: Rubro;
 
   /** Paso opcional del onboarding: sin esto el asistente sólo pide el nombre. */
   @IsOptional()

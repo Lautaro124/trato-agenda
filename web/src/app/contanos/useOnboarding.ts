@@ -9,6 +9,7 @@ import {
 import { problemaDeCobroManual } from "@/lib/condiciones-pago";
 import { useDatosCliente, type PayloadDatosCliente } from "@/lib/datos-cliente";
 import { ZONA_POR_DEFECTO } from "@/lib/horario-atencion";
+import type { Rubro } from "@/lib/rubro";
 import {
   DIAS_SEMANA,
   NOMBRE_DIA,
@@ -126,7 +127,7 @@ export const LARGO_MIN_NOMBRE = 2;
  * Qué asistente se arma. Es el primer paso del wizard y decide los que siguen;
  * una cuenta no cambia de tipo después (la API responde 409).
  */
-export type TipoAsistente = "agenda" | "ventas";
+export type TipoAsistente = "agenda" | "ventas" | "servicios";
 
 export type PasoId =
   | "tipo"
@@ -186,6 +187,16 @@ export const PASOS: Record<TipoAsistente, Array<{ id: PasoId; label: string }>> 
     { id: "cuando", label: "Cuándo atiende" },
     { id: "asistente", label: "Tu asistente" },
   ],
+  // El mismo asistente de ventas, con lo que ofrece cargado en /productos como servicios:
+  // no pregunta por el local a la calle ni por envíos (lib/rubro.ts).
+  servicios: [
+    { id: "tipo", label: "Qué va a hacer" },
+    { id: "negocio", label: "Tu negocio" },
+    { id: "datos", label: "Datos del cliente" },
+    { id: "cobro", label: "Cobro" },
+    { id: "cuando", label: "Cuándo atiende" },
+    { id: "asistente", label: "Tu asistente" },
+  ],
 };
 
 /**
@@ -194,7 +205,7 @@ export const PASOS: Record<TipoAsistente, Array<{ id: PasoId; label: string }>> 
  * tienen clases.
  */
 export function pasosDe(tipo: TipoAsistente, atencion: Atencion): Array<{ id: PasoId; label: string }> {
-  if (tipo === "ventas") return PASOS.ventas;
+  if (tipo !== "agenda") return PASOS[tipo];
   return PASOS.agenda.filter((paso) => {
     if (paso.id === "turnos" || paso.id === "horarios") return atencion !== "grupal";
     if (paso.id === "clases") return atencion !== "individual";
@@ -219,6 +230,12 @@ export const AYUDA_POR_PASO: Record<PasoId, string> = {
   asistente: "Así arranca cada conversación en WhatsApp.",
 };
 
+export const ETIQUETA_TIPO: Record<TipoAsistente, string> = {
+  agenda: "Agendar turnos",
+  ventas: "Vender productos",
+  servicios: "Vender servicios",
+};
+
 export const ETIQUETA_ATENCION: Record<Atencion, string> = {
   individual: "Uno a uno",
   grupal: "En grupo",
@@ -229,7 +246,9 @@ export const ETIQUETA_ATENCION: Record<Atencion, string> = {
 export type DatosVentas = {
   nombreTitular: string;
   nombreBot: string;
-  local: LocalPresencial;
+  rubro: Rubro;
+  /** Servicios no tiene el paso "Tu local": sin él, la API no lo carga. */
+  local?: LocalPresencial;
   horarioAtencion: HorarioAtencionOnboarding;
 } & PayloadDatosCliente;
 
@@ -513,7 +532,9 @@ export function useOnboarding() {
     setHoraHasta(hasta);
   }, []);
 
-  const esVentas = tipoAsistente === "ventas";
+  // Servicios es el asistente de ventas con otro rubro: comparte casi todo el recorrido.
+  const esVentas = tipoAsistente !== "agenda";
+  const esServicios = tipoAsistente === "servicios";
   const pasos = pasosDe(tipoAsistente, atencion);
   // En el wizard los turnos individuales y las clases se cargan en pasos
   // separados: cada uno cuenta sólo si su paso está en el recorrido.
@@ -582,7 +603,7 @@ export function useOnboarding() {
 
   /** Lo que ya se respondió en cada paso, para el riel. */
   const resumenes: Record<PasoId, string> = {
-    tipo: esVentas ? "Vender productos" : "Agendar turnos",
+    tipo: ETIQUETA_TIPO[tipoAsistente],
     negocio: nombreTitular.trim(),
     atencion: ETIQUETA_ATENCION[atencion],
     lugar: lugar.resumen,
@@ -604,7 +625,7 @@ export function useOnboarding() {
 
   const elegirTipoAsistente = useCallback((tipo: TipoAsistente) => {
     setTipoAsistente(tipo);
-    // Sólo se elige en el primer paso, que existe en los dos: no hay índice que corregir.
+    // Sólo se elige en el primer paso, que existe en todos: no hay índice que corregir.
     setPaso(0);
   }, []);
 
@@ -652,6 +673,7 @@ export function useOnboarding() {
     tipoAsistente,
     elegirTipoAsistente,
     esVentas,
+    esServicios,
     pasos,
     paso,
     pasoId,
@@ -708,7 +730,8 @@ export function useOnboarding() {
     payloadVentas: (): DatosVentas => ({
       nombreTitular: nombreTitular.trim(),
       nombreBot: nombreBot.trim(),
-      local: local.payload(),
+      rubro: esServicios ? "servicios" : "productos",
+      ...(esServicios ? {} : { local: local.payload() }),
       ...datosCliente.payload(),
       horarioAtencion: horarioAtencion(),
     }),

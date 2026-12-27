@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { vendeServicios } from "@/lib/rubro";
 import { useRequireSession, yaVinculoWhatsapp } from "@/lib/session";
 import { formatearFechaCorta, formatearMonto, useSuscripcion } from "@/lib/suscripcion";
 
 /** Lo que incluye la prueba, según el asistente que eligió en /contanos. */
-const INCLUYE: Record<"agenda" | "ventas", string[]> = {
+const INCLUYE: Record<"agenda" | "ventas" | "servicios", string[]> = {
   agenda: [
     "Turnos ilimitados, en Trato o en tu Google Calendar",
     "Un número de WhatsApp con el asistente respondiendo",
@@ -19,6 +20,11 @@ const INCLUYE: Record<"agenda" | "ventas", string[]> = {
     "Tu catálogo con precios y stock",
     "Un número de WhatsApp con el asistente respondiendo",
     "Cobros con link de pago de tu Mercado Pago",
+  ],
+  servicios: [
+    "Tus servicios, con pago único o por suscripción",
+    "Un número de WhatsApp con el asistente respondiendo",
+    "Cobros y suscripciones con tu Mercado Pago",
   ],
 };
 
@@ -75,7 +81,7 @@ export default function ListoPage() {
         </p>
 
         <div className="flex flex-col gap-2.5 rounded-md border border-line bg-card p-4 shadow-sm md:bg-sunken md:shadow-none">
-          {INCLUYE[user.tipoAsistente ?? "agenda"].map((texto) => (
+          {INCLUYE[user.tipoAsistente === "ventas" && vendeServicios(user) ? "servicios" : (user.tipoAsistente ?? "agenda")].map((texto) => (
             <Item key={texto}>{texto}</Item>
           ))}
         </div>

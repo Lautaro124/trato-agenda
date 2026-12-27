@@ -152,6 +152,12 @@ model Agent {
   /// `tipoUso: 'comercio'` que son bots de turnos y tienen que seguir siéndolo.
   tipoAsistente String @default("agenda")
 
+  /// Sólo ventas: "productos" | "servicios" — qué vende la cuenta. Es el mismo
+  /// asistente de ventas (catálogo, cobro y suscripciones); cambian los textos
+  /// del panel y del prompt, y servicios no tiene stock, envíos ni promociones.
+  /// Se elige en el onboarding y no cambia. Reglas en src/agents/rubro.rules.ts.
+  rubro String @default("productos")
+
   /// Los asistentes prendidos en «Tus asistentes»: "agenda" | "ventas" | "soporte".
   /// Atienden todos en el mismo número. Vacío = sólo el de `tipoAsistente`, que
   /// es el principal (con el que se configuró la cuenta) y no cambia.

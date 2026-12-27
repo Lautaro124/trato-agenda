@@ -21,7 +21,7 @@ import { EditorDatosCliente } from "./DatosCliente";
 import { PasoCuandoAtiende } from "./PasoCuandoAtiende";
 import { ControlesLocal } from "./ControlesLocal";
 import { ControlesLugar } from "./ControlesLugar";
-import { ElegirAsistente, ICONO_BOLSA } from "./ElegirAsistente";
+import { ElegirAsistente, ICONO_BOLSA, ICONO_SERVICIO } from "./ElegirAsistente";
 import { ElegirAtencion } from "./ElegirAtencion";
 import { ListaClases } from "./ListaClases";
 import { PasoCobro } from "./PasoCobro";
@@ -93,8 +93,8 @@ function RielPasos({ ob }: { ob: Onboarding }) {
         <div className="mx-2 flex flex-col gap-2.5 border-t border-dashed border-line-strong pt-4">
           <p className="text-[11px] font-bold tracking-[0.08em] text-muted uppercase">Después, desde tu panel</p>
           <p className="flex items-center gap-2 text-[13px] text-ink-secondary">
-            <span className="[&>svg]:size-[15px]">{ICONO_BOLSA}</span>
-            Cargar tus productos
+            <span className="[&>svg]:size-[15px]">{ob.esServicios ? ICONO_SERVICIO : ICONO_BOLSA}</span>
+            {ob.esServicios ? "Cargar tus servicios" : "Cargar tus productos"}
           </p>
         </div>
       )}
@@ -180,6 +180,13 @@ const PODERES_VENTAS = [
   "Pasarte lo que no sabe responder",
 ];
 
+const PODERES_SERVICIOS = [
+  "Explicar qué incluye cada servicio y cuánto sale",
+  "Recomendar el plan que le sirve a cada cliente",
+  "Cobrar con Mercado Pago, en un pago o por suscripción",
+  "Pasarte lo que no sabe responder",
+];
+
 /** La pregunta del paso en curso, con sus controles. */
 function ContenidoDelPaso({
   ob,
@@ -215,7 +222,7 @@ function ContenidoDelPaso({
           <div className="mt-8 max-w-[560px]">
             <p className="mb-3 text-[13px] font-semibold text-ink-secondary">Tu asistente va a poder</p>
             <ul className="grid gap-2.5 sm:grid-cols-2">
-              {PODERES_VENTAS.map((poder) => (
+              {(ob.esServicios ? PODERES_SERVICIOS : PODERES_VENTAS).map((poder) => (
                 <li
                   key={poder}
                   className="flex items-start gap-2.5 rounded-md border border-line bg-card px-3.5 py-3 text-[13.5px] leading-[1.45] text-ink"
@@ -340,9 +347,17 @@ function ContenidoDelPaso({
           <Pregunta
             tituloRef={tituloRef}
             titulo="¿Le pedís datos a tus clientes?"
-            bajada="Antes de cerrar un pedido, el asistente le pide estos datos por WhatsApp. Primero contanos si mandás los pedidos o si el cliente los retira. Lo podés cambiar después desde Cuenta."
+            bajada={
+              ob.esServicios
+                ? "Antes de que el cliente contrate, el asistente le pide estos datos por WhatsApp. Lo podés cambiar después desde Cuenta."
+                : "Antes de cerrar un pedido, el asistente le pide estos datos por WhatsApp. Primero contanos si mandás los pedidos o si el cliente los retira. Lo podés cambiar después desde Cuenta."
+            }
           />
-          <EditorDatosCliente datos={ob.datosCliente} puedeRetirar={ob.local.tieneLocal && ob.local.retiroEnLocal} />
+          <EditorDatosCliente
+            datos={ob.datosCliente}
+            puedeRetirar={ob.local.tieneLocal && ob.local.retiroEnLocal}
+            sinEnvios={ob.esServicios}
+          />
         </>
       );
 
@@ -396,13 +411,16 @@ function ContenidoDelPaso({
           {ob.esVentas && (
             <div className="mt-7 flex max-w-[540px] gap-3.5 rounded-md border border-line bg-page px-4 py-3.5">
               <span className="grid size-9 flex-none place-items-center rounded-sm border border-[var(--color-primitive-coral-200)] bg-card text-primary [&>svg]:size-[18px]">
-                {ICONO_BOLSA}
+                {ob.esServicios ? ICONO_SERVICIO : ICONO_BOLSA}
               </span>
               <span className="flex flex-col gap-1">
-                <span className="text-[14.5px] font-bold text-ink">¿Y tus productos?</span>
+                <span className="text-[14.5px] font-bold text-ink">
+                  {ob.esServicios ? "¿Y tus servicios?" : "¿Y tus productos?"}
+                </span>
                 <span className="text-[13.5px] leading-[1.55] text-ink-secondary">
-                  Los cargás apenas termines, desde tu panel: uno por uno o subiendo tu planilla de Excel. Hasta
-                  entonces el asistente no ofrece nada.
+                  {ob.esServicios
+                    ? "Los cargás apenas termines, desde tu panel: cada uno con su precio y si se paga una vez o por suscripción. Hasta entonces el asistente no ofrece nada."
+                    : "Los cargás apenas termines, desde tu panel: uno por uno o subiendo tu planilla de Excel. Hasta entonces el asistente no ofrece nada."}
                 </span>
               </span>
             </div>

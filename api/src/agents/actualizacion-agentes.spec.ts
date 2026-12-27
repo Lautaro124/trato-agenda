@@ -7,6 +7,7 @@ import { construirDescripcion } from './agents.service.js';
 
 const AGENDA: FilaAgente = {
   tipoAsistente: 'agenda',
+  rubro: 'productos',
   tipoTitular: 'persona',
   nombreTitular: 'Dra. Ana',
   tipoUso: 'consultorio',
@@ -54,6 +55,20 @@ describe('configuracionVigente', () => {
     });
     expect(resultado.ok && resultado.data.allowedActions).toEqual(ACCIONES_VENTAS_IDS);
     expect(resultado.ok && resultado.data.allowedActions).toContain('ver_catalogo');
+  });
+
+  it('uno de servicios se regenera como servicios, no como productos', () => {
+    const resultado = configuracionVigente({ ...VENTAS, rubro: 'servicios' });
+    expect(resultado).toEqual({
+      ok: true,
+      data: {
+        ...construirConfiguracionVentas({ nombreTitular: 'Mates del Sur', nombreBot: 'Sol', rubro: 'servicios' }),
+        descripcion: 'Negocio: Mates del Sur (venta de servicios). El asistente se llama Sol.',
+        model: null,
+        templateVersion: PLANTILLA_VENTAS_VERSION,
+      },
+    });
+    expect(resultado.ok && resultado.data.systemPrompt).toContain('contratar nuestros servicios');
   });
 
   it('uno de agenda del meta-agente sale igual que si se generara hoy con los mismos datos', () => {

@@ -22,6 +22,7 @@ import {
   type Producto,
   type ResumenCatalogo,
 } from "@/lib/productos";
+import { vendeServicios } from "@/lib/rubro";
 import { useRequireSession } from "@/lib/session";
 import { useTutorial } from "@/lib/tutorial";
 
@@ -63,7 +64,7 @@ export default function ProductosPage() {
   if (status !== "authenticated" || !user) {
     return (
       <main className="grid min-h-dvh place-items-center bg-page p-6">
-        <p className="text-sm text-muted">Cargando tus productos…</p>
+        <p className="text-sm text-muted">Cargando tu catálogo…</p>
       </main>
     );
   }
@@ -73,7 +74,7 @@ export default function ProductosPage() {
       <AppHeader active="productos" user={user} />
       {/* useSearchParams necesita un límite de Suspense para prerenderizar la ruta. */}
       <Suspense>
-        <Catalogo />
+        <Catalogo servicios={vendeServicios(user)} />
       </Suspense>
     </div>
   );
@@ -83,8 +84,11 @@ export default function ProductosPage() {
  * El catálogo. Cada producto se carga y se edita en su propia pantalla
  * (/productos/nuevo, /productos/[id]). `?importar=1` abre la planilla.
  */
-function Catalogo() {
+function Catalogo({ servicios }: Readonly<{ servicios: boolean }>) {
   const router = useRouter();
+  // Una cuenta de servicios usa el mismo catálogo con sus palabras (lib/rubro.ts).
+  const uno = servicios ? "servicio" : "producto";
+  const varios = servicios ? "servicios" : "productos";
   const importarPedido = useSearchParams().get("importar") === "1";
   const [consulta, setConsulta] = useState("");
   const [consultaAplicada, setConsultaAplicada] = useState("");
@@ -186,8 +190,13 @@ function Catalogo() {
   const tarjetasEstado: { id: FiltroCatalogo | null; texto: string; cantidad: number | undefined; punto: string }[] = [
     { id: null, texto: "Todos", cantidad: resumen?.total, punto: "bg-muted" },
     { id: "suscripciones", texto: "Suscripciones", cantidad: resumen?.suscripciones, punto: "bg-primary" },
-    { id: "bajo", texto: "Stock bajo", cantidad: resumen?.stockBajo, punto: "bg-warning" },
-    { id: "sin", texto: "Sin stock", cantidad: resumen?.sinStock, punto: "bg-danger" },
+    // Los servicios no tienen stock.
+    ...(servicios
+      ? []
+      : [
+          { id: "bajo" as const, texto: "Stock bajo", cantidad: resumen?.stockBajo, punto: "bg-warning" },
+          { id: "sin" as const, texto: "Sin stock", cantidad: resumen?.sinStock, punto: "bg-danger" },
+        ]),
   ];
 
   return (
@@ -196,20 +205,23 @@ function Catalogo() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="mb-1 font-display text-[27px] leading-[1.15] font-bold tracking-[-0.025em] text-ink">
-              Tus productos
+              {servicios ? "Tus servicios" : "Tus productos"}
             </h1>
             <p className="text-sm leading-[1.6] text-ink-secondary">
-              Lo que tu asistente puede vender, cada uno con su precio, stock y descuento. Los cambios valen desde el
-              próximo mensaje.
+              {servicios
+                ? "Lo que tu asistente puede ofrecer, cada uno con su precio y si se paga una vez o por suscripción. Los cambios valen desde el próximo mensaje."
+                : "Lo que tu asistente puede vender, cada uno con su precio, stock y descuento. Los cambios valen desde el próximo mensaje."}
             </p>
           </div>
           <div data-tutorial="cargar-productos" className="flex flex-wrap gap-2">
+            {!servicios && (
             <Link
               href="/productos/importar-enlace"
               className="inline-flex items-center justify-center gap-2 rounded-md border border-line-strong bg-card px-4 py-2 font-body text-[15px] leading-none font-semibold whitespace-nowrap text-ink shadow-sm hover:bg-sunken"
             >
               Importar desde un enlace
             </Link>
+            )}
             <Button variant="secondary" onClick={() => setImportando(true)}>
               Importar planilla
             </Button>
@@ -217,13 +229,13 @@ function Catalogo() {
               href="/productos/nuevo"
               className="inline-flex items-center justify-center rounded-md border border-transparent bg-primary px-4 py-2 font-body text-[15px] leading-none font-semibold whitespace-nowrap text-primary-on shadow-sm hover:bg-primary-hover active:bg-primary-active"
             >
-              Nuevo producto
+              {servicios ? "Nuevo servicio" : "Nuevo producto"}
             </Link>
           </div>
         </div>
 
         {!catalogoVacio && (
-          <fieldset className="m-0 grid min-w-0 grid-cols-2 gap-3 md:grid-cols-4 border-0 p-0">
+          <fieldset className={cn("m-0 grid min-w-0 grid-cols-2 gap-3 border-0 p-0", !servicios && "md:grid-cols-4")}>
             <legend className="sr-only">Filtrar el catálogo</legend>
             {tarjetasEstado.map((t) => {
               const activa = estado === t.id;
@@ -256,7 +268,7 @@ function Catalogo() {
 
           {catalogoVacio && !importando ? (
             <div className="rounded-lg border border-dashed border-line-strong bg-card p-6 text-center">
-              <p className="mb-1 font-semibold text-ink">Todavía no cargaste productos</p>
+              <p className="mb-1 font-semibold text-ink">Todavía no cargaste {varios}</p>
               <p className="mb-4 text-sm text-ink-secondary">
                 Cargalos de a uno o, si tenés muchos, subí tu lista en una planilla (CSV o Excel).
               </p>
@@ -264,7 +276,7 @@ function Catalogo() {
                 <Button variant="secondary" onClick={() => setImportando(true)}>
                   Importar planilla
                 </Button>
-                <Button onClick={() => router.push("/productos/nuevo")}>Cargar mi primer producto</Button>
+                <Button onClick={() => router.push("/productos/nuevo")}>Cargar mi primer {uno}</Button>
               </div>
             </div>
           ) : (
@@ -281,7 +293,7 @@ function Catalogo() {
                       value={consulta}
                       onChange={(e) => setConsulta(e.target.value)}
                       placeholder="Buscar por nombre, código o descripción"
-                      aria-label="Buscar productos"
+                      aria-label={`Buscar ${varios}`}
                       className="w-full min-w-0 bg-transparent text-[14.5px] text-ink outline-none"
                     />
                   </label>
@@ -293,7 +305,7 @@ function Catalogo() {
                         setOrden(e.target.value as OrdenProductos);
                         setPagina(1);
                       }}
-                      aria-label="Ordenar productos"
+                      aria-label={`Ordenar ${varios}`}
                       className="h-full cursor-pointer rounded-md bg-transparent pr-2 font-semibold text-ink outline-none"
                     >
                       {ORDENES.map((o) => (
@@ -363,18 +375,18 @@ function Catalogo() {
 
               {error && (
                 <p role="alert" className="text-sm text-danger-text">
-                  No pudimos cargar tus productos. Probá de nuevo en un rato.
+                  No pudimos cargar tus {varios}. Probá de nuevo en un rato.
                 </p>
               )}
 
               {listado && (
                 <>
                   <p className="text-[12.5px] text-ink-secondary">
-                    {listado.total === 1 ? "1 producto" : `${listado.total.toLocaleString("es-AR")} productos`}
+                    {listado.total === 1 ? `1 ${uno}` : `${listado.total.toLocaleString("es-AR")} ${varios}`}
                   </p>
                   {listado.total === 0 ? (
                     <p className="rounded-lg border border-dashed border-line-strong bg-card p-6 text-center text-sm text-ink-secondary">
-                      {estado && !consultaAplicada && !categoria ? SIN_RESULTADOS[estado] : "No encontramos productos con esos filtros."}
+                      {estado && !consultaAplicada && !categoria ? SIN_RESULTADOS[estado] : `No encontramos ${varios} con esos filtros.`}
                     </p>
                   ) : (
                     <div className="@container">
