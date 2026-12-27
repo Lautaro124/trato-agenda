@@ -17,11 +17,14 @@ CMD ["sh", "-c", "npx prisma generate && npm run start:dev"]
 
 FROM base AS build
 COPY . .
-RUN npx prisma generate && npm run build && npm prune --omit=dev
+RUN npx prisma generate && npm run build
 
-FROM node:26.15.1-alpine AS prod
+# Aparte del código: sólo se rehace cuando cambian las dependencias.
+FROM base AS dependencias
+RUN npm prune --omit=dev
+
+FROM node:26.15.1-alpine AS sistema
 WORKDIR /app
-ENV NODE_ENV=production
 # El runtime sólo necesita `node`. npm, npx, corepack y yarn vienen en la imagen
 # base y traen sus propias dependencias (tar, brace-expansion, ip-address...)
 # con CVEs que el scan de imágenes marca: afuera, y de paso los paquetes del
@@ -30,14 +33,19 @@ RUN apk upgrade --no-cache \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
       /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
+FROM sistema AS prod
+ENV NODE_ENV=production
 # Los archivos quedan de root (sólo lectura para el proceso) y el proceso corre
 # como el usuario sin privilegios que ya trae la imagen: si alguien toma el
 # proceso, no puede reescribir el código ni instalar nada en el contenedor.
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/prisma ./prisma
-COPY --from=build /app/prisma.config.ts ./prisma.config.ts
-COPY --from=build /app/package.json ./package.json
+# Con --link cada capa no depende de las de abajo: rehacer `sistema` en cada
+# build no obliga a copiar de nuevo node_modules.
+COPY --link --from=dependencias /app/node_modules ./node_modules
+COPY --link --from=build /app/dist ./dist
+COPY --link --from=build /app/prisma ./prisma
+COPY --link --from=build /app/prisma.config.ts ./prisma.config.ts
+COPY --link --from=build /app/package.json ./package.json
 USER node
 EXPOSE 4000
 # Las migraciones corren al arrancar el contenedor, no a mano: en un deploy
