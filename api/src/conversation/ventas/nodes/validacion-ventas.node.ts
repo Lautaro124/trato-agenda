@@ -28,6 +28,7 @@ import {
   HERRAMIENTA_BAJA,
   HERRAMIENTA_CONTRATAR,
   ESQUEMA_CANCELAR_SEGUIMIENTO,
+  ESQUEMA_COBERTURA,
   ESQUEMA_ENVIO,
   ESQUEMA_RECOMENDACION,
   ESQUEMA_RESPUESTA,
@@ -39,6 +40,7 @@ import {
   ESQUEMA_IMAGENES_PREGUNTA,
   ESQUEMAS_PROPIETARIO_VENTAS,
   ESQUEMAS_VENTAS,
+  HERRAMIENTA_COBERTURA,
   HERRAMIENTA_ENVIO,
   HERRAMIENTA_IMAGENES_PREGUNTA,
 } from '../ventas-tools.js';
@@ -219,6 +221,7 @@ function esquemaPara(state: EstadoVentasValue, nombre: string): EsquemaHerramien
     return ESQUEMAS_VENTAS[nombre];
   }
   if (nombre === HERRAMIENTA_ENVIO) return state.contexto.enviosActivo ? ESQUEMA_ENVIO : undefined;
+  if (nombre === HERRAMIENTA_COBERTURA) return state.contexto.coberturaActiva ? ESQUEMA_COBERTURA : undefined;
   if (nombre === HERRAMIENTA_RECOMENDACION) return state.contexto.recomendacionesActivas ? ESQUEMA_RECOMENDACION : undefined;
   if (nombre === HERRAMIENTA_RESPUESTA) return state.contexto.preguntasConReaccion ? ESQUEMA_RESPUESTA : undefined;
   if (nombre === HERRAMIENTA_SEGUIMIENTO) return state.contexto.seguimientoActivo ? ESQUEMA_SEGUIMIENTO : undefined;
@@ -310,6 +313,21 @@ export function validarLlamadaVentas(
     const problema = problemaDeForma(items) ?? productosNoVistos(items, historial) ?? bloqueoPorPreguntas(state, items, historial);
     if (problema) return { ok: false, motivo: problema };
     return { ok: true, operacion: { ...llamada, args: { ...ubicacion, items: agruparItems(items) } } };
+  }
+
+  if (llamada.nombre === HERRAMIENTA_COBERTURA) {
+    const ubicacion: Record<string, string> = {};
+    for (const campo of ['provincia', 'localidad', 'codigoPostal'] as const) {
+      const valor = typeof args[campo] === 'string' ? args[campo].trim() : '';
+      if (valor) ubicacion[campo] = valor;
+    }
+    if (Object.keys(ubicacion).length === 0) {
+      return {
+        ok: false,
+        motivo: 'Falta la ubicación: preguntale al cliente dónde necesita el servicio (barrio o localidad) y después llamá consultar_cobertura.',
+      };
+    }
+    return { ok: true, operacion: { ...llamada, args: ubicacion } };
   }
 
   if (llamada.nombre === 'listar_ventas' || llamada.nombre === 'resumen_ventas') {

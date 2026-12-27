@@ -3,6 +3,7 @@ import { PassportModule } from '@nestjs/passport';
 import { AgentsModule } from '../agents/agents.module.js';
 import { CalendarModule } from '../calendar/calendar.module.js';
 import { ComercioModule } from '../comercio/comercio.module.js';
+import { CoberturaModule } from '../cobertura/cobertura.module.js';
 import { EnviosModule } from '../envios/envios.module.js';
 import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { PerformanceModule } from '../performance/performance.module.js';
@@ -24,6 +25,7 @@ import { llmProvider } from './llm.provider.js';
     AgentsModule,
     CalendarModule,
     ComercioModule,
+    CoberturaModule,
     EnviosModule,
     NotificacionesModule,
     PerformanceModule,

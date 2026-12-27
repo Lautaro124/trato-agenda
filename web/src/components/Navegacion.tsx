@@ -19,6 +19,7 @@ export type Pantalla =
   | "recomendaciones"
   | "ventas"
   | "envios"
+  | "cobertura"
   | "plan"
   | "cuenta"
   | "asistente"
@@ -234,6 +235,8 @@ function todasLasSecciones(user: Usuario): Seccion[] {
           icono: ICONOS.servicios,
           destinos: [
             destino("productos", "/productos", "Servicios"),
+            // Dónde presta sus servicios, dónde va a llegar y dónde no: lo consulta el asistente.
+            destino("cobertura", "/cobertura", "Cobertura"),
             preguntas,
             destino("recomendaciones", "/recomendaciones", "Recomendaciones"),
           ],

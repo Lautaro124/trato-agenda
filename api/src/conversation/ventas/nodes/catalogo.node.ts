@@ -59,6 +59,12 @@ import { SIN_REACCIONES, type EstadoVentasUpdate, type EstadoVentasValue, type R
 import { darDeBaja } from '../../baja-de-suscripcion.js';
 import { HERRAMIENTA_BAJA, HERRAMIENTA_CONTRATAR, HERRAMIENTA_RESPUESTA } from '../ventas-tools.js';
 import type { EnviosService } from '../../../envios/envios.service.js';
+import type { CoberturaService } from '../../../cobertura/cobertura.service.js';
+import {
+  formatearResolucionCobertura,
+  resolucionCoberturaConError,
+  type ConsultaCobertura,
+} from '../../../cobertura/cobertura.rules.js';
 import { formatearResolucionEnvio } from '../../../envios/envios.respuesta.js';
 import type { ConsultaEnvio } from '../../../envios/envios.rules.js';
 import { artifactDeEnvio } from '../envios-de-la-vuelta.js';
@@ -82,6 +88,8 @@ export type DepsCatalogo = {
   preguntas?: Pick<PreguntasService, 'imagenesParaEnviar'> & Partial<Pick<PreguntasService, 'pasarAPersona' | 'etiquetarChat' | 'pasarAAsistente'>>;
   /** Módulo de envíos (LAU-102): el resolvedor de tarifas. Sin él (evals), consultar_envio no se ofrece. */
   envios?: Pick<EnviosService, 'resolver'>;
+  /** Cobertura de las cuentas de servicios. Sin él (evals), consultar_cobertura deriva. */
+  cobertura?: Pick<CoberturaService, 'resolver'>;
   /** Recomendaciones del comercio (LAU-105). Sin él (evals), consultar_recomendacion sigue sin reglas. */
   recomendaciones?: Pick<RecomendacionesService, 'consultar'>;
   /** Seguimiento de compras postergadas. Sin él (evals), programar_seguimiento contesta que no está disponible. */
@@ -316,6 +324,17 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
     });
     if (!state.esPropietario) await deps.registro?.marcarConsultaEnvio(state.ownerUserId, state.contexto.conversation.id);
     return { texto: formatearResolucionEnvio(resolucion), artifact: artifactDeEnvio(resolucion) };
+  }
+
+  /** Si el negocio presta servicios en el lugar, con la cobertura vigente: nunca la decide el modelo. */
+  async function consultarCobertura(state: EstadoVentasValue, args: Args): Promise<string> {
+    if (!deps.cobertura) return formatearResolucionCobertura(resolucionCoberturaConError());
+    const consulta: ConsultaCobertura = {
+      ...(typeof args.provincia === 'string' ? { provincia: args.provincia } : {}),
+      ...(typeof args.localidad === 'string' ? { localidad: args.localidad } : {}),
+      ...(typeof args.codigoPostal === 'string' ? { codigoPostal: args.codigoPostal } : {}),
+    };
+    return formatearResolucionCobertura(await deps.cobertura.resolver(state.ownerUserId, consulta));
   }
 
   async function consultarRecomendacion(state: EstadoVentasValue, args: Args): Promise<Resultado> {
@@ -733,6 +752,8 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
         return darDeBaja(deps.suscripciones, state.contexto.conversation.id, String(args.suscripcionId));
       case 'consultar_envio':
         return consultarEnvio(state, args);
+      case 'consultar_cobertura':
+        return consultarCobertura(state, args);
       case 'consultar_recomendacion':
         return consultarRecomendacion(state, args);
       case 'programar_seguimiento':

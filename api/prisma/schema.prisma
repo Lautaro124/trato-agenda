@@ -114,6 +114,8 @@ model User {
   gruposNecesidad       GrupoNecesidad[]
   configEnvios          ConfiguracionEnvios?
   zonasEnvio            ZonaEnvio[]
+  configCobertura       ConfiguracionCobertura?
+  lugaresCobertura      LugarCobertura[]
   consultasEnvio        ConsultaEnvioSinResolver[]
   anuncios              Anuncio[]
   mensajesRecibidos     MensajeRecibido[]
@@ -1387,6 +1389,42 @@ model ConsultaEnvioSinResolver {
 
   @@index([userId, createdAt])
   @@index([createdAt])
+}
+
+/// Cobertura de una cuenta de servicios: qué hace el asistente con los
+/// lugares que el dueño no marcó y desde cuándo llega a los "próximamente".
+/// Reglas en src/cobertura/cobertura.rules.ts.
+model ConfiguracionCobertura {
+  userId String @id
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "derivar" | "no_llega"
+  sinMarcar         String  @default("derivar")
+  /// Texto libre que el asistente dice de los "próximamente" ("marzo").
+  proximamenteDesde String?
+
+  updatedAt DateTime @updatedAt
+}
+
+/// Un lugar donde una cuenta de servicios atiende, va a atender o no llega.
+/// Mismo catálogo Georef que envíos; `clave` es única por cuenta.
+model LugarCobertura {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "provincia" | "localidad" | "cp"
+  nivel       String
+  provinciaId String
+  localidadId String?
+  cp          String?
+  clave       String
+  /// "atiende" | "proximamente" | "no_llega"
+  estado      String
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, clave])
 }
 
 /// Un anuncio de Meta (Click-to-WhatsApp) desde el que escribieron clientes

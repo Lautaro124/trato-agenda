@@ -7,6 +7,7 @@ import { BusquedaService } from '../comercio/busqueda.service.js';
 import { DecisionesClient } from '../comercio/decisiones.client.js';
 import type { Env } from '../config/env.js';
 import { HistoricoVentasService } from '../comercio/historico.service.js';
+import { CoberturaService } from '../cobertura/cobertura.service.js';
 import { EnviosService } from '../envios/envios.service.js';
 import { ImagenesService } from '../comercio/imagenes.service.js';
 import { PreguntasService } from '../comercio/preguntas.service.js';
@@ -71,6 +72,7 @@ export const grafoVentasProvider = {
     DecisionesClient,
     RegistroPerformanceService,
     EnviosService,
+    CoberturaService,
     PreguntasService,
     RecomendacionesService,
     SeguimientosService,
@@ -91,6 +93,7 @@ export const grafoVentasProvider = {
     decisiones: DecisionesClient,
     registro: RegistroPerformanceService,
     envios: EnviosService,
+    cobertura: CoberturaService,
     preguntas: PreguntasService,
     recomendaciones: RecomendacionesService,
     seguimientos: SeguimientosService,
@@ -111,6 +114,7 @@ export const grafoVentasProvider = {
       decisiones,
       registro,
       envios,
+      cobertura,
       preguntas,
       recomendaciones,
       seguimientos,
