@@ -7,6 +7,9 @@
  * Todo acá es puro (sin base ni red), para poder testearlo directo.
  */
 import type { ProductoEncontrado } from '../../comercio/busqueda.service.js';
+import { condicionesDeSuscripcion, conPeriodo } from '../../comercio/suscripcion-producto.rules.js';
+import { condicionesContratadas, DIAS_LINK_SUSCRIPCION, precioContratado } from '../../comercio/suscripciones-clientes.rules.js';
+import type { SuscripcionConCobros } from '../../comercio/suscripciones-clientes.service.js';
 import type { CategoriaPanorama, ProductoPanorama, ResultadoCatalogo } from '../../comercio/sugerencias.rules.js';
 import type { ListadoVentas, ResumenVentas } from '../../comercio/historico.service.js';
 import type { CotizacionFormasDePago } from '../../comercio/ventas.service.js';
@@ -815,7 +818,12 @@ export function reglasDeEstiloVentas(agent?: Pick<Agent, 'mensajes'>): string {
 }
 
 /** Las categorías del catálogo, para que el modelo sepa de qué va el negocio sin ver los productos. */
-export function bloqueCatalogo(categorias: Array<{ nombre: string; cantidad: number }>, totalProductos: number): string {
+export function bloqueCatalogo(
+  categorias: Array<{ nombre: string; cantidad: number }>,
+  totalProductos: number,
+  suscripciones = 0,
+  cobraSuscripciones = false,
+): string {
   if (totalProductos === 0) {
     return (
       'Catálogo: el negocio todavía no cargó productos. Si te preguntan por algo, decile que por ahora no ' +
@@ -831,7 +839,70 @@ export function bloqueCatalogo(categorias: Array<{ nombre: string; cantidad: num
     (lista ? ` en estas categorías: ${lista}` : '') +
     (categorias.length > MAX_CATEGORIAS_EN_PROMPT ? ' y otras' : '') +
     '. No lo ves entero: buscá con buscar_productos cada vez que hablen de un producto, y usá ver_catalogo ' +
-    'cuando pregunten en general qué tenés.'
+    'cuando pregunten en general qué tenés.' +
+    (suscripciones > 0 ? `\n${reglaSuscripciones(cobraSuscripciones)}` : '')
+  );
+}
+
+/** Cómo se muestra una suscripción y cómo se contrata: con su link si Mercado Pago está conectado; si no, la cierra el equipo. */
+export function reglaSuscripciones(conLink: boolean): string {
+  return `${MOSTRAR_SUSCRIPCIONES} ${conLink ? CONTRATAR_CON_LINK : CONTRATAR_CON_EL_EQUIPO}`;
+}
+
+const MOSTRAR_SUSCRIPCIONES =
+  'Suscripciones (esto está por encima de las reglas para vender): algunos productos son servicios que se cobran cada ' +
+  'cierto tiempo. Si preguntan por planes o cuánto sale uno, buscalo y decile el precio con cada cuánto se cobra, tal cual ' +
+  'viene ("$ 10.000 por mes"), nunca el número solo. Una suscripción no va en crear_pedido ni lleva cuotas ni ' +
+  'descuento, y no le preguntes si quiere algo más ni le digas que se la anotás. Cuando el cliente elige una, hacele antes ' +
+  'las preguntas que traiga.';
+
+const CONTRATAR_CON_LINK =
+  'Después pedile, en un solo mensaje, lo que falte entre su nombre y el email de su cuenta de Mercado Pago (tiene que ser ' +
+  'el de la cuenta con la que va a pagar: con otro no le deja), llamá contratar_suscripcion y mandale el link. Mercado Pago ' +
+  'le cobra solo cada período. Queda activa recién cuando la autoriza en ese link, y ahí le llega la confirmación por este ' +
+  'chat: hasta entonces nunca le digas que ya está contratada, activa o paga. Si ya tiene una y quiere cambiarla por otra, ' +
+  'pasalo con derivar_consulta: no le armes una segunda.';
+
+const CONTRATAR_CON_EL_EQUIPO =
+  'No le ofrezcas un link de pago: llamá derivar_consulta con su id en suscripcionId y lo que contestó en el resumen; después ' +
+  'decile que le escribimos por este chat para activarla. Nunca le digas que ya está contratada, activa o paga.';
+
+const ESTADO_DE_SUSCRIPCION: Record<string, string> = {
+  pendiente: 'todavía no la autorizó',
+  activa: 'activa, ya la autorizó y quedó contratada',
+  pausada: 'en pausa: Mercado Pago no le está cobrando, por ejemplo porque falló el pago; lo resuelve en su cuenta de Mercado Pago',
+};
+
+/** Las suscripciones de este cliente, para que el asistente sepa contestar por ellas y darlas de baja. */
+export function bloqueSuscripciones(suscripciones: SuscripcionConCobros[]): string {
+  const lineas = suscripciones.map((suscripcion) => {
+    const { id, estado, cobros, linkPago, proximoCobroAt, _count } = suscripcion;
+    const hechos = _count.ventas > 0 ? `, ${_count.ventas}${cobros === null ? '' : ` de ${cobros}`} ${_count.ventas === 1 ? 'cobro hecho' : 'cobros hechos'}` : '';
+    const proximo = proximoCobroAt ? `, próximo cobro el ${fechaYHora(proximoCobroAt)}` : '';
+    const link = estado === 'pendiente' && linkPago ? `. Link para autorizarla: ${linkPago}` : '';
+    return (
+      `- [suscripcion ${id}] ${JSON.stringify(suscripcion.nombreProducto)}, ${precioContratado(suscripcion)}: ` +
+      `${ESTADO_DE_SUSCRIPCION[estado] ?? estado}${hechos}${proximo}${link}`
+    );
+  });
+  return (
+    `Suscripciones de este cliente:\n${lineas.join('\n')}\nLas bajas las resolvés vos, no el equipo: si quiere dar una de baja, preguntale si está seguro (no tiene vuelta atrás) y ` +
+    'usá cancelar_suscripcion. No le discutas ni le insistas para que se quede.'
+  );
+}
+
+/** Resultado de contratar_suscripcion. */
+export function formatearSuscripcionCreada(
+  suscripcion: Pick<
+    SuscripcionConCobros,
+    'nombreProducto' | 'precioCentavos' | 'moneda' | 'frecuencia' | 'cobros' | 'diasPrueba' | 'linkPago' | 'emailCliente'
+  >,
+): string {
+  return (
+    `Link para contratar ${JSON.stringify(suscripcion.nombreProducto)}, ${precioContratado(suscripcion)} ` +
+    `(${condicionesDeSuscripcion(condicionesContratadas(suscripcion))}). Mandáselo tal cual: ${suscripcion.linkPago} — vale ` +
+    `${DIAS_LINK_SUSCRIPCION} días. Decile que entre con la cuenta de Mercado Pago de ${suscripcion.emailCliente}, y que apenas ` +
+    'la autorice le confirmamos por acá. Todavía no está contratada ni cobrada.'
   );
 }
 
@@ -987,7 +1058,11 @@ export function formatearResultados(
       ')' +
       (producto.descripcion ? `: ${JSON.stringify(producto.descripcion.slice(0, 200))}` : '');
     return (
-      `${cabecera}\n   - precio: ${precioParaElModelo(producto, producto.moneda)}, ${producto.stock}` +
+      `${cabecera}\n   - precio: ${precioParaElModelo(producto, producto.moneda)}, ${stockVisible(producto)}` +
+      (producto.suscripcion
+        ? `\n   - es una suscripción (${condicionesDeSuscripcion(producto.suscripcion)}): no va en crear_pedido; si la ` +
+          `elige, seguí la regla de Suscripciones con este id`
+        : '') +
       (producto.cuotas ? `\n   - cuotas: ${describirCuotas(producto.cuotas, producto.moneda)}` : '') +
       (producto.preguntas ? `\n   - preguntas al pedirlo: ${producto.preguntas}` : '') +
       (formatoLista && datos
@@ -1037,10 +1112,10 @@ export function formatearResultados(
  * chequeo de precios lo reconozca.
  */
 export function precioParaElModelo(
-  producto: Pick<ProductoEncontrado, 'precioCentavos' | 'precioFinalCentavos' | 'descuento'>,
+  producto: Pick<ProductoEncontrado, 'precioCentavos' | 'precioFinalCentavos' | 'descuento' | 'suscripcion'>,
   moneda: string = 'ARS',
 ): string {
-  if (!producto.descuento) return formatearMonto(producto.precioCentavos, moneda);
+  if (!producto.descuento) return conPeriodo(formatearMonto(producto.precioCentavos, moneda), producto.suscripcion);
   return (
     `${formatearMonto(producto.precioFinalCentavos, moneda)}, antes ${formatearMonto(producto.precioCentavos, moneda)} ` +
     `(${detalleParaElModelo(producto.descuento)}; ahorra ${formatearMonto(producto.descuento.descuentoCentavos, moneda)})`
@@ -1054,14 +1129,19 @@ export function precioParaElModelo(
  */
 type DatosDeProducto = { producto: string; precio: string; stock: string; descripcion: string; categoria: string };
 
+/** Un servicio no tiene stock: pausado se dice "no disponible". */
+function stockVisible(producto: Pick<ProductoEncontrado, 'suscripcion' | 'hayStock' | 'stock'>): string {
+  return producto.suscripcion && !producto.hayStock ? 'no disponible por ahora' : producto.stock;
+}
+
 function datosDeEncontrado(producto: ProductoEncontrado): DatosDeProducto {
   const centavos = producto.descuento ? producto.precioFinalCentavos : producto.precioCentavos;
   return {
     producto: producto.nombre,
     precio:
-      formatearMonto(centavos, producto.moneda ?? 'ARS') +
+      conPeriodo(formatearMonto(centavos, producto.moneda ?? 'ARS'), producto.suscripcion) +
       (producto.descuento ? ` (con ${producto.descuento.etiqueta})` : ''),
-    stock: producto.stock,
+    stock: stockVisible(producto),
     descripcion: producto.descripcion,
     categoria: producto.categoria ?? '',
   };
@@ -1072,7 +1152,7 @@ function datosDePanorama(producto: ProductoPanorama): DatosDeProducto {
   return {
     producto: producto.nombre,
     precio:
-      formatearMonto(producto.precioFinalCentavos, producto.moneda) +
+      conPeriodo(formatearMonto(producto.precioFinalCentavos, producto.moneda), producto.suscripcion) +
       (producto.descuento ? ` (con ${producto.descuento})` : ''),
     stock: describirAPedido(producto.plazoEntregaDias) ?? 'disponible',
     descripcion: producto.descripcion,
@@ -1090,7 +1170,7 @@ function datosDePanorama(producto: ProductoPanorama): DatosDeProducto {
 export function leyendaDeProducto(producto: ProductoPanorama, agent?: Pick<Agent, 'mensajes'>): string {
   const propio = agent ? mensajePropio(agent, 'listadoProductos') : null;
   if (propio) return completarPlantilla(propio, datosDePanorama(producto));
-  const precio = formatearMonto(producto.precioFinalCentavos, producto.moneda);
+  const precio = conPeriodo(formatearMonto(producto.precioFinalCentavos, producto.moneda), producto.suscripcion);
   return (
     `${producto.nombre}\n${precio}` +
     (producto.descuento ? ` (con ${producto.descuento})` : '')
@@ -1109,8 +1189,10 @@ export function leyendaDeEncontrado(producto: ProductoEncontrado, agent?: Pick<A
 function lineaDeProducto(producto: ProductoPanorama, formato: string | null): string {
   if (formato) return `- ${JSON.stringify(completarPlantilla(formato, datosDePanorama(producto)))}`;
   return (
-    `- ${JSON.stringify(producto.nombre)}: ${formatearMonto(producto.precioFinalCentavos, producto.moneda)}` +
-    (producto.descuento ? ` (con ${producto.descuento})` : '')
+    `- ${JSON.stringify(producto.nombre)}: ` +
+    conPeriodo(formatearMonto(producto.precioFinalCentavos, producto.moneda), producto.suscripcion) +
+    (producto.descuento ? ` (con ${producto.descuento})` : '') +
+    (producto.suscripcion ? ` (suscripción: ${condicionesDeSuscripcion(producto.suscripcion)})` : '')
   );
 }
 
@@ -1310,6 +1392,7 @@ function primerNombre(nombre: string | null): string {
 }
 
 function stockADemandaDueno(producto: ProductoEncontrado): string {
+  if (producto.suscripcion) return `suscripción (${producto.hayStock ? 'disponible' : 'pausada'})`;
   const plazo = describirAPedido(producto.plazoEntregaDias) ?? 'sin plazo de entrega cargado';
   const marca = producto.hayStock ? 'marcado disponible' : 'marcado no disponible';
   return `a demanda, ${plazo} (${marca})`;

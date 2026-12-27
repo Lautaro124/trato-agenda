@@ -22,6 +22,7 @@ import { crearNodoTickets, type DepsTickets } from './tickets.node.js';
 export type DepsGrafoSoporte = DepsContextoSoporte &
   DepsTickets & {
     soporte: DepsContextoSoporte['soporte'] & DepsTickets['soporte'];
+    suscripciones?: DepsContextoSoporte['suscripciones'] & DepsTickets['suscripciones'];
     openRouter: OpenRouterClient;
     llm: BaseChatModel;
     checkpointer?: BaseCheckpointSaver;
@@ -40,7 +41,10 @@ export function construirGrafoSoporte(deps: DepsGrafoSoporte) {
       'conversacion',
       crearNodoConversacion({
         llm: deps.llm,
-        herramientas: (_acciones, _esPropietario, contexto) => herramientasDeSoporte((contexto as ContextoSoporte).tipos.length > 0),
+        herramientas: (_acciones, _esPropietario, contexto) => {
+          const { tipos, suscripciones } = contexto as ContextoSoporte;
+          return herramientasDeSoporte(tipos.length > 0, suscripciones.length > 0);
+        },
       }),
     )
     .addNode('tickets', crearNodoTickets(deps))

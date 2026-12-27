@@ -7,11 +7,14 @@ import { ToolMessage, type AIMessage } from '@langchain/core/messages';
 import { Logger } from '@nestjs/common';
 import { telefonoDeJid } from '../../comercio/ventas.rules.js';
 import { avisoConsultaDerivada, avisoTicketAbierto } from '../../notificaciones/avisos.js';
+import type { SuscripcionesClientesService } from '../../comercio/suscripciones-clientes.service.js';
 import type { NotificacionesService } from '../../notificaciones/notificaciones.service.js';
 import { datosDelTicket } from '../../soporte/soporte.rules.js';
 import type { SoporteService } from '../../soporte/soporte.service.js';
 import { imagenEnTextos } from '../imagenes-del-cliente.js';
 import { llamadasDe, type OperacionPendiente } from '../graph/state.js';
+import { darDeBaja, problemaDeBaja } from '../baja-de-suscripcion.js';
+import { ESQUEMA_BAJA, HERRAMIENTA_BAJA } from '../ventas/ventas-tools.js';
 import { esquemaAbrirTicket, esquemaDerivar, HERRAMIENTA_DERIVAR, HERRAMIENTA_TICKET } from './soporte-tools.js';
 import type { EstadoSoporteUpdate, EstadoSoporteValue } from './state.js';
 
@@ -24,6 +27,7 @@ export const TICKET_ABIERTO = 'Ticket abierto.';
 export type DepsTickets = {
   soporte: Pick<SoporteService, 'abrir'>;
   notificaciones: Pick<NotificacionesService, 'avisar' | 'consultaRecienteDe'>;
+  suscripciones?: Pick<SuscripcionesClientesService, 'cancelarDelCliente'>;
 };
 
 /** La foto que mandó el cliente después del último ticket: la de un problema anterior no sirve para el nuevo. */
@@ -120,9 +124,19 @@ export function crearNodoTickets(deps: DepsTickets) {
     return `Listo, le avisé al equipo. ${decile}`;
   }
 
+  async function cancelarSuscripcion(state: EstadoSoporteValue, args: unknown): Promise<string> {
+    const leido = ESQUEMA_BAJA.schema.safeParse(args);
+    if (!leido.success) return 'Falta el id [suscripcion …] o si el cliente lo confirmó.';
+    const problema = problemaDeBaja(state.contexto.suscripciones, leido.data);
+    if (problema) return problema;
+    state.cancelacion?.comprometer();
+    return darDeBaja(deps.suscripciones, state.contexto.conversation.id, leido.data.suscripcionId.trim());
+  }
+
   async function ejecutar(state: EstadoSoporteValue, { nombre, args }: OperacionPendiente): Promise<string> {
     if (nombre === HERRAMIENTA_TICKET) return abrirTicket(state, args);
     if (nombre === HERRAMIENTA_DERIVAR) return derivar(state, args);
+    if (nombre === HERRAMIENTA_BAJA) return cancelarSuscripcion(state, args);
     return `La herramienta ${nombre} no existe.`;
   }
 

@@ -182,6 +182,37 @@ describe('MercadoPagoClient', () => {
     });
   });
 
+  describe('suscripciones de los clientes de un comercio', () => {
+    const RECURRENCIA = { frequency: 1, frequency_type: 'months' as const, transaction_amount: 45_000, currency_id: 'ARS', repetitions: 6 };
+
+    it('la crea pendiente con el token del comercio y el email de quien paga', async () => {
+      vi.mocked(fetch).mockResolvedValue(respuesta({ id: 'pre-1', status: 'pending', init_point: 'https://mp/sub' }));
+      await crearCliente().crearSuscripcionDeCliente('TOKEN', {
+        reason: 'Plan', externalReference: 'sus-1', payerEmail: 'ana@ejemplo.com', backUrl: 'https://wa.me/1', recurrencia: RECURRENCIA,
+      });
+      const pedido = pedidoEnviado();
+      expect(pedido.headers.Authorization).toBe('Bearer TOKEN');
+      expect(pedido.body).toMatchObject({ status: 'pending', payer_email: 'ana@ejemplo.com', external_reference: 'sus-1', auto_recurring: RECURRENCIA });
+    });
+
+    it('un error no repite el cuerpo: puede traer el email del cliente', async () => {
+      vi.mocked(fetch).mockImplementation(async () => new Response('{"message":"ana@ejemplo.com no existe"}', { status: 400 }));
+      const crear = crearCliente().crearSuscripcionDeCliente('TOKEN', {
+        reason: 'Plan', externalReference: 'sus-1', payerEmail: 'ana@ejemplo.com', backUrl: 'https://wa.me/1', recurrencia: RECURRENCIA,
+      });
+      await expect(crear).rejects.toThrow(/^Mercado Pago respondió 400 en \/preapproval$/);
+    });
+
+    it('junta los cobros de todas las páginas y descarta los de otra suscripción', async () => {
+      const cobro = (id: number, preapproval_id = 'pre-1') => ({ id, preapproval_id, payment: { id: id * 10, status: 'approved' } });
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(respuesta({ paging: { total: 3 }, results: [cobro(1), cobro(2, 'ajena')] }))
+        .mockResolvedValueOnce(respuesta({ paging: { total: 3 }, results: [cobro(3)] }));
+      expect((await crearCliente().buscarCobros('TOKEN', 'pre-1')).map(({ id }) => id)).toEqual([1, 3]);
+      expect(String(vi.mocked(fetch).mock.calls[1][0])).toContain('offset=2');
+    });
+  });
+
   describe('OAuth', () => {
     const CREDENCIALES = { MERCADOPAGO_CLIENT_ID: 'app-1', MERCADOPAGO_CLIENT_SECRET: 'secreto' };
 

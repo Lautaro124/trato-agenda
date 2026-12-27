@@ -33,6 +33,8 @@ import { ProductosController } from './productos.controller.js';
 import { MercadoPagoController } from './mercadopago.controller.js';
 import { ProductosService } from './productos.service.js';
 import { SugerenciasService } from './sugerencias.service.js';
+import { SuscripcionesClientesController } from './suscripciones-clientes.controller.js';
+import { SuscripcionesClientesService } from './suscripciones-clientes.service.js';
 import { VentasController } from './ventas.controller.js';
 import { VentasService } from './ventas.service.js';
 import { VisionClient } from './vision.client.js';
@@ -59,6 +61,7 @@ import { VisionClient } from './vision.client.js';
     CuotasPromocionesController,
     PromocionesController,
     VentasController,
+    SuscripcionesClientesController,
     MercadoPagoController,
     CondicionesPagoController,
     AnunciosController,
@@ -74,6 +77,7 @@ import { VisionClient } from './vision.client.js';
     EmbeddingsClient,
     IndexadorService,
     VentasService,
+    SuscripcionesClientesService,
     CuentaMercadoPagoService,
     ConciliacionService,
     HistoricoVentasService,
@@ -101,6 +105,7 @@ import { VisionClient } from './vision.client.js';
     SugerenciasService,
     ProductosService,
     VentasService,
+    SuscripcionesClientesService,
     CuentaMercadoPagoService,
     HistoricoVentasService,
     ImagenesService,

@@ -1,5 +1,4 @@
 /** Qué le falta a cada asistente prendido para poder atender (asistentes.rules.ts dice cuáles están prendidos). */
-import { SOLO_PAGO_UNICO } from '../comercio/suscripcion-producto.rules.js';
 import type { Agent } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { leerTiposTicket } from '../soporte/soporte.rules.js';
@@ -12,9 +11,9 @@ export type AgenteAEvaluar = ConAsistentes & Partial<Pick<Agent, 'tiposEvento'>>
 /** Lo que hay que pedirle a Prisma para usar `asistentesListos`. */
 export const SELECT_LISTOS = { tipoAsistente: true, asistentes: true, asistentePorDefecto: true, tiposEvento: true } as const;
 
-/** Vender necesita al menos un producto activo que se pueda vender (no una suscripción). */
+/** Vender necesita al menos un producto activo; una suscripción alcanza: el asistente la muestra. */
 export async function tieneProductos(prisma: Pick<PrismaService, 'producto'>, userId: string): Promise<boolean> {
-  return (await prisma.producto.count({ where: { userId, activo: true, ...SOLO_PAGO_UNICO }, take: 1 })) > 0;
+  return (await prisma.producto.count({ where: { userId, activo: true }, take: 1 })) > 0;
 }
 
 /** Soporte necesita al menos un tipo de ticket: los carga el dueño, no hay de fábrica. */

@@ -226,6 +226,8 @@ export function EditorProducto({
       if (typeof suscripcionArmada === "string") return suscripcionArmada;
       return {
         ...datos,
+        // Una suscripción no tiene el botón de pausar: si el producto estaba "sin stock", al convertirlo vuelve a mostrarse.
+        disponible: disponible || !yaEsSuscripcion,
         suscripcion: suscripcionArmada,
         moneda: "ARS",
         stock: null,

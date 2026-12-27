@@ -255,8 +255,9 @@ describe.skipIf(!hayBaseDePrueba)('catálogo (Postgres real)', () => {
         }
       });
 
-      it('se filtra y se cuenta aparte, no entra en "sin stock", el asistente no la encuentra y la planilla no la pisa', async () => {
+      it('se filtra y se cuenta aparte, no entra en "sin stock", el asistente la encuentra sin promos y la planilla no la pisa', async () => {
         const creado = await productos.crear(dueno.id, { ...dto, disponible: false, suscripcion });
+        const promo = await prisma.descuento.create({ data: { userId: dueno.id, tipo: 'porcentaje', valor: 20 } });
         await indexador.esperar();
         await indexador.pasada();
         try {
@@ -268,13 +269,15 @@ describe.skipIf(!hayBaseDePrueba)('catálogo (Postgres real)', () => {
           expect(await productos.resumen(dueno.id)).toMatchObject({ suscripciones: 1, sinStock: 2 });
 
           for (const consulta of ['PILA-SUS', 'clases de pilates', 'pilatez']) {
-            expect((await busqueda.buscar(dueno.id, consulta)).map((producto) => producto.codigo)).not.toContain('PILA-SUS');
+            const encontrada = (await busqueda.buscar(dueno.id, consulta)).find((producto) => producto.codigo === 'PILA-SUS');
+            expect(encontrada).toMatchObject({ suscripcion, precioFinalCentavos: 4_500_000, descuento: null, cuotas: null, hayStock: false });
           }
 
           const resumen = await productos.importar(dueno.id, [{ codigo: 'PILA-SUS', nombre: 'Pilates', precio: '10', stock: '4' }], true);
           expect(resumen).toMatchObject({ nuevos: 0, actualizados: 0, totalErrores: 1 });
           expect(await productos.obtener(dueno.id, creado.id)).toMatchObject({ suscripcion, stock: null, precioCentavos: 4_500_000 });
         } finally {
+          await prisma.descuento.delete({ where: { id: promo.id } });
           await productos.eliminar(dueno.id, creado.id);
         }
         // Dada de baja, la planilla la trae de vuelta como un producto común.

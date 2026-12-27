@@ -36,7 +36,7 @@ export function SeccionMercadoPago() {
   const desconectar = async () => {
     const confirmado = await confirmar({
       titulo: "¿Desconectar Mercado Pago?",
-      texto: "El asistente deja de mandar links de pago. Podés volver a conectarlo cuando quieras.",
+      texto: "El asistente deja de mandar links de pago. Las suscripciones que tus clientes ya contrataron se siguen cobrando en tu cuenta de Mercado Pago: si no querés, cancelalas antes desde Tratos. Podés volver a conectarlo cuando quieras.",
       confirmar: "Desconectar",
       cancelar: "Mantener",
       tono: "cuidado",

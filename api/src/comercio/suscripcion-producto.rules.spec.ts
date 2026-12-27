@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { COBROS_MAX, DIAS_PRUEBA_MAX, leerSuscripcion, normalizarSuscripcion, problemaDeSuscripcion } from './suscripcion-producto.rules.js';
+import {
+  COBROS_MAX,
+  condicionesDeSuscripcion,
+  conPeriodo,
+  DIAS_PRUEBA_MAX,
+  leerSuscripcion,
+  normalizarSuscripcion,
+  problemaDeSuscripcion,
+} from './suscripcion-producto.rules.js';
 
 const PRODUCTO = {
   moneda: 'ARS' as const,
@@ -63,4 +71,20 @@ describe('problemaDeSuscripcion', () => {
 it('un dato roto se lee como suscripción, nunca como pago único', () => {
   expect(leerSuscripcion({ frecuencia: 'rara' })).toEqual({ frecuencia: 'mensual', cobros: null, diasPrueba: null });
   expect(leerSuscripcion(null)).toBeNull();
+});
+
+describe('cómo se le dice al cliente', () => {
+  it('el precio lleva cada cuánto se cobra; el de pago único va solo', () => {
+    expect(conPeriodo('$ 45.000', { frecuencia: 'mensual', cobros: null, diasPrueba: null })).toBe('$ 45.000 por mes');
+    expect(conPeriodo('$ 45.000', { frecuencia: 'trimestral', cobros: null, diasPrueba: null })).toBe('$ 45.000 cada 3 meses');
+    expect(conPeriodo('$ 45.000', null)).toBe('$ 45.000');
+  });
+
+  it('las condiciones dicen la prueba gratis y hasta cuándo se cobra', () => {
+    expect(condicionesDeSuscripcion({ frecuencia: 'mensual', cobros: null, diasPrueba: null })).toBe('hasta que la cancele');
+    expect(condicionesDeSuscripcion({ frecuencia: 'mensual', cobros: 12, diasPrueba: 7 })).toBe(
+      '7 días gratis antes del primer cobro, 12 cobros en total',
+    );
+    expect(condicionesDeSuscripcion({ frecuencia: 'anual', cobros: 1, diasPrueba: 1 })).toBe('1 día gratis antes del primer cobro, 1 cobro en total');
+  });
 });

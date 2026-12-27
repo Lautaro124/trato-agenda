@@ -150,6 +150,7 @@ function crearVentas() {
     pedidosDeConversacion: vi.fn().mockResolvedValue([]),
     cancelarUltimoPendiente: vi.fn().mockResolvedValue(null),
     cotizarFormasDePago: vi.fn(),
+    suscripcionParaContratar: vi.fn().mockResolvedValue(null),
   };
 }
 
@@ -200,6 +201,7 @@ function correr(
     envios?: { resolver: Mock };
     preguntas?: { imagenesParaEnviar: Mock; pasarAPersona?: Mock; etiquetarChat?: Mock };
     recomendaciones?: { consultar: Mock };
+    suscripciones?: { contratar: Mock; cancelarDelCliente: Mock; vivasDeConversacion: Mock };
   },
   esPropietario = false,
   mensajes: BaseMessage[] = [new HumanMessage('¿tenés mates?')],
@@ -1586,6 +1588,141 @@ describe('grafo de ventas', () => {
       });
       expect(notificaciones.avisar).not.toHaveBeenCalled();
       expect(toolMessages(resultado.messages)[0].content).toContain('no lo vuelvo a molestar');
+    });
+
+    const PLAN: ProductoEncontrado = {
+      ...MATE,
+      productoId: 'p-100',
+      codigo: 'PLAN-100',
+      nombre: 'Internet 100 GB',
+      precioCentavos: 4_500_000,
+      precioFinalCentavos: 4_500_000,
+      stock: 'disponible',
+      unidades: null,
+      suscripcion: { frecuencia: 'mensual', cobros: null, diasPrueba: null },
+    };
+
+    it('una suscripción elegida le llega al dueño con su plan, aunque ese chat ya haya derivado una consulta', async () => {
+      const notificaciones = crearNotificaciones();
+      notificaciones.consultaRecienteDe.mockImplementation(async (_: string, clave: string) => clave === 'conv-1');
+      const ventas = crearVentas();
+      ventas.suscripcionParaContratar.mockResolvedValue({ id: 'p-100', nombre: 'Internet 100 GB', precio: '$ 45.000 por mes' });
+      const resultado = await correr({
+        prisma: crearPrisma(),
+        llm: crearModelo([
+          llamada('buscar_productos', { consulta: '100 GB' }),
+          llamada('derivar_consulta', { resumen: 'Quiere el de 100 GB', suscripcionId: 'p-100' }),
+          new AIMessage('El de 100 GB sale $ 45.000 por mes. Te escribimos por acá para activarlo.'),
+        ]),
+        busqueda: { buscar: vi.fn().mockResolvedValue([PLAN]) },
+        notificaciones,
+        ventas,
+      });
+
+      expect(ventas.suscripcionParaContratar).toHaveBeenCalledWith('user-1', 'p-100');
+      expect(notificaciones.avisar).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({
+          titulo: 'Un cliente quiere Internet 100 GB',
+          cuerpo: expect.stringContaining('quiere contratar Internet 100 GB ($ 45.000 por mes)'),
+          clave: 'consulta:conv-1:p-100',
+        }),
+      );
+      const [busqueda, derivada] = toolMessages(resultado.messages).map((mensaje) => String(mensaje.content));
+      expect(busqueda).toContain('precio: $ 45.000 por mes, disponible');
+      expect(busqueda).toContain('es una suscripción (hasta que la cancele)');
+      expect(derivada).toContain('Todavía no está contratada');
+      expect(resultado.messages.at(-1)?.content).toContain('$ 45.000 por mes');
+    });
+
+    const CONTRATADA = {
+      id: 's-1', nombreProducto: 'Internet 100 GB', precioCentavos: 4_500_000, moneda: 'ARS', frecuencia: 'mensual', cobros: null,
+      diasPrueba: null, estado: 'activa', linkPago: 'https://mp/sub/1', emailCliente: 'ana@ejemplo.com', proximoCobroAt: null, _count: { ventas: 1 },
+    };
+    const crearSuscripciones = (vivas: unknown[] = []) => ({
+      contratar: vi.fn().mockResolvedValue(CONTRATADA),
+      cancelarDelCliente: vi.fn().mockResolvedValue(CONTRATADA),
+      vivasDeConversacion: vi.fn().mockResolvedValue(vivas),
+    });
+    const contratar = (args: Record<string, unknown> = {}) =>
+      llamada('contratar_suscripcion', { suscripcionId: 'p-100', nombreCliente: 'Ana Paz', email: 'ana@ejemplo.com', ...args });
+    const conPlan = (respuestas: BaseMessage[], suscripciones: ReturnType<typeof crearSuscripciones>, mensaje: string, mpConectado = true) =>
+      correr(
+        {
+          prisma: crearPrisma({ mpConectado }),
+          llm: crearModelo([llamada('buscar_productos', { consulta: '100 GB' }), ...respuestas]),
+          busqueda: { buscar: vi.fn().mockResolvedValue([PLAN]) },
+          suscripciones,
+        },
+        false,
+        [new HumanMessage(mensaje)],
+      );
+
+    it('contrata con el email que escribió el cliente y le pasa el link', async () => {
+      const suscripciones = crearSuscripciones();
+      const resultado = await conPlan([contratar(), new AIMessage('Entrá acá: https://mp/sub/1')], suscripciones, 'Soy Ana Paz, mi mail es Ana@Ejemplo.com.');
+      expect(suscripciones.contratar).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'user-1', conversationId: 'conv-1', productoId: 'p-100', email: 'ana@ejemplo.com', dePrueba: false }),
+      );
+      const texto = String(resultadoDe(resultado.messages, 'contratar_suscripcion').content);
+      expect(texto).toContain('https://mp/sub/1');
+      expect(texto).toContain('Todavía no está contratada');
+    });
+
+    it('no contrata con un email que el cliente no escribió, ni una suscripción que no se buscó', async () => {
+      const suscripciones = crearSuscripciones();
+      const inventado = await conPlan([contratar(), new AIMessage('¿Me pasás tu mail?')], suscripciones, 'Soy Ana Paz, otraana@ejemplo.com');
+      expect(resultadoDe(inventado.messages, 'contratar_suscripcion').content).toContain('Falta el email');
+      const ajena = await conPlan([contratar({ suscripcionId: 'p-ajeno' }), new AIMessage('.')], suscripciones, 'ana@ejemplo.com');
+      expect(resultadoDe(ajena.messages, 'contratar_suscripcion').content).toContain('búsqueda');
+      expect(suscripciones.contratar).not.toHaveBeenCalled();
+    });
+
+    it('sin Mercado Pago conectado no se puede contratar por el chat', async () => {
+      const suscripciones = crearSuscripciones();
+      await conPlan([contratar(), new AIMessage('.')], suscripciones, 'ana@ejemplo.com', false);
+      expect(suscripciones.contratar).not.toHaveBeenCalled();
+    });
+
+    it('da de baja sólo una de este cliente y después de que confirme', async () => {
+      const suscripciones = crearSuscripciones([CONTRATADA]);
+      const baja = (suscripcionId: string, confirmada: boolean) => llamada('cancelar_suscripcion', { suscripcionId, confirmada });
+      const sinConfirmar = await conPlan([baja('s-1', false), new AIMessage('¿Seguro?')], suscripciones, 'dame de baja');
+      expect(resultadoDe(sinConfirmar.messages, 'cancelar_suscripcion').content).toContain('Antes preguntale');
+      const ajena = await conPlan([baja('s-2', true), new AIMessage('.')], suscripciones, 'sí');
+      expect(resultadoDe(ajena.messages, 'cancelar_suscripcion').content).toContain('no tiene esa suscripción');
+      expect(suscripciones.cancelarDelCliente).not.toHaveBeenCalled();
+      const hecha = await conPlan([baja('s-1', true), new AIMessage('Listo, quedó dada de baja.')], suscripciones, 'sí, estoy seguro');
+      expect(suscripciones.cancelarDelCliente).toHaveBeenCalledWith('conv-1', 's-1');
+      expect(resultadoDe(hecha.messages, 'cancelar_suscripcion').content).toContain('no le cobra más');
+    });
+
+    it('no acepta una suscripción que no salió de una búsqueda, ni avisa por un producto de pago único', async () => {
+      const notificaciones = crearNotificaciones();
+      const ventas = crearVentas();
+      const inventada = await correr({
+        prisma: crearPrisma(),
+        llm: crearModelo([llamada('derivar_consulta', { resumen: 'La quiere', suscripcionId: 'p-ajeno' }), new AIMessage('.')]),
+        busqueda: { buscar: vi.fn() },
+        notificaciones,
+        ventas,
+      });
+      expect(toolMessages(inventada.messages)[0].content).toContain('no salió de ninguna búsqueda');
+      expect(ventas.suscripcionParaContratar).not.toHaveBeenCalled();
+
+      const pagoUnico = await correr({
+        prisma: crearPrisma(),
+        llm: crearModelo([
+          llamada('buscar_productos', { consulta: 'mate' }),
+          llamada('derivar_consulta', { resumen: 'Lo quiere', suscripcionId: 'p-1' }),
+          new AIMessage('.'),
+        ]),
+        busqueda: { buscar: vi.fn().mockResolvedValue([MATE]) },
+        notificaciones,
+        ventas,
+      });
+      expect(toolMessages(pagoUnico.messages)[1].content).toContain('no es una suscripción activa');
+      expect(notificaciones.avisar).not.toHaveBeenCalled();
     });
   });
 

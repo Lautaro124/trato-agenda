@@ -179,10 +179,14 @@ export const ESQUEMAS_VENTAS: Record<AccionVentasId, EsquemaHerramienta> = {
     name: 'derivar_consulta',
     description:
       'Le pasa al equipo del negocio una consulta que vos no podés responder (un producto que no está en el ' +
-      'catálogo, envíos, formas de pago, un reclamo). Después decile al cliente que en un rato le escribimos por ' +
+      'catálogo, envíos, formas de pago, un reclamo) o la suscripción que quiere contratar, si no se la podés cobrar vos. Después decile al cliente que en un rato le escribimos por ' +
       'este chat. No la uses para cosas que no tienen que ver con el negocio: esas se rechazan.',
     schema: z.object({
       resumen: z.string().describe('Qué necesita el cliente, en una o dos frases, sin datos que no te dio.'),
+      suscripcionId: z
+        .string()
+        .optional()
+        .describe('Sólo si el cliente ya eligió contratar una suscripción: su id [producto …] de una búsqueda de esta charla.'),
     }),
   },
   cancelar_pedido: {
@@ -440,6 +444,33 @@ const ACCIONES_CON_LA_BUSQUEDA: AccionVentasId[] = [
   'enviar_imagen_producto',
 ];
 
+/** Contratar y dar de baja una suscripción: dependen de Mercado Pago y de lo que tenga el cliente, no de `allowedActions`. */
+export const HERRAMIENTA_CONTRATAR = 'contratar_suscripcion';
+export const HERRAMIENTA_BAJA = 'cancelar_suscripcion';
+
+export const ESQUEMA_CONTRATAR: EsquemaHerramienta = {
+  name: HERRAMIENTA_CONTRATAR,
+  description:
+    'Arma el link de Mercado Pago para que el cliente contrate una suscripción. Usala cuando ya eligió cuál quiere y ' +
+    'te dio su nombre y el email de su cuenta de Mercado Pago. No la uses para productos de pago único: esos van en crear_pedido.',
+  schema: z.object({
+    suscripcionId: z.string().describe('El id [producto …] de la suscripción, de una búsqueda de esta charla.'),
+    nombreCliente: z.string().describe('El nombre de quien la contrata, como te lo dijo.'),
+    email: z.string().describe('El email de su cuenta de Mercado Pago, tal cual lo escribió en el chat. Si no lo dio, pedíselo: no lo inventes.'),
+  }),
+};
+
+export const ESQUEMA_BAJA = {
+  name: HERRAMIENTA_BAJA,
+  description:
+    'Da de baja una suscripción de este cliente: Mercado Pago no le cobra más. No tiene vuelta atrás. Sólo si lo pide ' +
+    'él, y después de que te confirme cuál.',
+  schema: z.object({
+    suscripcionId: z.string().describe('El id [suscripcion …] que figura en las suscripciones de este cliente.'),
+    confirmada: z.boolean().describe('true sólo si le preguntaste si está seguro y te dijo que sí.'),
+  }),
+} satisfies EsquemaHerramienta;
+
 /**
  * Las acciones de ventas que tiene un agente. `ver_catalogo`, `ver_descuentos`,
  * `ver_formas_de_pago` y `enviar_imagen_producto` llegaron después de que se crearan los primeros
@@ -460,7 +491,7 @@ export function accionesDeVentas(allowedActions: string[]): AccionVentasId[] {
  * envíos si el módulo está activo, la de imágenes de preguntas si hay, la de
  * respuestas si alguna tiene algo definido, la de
  * recomendaciones si hay alguna activa, las de seguimiento si la cuenta lo
- * activó, y las
+ * activó, las de suscripciones si las puede cobrar o el cliente tiene alguna, y las
  * del dueño si corresponde.
  */
 export function herramientasDeVentas(
@@ -474,6 +505,7 @@ export function herramientasDeVentas(
   const conReacciones = (contexto as { preguntasConReaccion?: unknown } | undefined)?.preguntasConReaccion === true;
   const conRecomendaciones = (contexto as { recomendacionesActivas?: unknown } | undefined)?.recomendacionesActivas === true;
   const conSeguimiento = (contexto as { seguimientoActivo?: unknown } | undefined)?.seguimientoActivo === true;
+  const { cobraSuscripciones, suscripcionesDelChat } = (contexto ?? {}) as { cobraSuscripciones?: unknown; suscripcionesDelChat?: unknown };
   const vende = accionesDeVentas(allowedActions).includes('crear_pedido');
   return [
     ...accionesDeVentas(allowedActions).map((id) => ESQUEMAS_VENTAS[id]),
@@ -482,6 +514,8 @@ export function herramientasDeVentas(
     ...(conReacciones ? [ESQUEMA_RESPUESTA] : []),
     ...(conRecomendaciones ? [ESQUEMA_RECOMENDACION] : []),
     ...(conSeguimiento ? [ESQUEMA_SEGUIMIENTO, ESQUEMA_CANCELAR_SEGUIMIENTO] : []),
+    ...(cobraSuscripciones === true ? [ESQUEMA_CONTRATAR] : []),
+    ...(Array.isArray(suscripcionesDelChat) && suscripcionesDelChat.length > 0 ? [ESQUEMA_BAJA] : []),
     ...(esPropietario ? Object.values(ESQUEMAS_PROPIETARIO_VENTAS) : []),
   ];
 }

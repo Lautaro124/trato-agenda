@@ -15,7 +15,8 @@ import {
   type PagoMp,
   type Preferencia,
 } from '../subscription/mercadopago.client.js';
-import { describirStock, hayStock, monedaDe, stockBajo, type Moneda } from './catalogo.rules.js';
+import { conPeriodo, leerSuscripcion, SOLO_SUSCRIPCIONES } from './suscripcion-producto.rules.js';
+import { describirStock, formatearMonto, hayStock, monedaDe, stockBajo, type Moneda } from './catalogo.rules.js';
 import {
   LARGO_MAX_ETIQUETA,
   LARGO_MAX_VALOR,
@@ -238,7 +239,7 @@ function rechazarSuscripciones(productos: Array<{ nombre: string; suscripcion: u
   const una = productos.find((producto) => producto.suscripcion !== null);
   if (!una) return;
   throw new PedidoRechazadoError(
-    `${JSON.stringify(una.nombre)} se cobra por suscripción y todavía no se puede vender en un pedido.`,
+    `${JSON.stringify(una.nombre)} se cobra por suscripción y no se puede vender en un pedido.`,
   );
 }
 
@@ -443,6 +444,17 @@ export class VentasService {
     };
   }
 
+  /** La suscripción activa que quiere contratar un cliente, con su precio; null si no es una de esta cuenta. */
+  async suscripcionParaContratar(userId: string, id: string): Promise<{ id: string; nombre: string; precio: string } | null> {
+    const producto = await this.prisma.producto.findFirst({
+      where: { id, userId, activo: true, ...SOLO_SUSCRIPCIONES },
+      select: { id: true, nombre: true, precioCentavos: true, suscripcion: true },
+    });
+    if (!producto) return null;
+    const precio = conPeriodo(formatearMonto(producto.precioCentavos, 'ARS'), leerSuscripcion(producto.suscripcion));
+    return { id: producto.id, nombre: producto.nombre, precio };
+  }
+
   /** La moneda de los productos pedidos (sin bloquear); con dos distintas, rechaza. */
   private async monedaDelPedido(userId: string, productoIds: string[]): Promise<Moneda> {
     const productos = await this.prisma.producto.findMany({
@@ -607,10 +619,10 @@ export class VentasService {
     return this.prisma.venta.findFirst({ where: { id: ventaId, userId }, include: { items: true } });
   }
 
-  /** Los pedidos más recientes de una conversación, para `consultar_pedido`. */
+  /** Los pedidos más recientes de una conversación, para `consultar_pedido`. Los cobros de una suscripción no son pedidos. */
   pedidosDeConversacion(conversationId: string, limite = 3): Promise<VentaConItems[]> {
     return this.prisma.venta.findMany({
-      where: { conversationId },
+      where: { conversationId, suscripcionClienteId: null },
       include: { items: true },
       orderBy: { createdAt: 'desc' },
       take: limite,

@@ -182,3 +182,20 @@ describe('SugerenciasService.descuentosVigentes', () => {
     expect(vigentes.productos).toMatchObject([{ nombre: 'Producto mate', precioFinalCentavos: 800, precioListaCentavos: 1000 }]);
   });
 });
+
+describe('suscripciones en el catálogo', () => {
+  const promo = { id: 'd-1', productoId: null, categoria: null, nombre: null, tipo: 'porcentaje', valor: 20, desde: null, hasta: null, activo: true };
+  const plan = { ...fila('plan', null, 4_500_000, null), suscripcion: { frecuencia: 'mensual' } };
+
+  it('se listan con su frecuencia y sin la promo de todo el catálogo', async () => {
+    const { servicio } = crear([plan, fila('mate', null, 1000)], { descuentos: [promo] });
+    const [suscripcion, mate] = await servicio.panorama('user-1');
+    expect(suscripcion).toMatchObject({ precioFinalCentavos: 4_500_000, descuento: null, suscripcion: { frecuencia: 'mensual' } });
+    expect(mate).toMatchObject({ precioFinalCentavos: 800, suscripcion: null });
+  });
+
+  it('con sólo suscripciones, no hay descuentos para ofrecer', async () => {
+    const { servicio } = crear([plan], { descuentos: [promo] });
+    expect(await servicio.descuentosVigentes('user-1')).toMatchObject({ productos: [] });
+  });
+});

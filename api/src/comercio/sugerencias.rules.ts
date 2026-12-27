@@ -12,6 +12,7 @@
  *   MAX_PRODUCTOS_LISTADO y se avisa que hay más.
  */
 import { normalizarTexto } from './catalogo.rules.js';
+import type { SuscripcionProducto } from './suscripcion-producto.rules.js';
 import { tapadorDeNombre, taparDatos } from './tapar-datos.js';
 
 /** Hasta cuántos productos con stock se listan enteros. */
@@ -45,6 +46,8 @@ export type ProductoPanorama = {
   descuento?: string | null;
   /** A demanda: en cuántos días se entrega; null o ausente = tiene stock o no lo dijo. */
   plazoEntregaDias?: number | null;
+  /** Si se cobra por suscripción, cada cuánto: el precio es el de cada cobro. */
+  suscripcion?: SuscripcionProducto | null;
 };
 
 export type CategoriaPanorama = { nombre: string; cantidad: number };

@@ -4,9 +4,9 @@
  * precio es `precioCentavos`, el de cada cobro. Funciones puras; la web tiene
  * el espejo en `web/src/lib/suscripcion-producto.ts`.
  *
- * Todavía no se cobra ni la ofrece el asistente: hasta que exista el link de
- * suscripción, venderla como un pedido la cobraría una sola vez. Por eso todo
- * lo que vende filtra con `SOLO_PAGO_UNICO` y crear un pedido la rechaza.
+ * No va en un pedido: su link de pago la cobraría una sola vez, y por eso
+ * crear uno la rechaza. El cliente la contrata con su propio link
+ * (suscripciones-clientes.service.ts).
  */
 import { Prisma } from '../generated/prisma/client.js';
 import type { Moneda } from './catalogo.rules.js';
@@ -25,6 +25,27 @@ export type SuscripcionProducto = {
   /** Días gratis antes del primer cobro; null = se cobra al suscribirse. */
   diasPrueba: number | null;
 };
+
+/** "por mes", "cada 3 meses": lo que acompaña al precio de cada cobro. */
+const PERIODO: Record<FrecuenciaSuscripcion, string> = {
+  semanal: 'por semana',
+  quincenal: 'por quincena',
+  mensual: 'por mes',
+  trimestral: 'cada 3 meses',
+  semestral: 'cada 6 meses',
+  anual: 'por año',
+};
+
+/** El precio ya escrito, con cada cuánto se cobra: "$ 45.000 por mes". Sin suscripción, el precio solo. */
+export function conPeriodo(precio: string, suscripcion: SuscripcionProducto | null | undefined): string {
+  return suscripcion ? `${precio} ${PERIODO[suscripcion.frecuencia]}` : precio;
+}
+
+/** "7 días gratis antes del primer cobro, hasta que la cancele", "12 cobros en total". */
+export function condicionesDeSuscripcion({ cobros, diasPrueba }: SuscripcionProducto): string {
+  const prueba = diasPrueba === null ? '' : `${diasPrueba} ${diasPrueba === 1 ? 'día' : 'días'} gratis antes del primer cobro, `;
+  return prueba + (cobros === null ? 'hasta que la cancele' : cobros === 1 ? '1 cobro en total' : `${cobros} cobros en total`);
+}
 
 /** Filtro de los productos que se pueden vender en un pedido: los que no son suscripciones. */
 export const SOLO_PAGO_UNICO = { suscripcion: { equals: Prisma.DbNull } } satisfies Prisma.ProductoWhereInput;

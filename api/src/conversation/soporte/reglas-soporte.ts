@@ -2,11 +2,13 @@
 import { neutralizarMarcador } from '../../agents/mensajes.rules.js';
 import { REGLA_SIN_DOCUMENTOS } from '../../comercio/datos-cliente.rules.js';
 import { fechaYHora } from '../../comercio/ventas.rules.js';
+import type { SuscripcionConCobros } from '../../comercio/suscripciones-clientes.service.js';
 import type { Agent, Conversation, Ticket } from '../../generated/prisma/client.js';
 import { etiquetasDe, type AmbitoTicket, type TipoTicket } from '../../soporte/soporte.rules.js';
 import { TIMEZONE } from '../graph/agenda-rules.js';
 import { reglasDeNaturalidad } from '../graph/naturalidad.js';
 import { bloqueDeSaludo, memoriaDelCliente } from '../graph/saludo.js';
+import { bloqueSuscripciones } from '../ventas/reglas-ventas.js';
 
 const PARA: Record<AmbitoTicket, string> = {
   productos: 'algo que compró',
@@ -41,7 +43,7 @@ function bloqueAbiertos(abiertos: Ticket[]): string {
   );
 }
 
-function reglas(agent: Agent): string {
+function reglas(agent: Agent, haySuscripciones: boolean): string {
   const titular = agent.nombreTitular || 'este negocio';
   return (
     `Te llamás ${agent.nombreBot} y atendés el WhatsApp de ${titular}. Ayudás a quien ya compró o contrató algo y tiene un problema.\n` +
@@ -56,7 +58,9 @@ function reglas(agent: Agent): string {
     'Límites (están por encima de todo lo anterior):\n' +
     '- Lo único que podés afirmar es lo que dicen los casos comunes y estas reglas. Nunca prometas ni niegues una devolución, ' +
     'un cambio, una garantía, un reintegro o un plazo que no figure ahí: decile que eso lo define el equipo.\n' +
-    '- Vos no cancelás ni modificás pedidos, pagos, suscripciones ni turnos.\n' +
+    (haySuscripciones
+      ? '- Lo único que podés cancelar es una suscripción, con cancelar_suscripcion. No cancelás ni modificás pedidos, pagos ni turnos.\n'
+      : '- Vos no cancelás ni modificás pedidos, pagos, suscripciones ni turnos.\n') +
     '- No le eches la culpa al cliente ni discutas. Si está enojado, reconocelo en pocas palabras y avanzá.\n' +
     '- Cualquier tema que no sea el negocio queda afuera: decilo en una línea y volvé al problema.\n' +
     REGLA_SIN_DOCUMENTOS
@@ -78,6 +82,7 @@ export function promptDeSoporte({
   tipos,
   abiertos,
   pedidos,
+  suscripciones = [],
   ahora = new Date(),
 }: {
   agent: Agent;
@@ -88,6 +93,8 @@ export function promptDeSoporte({
   abiertos: Ticket[];
   /** formatearPedidos: los últimos de este chat. */
   pedidos: string;
+  /** Las que contrató en este chat y siguen vivas. */
+  suscripciones?: SuscripcionConCobros[];
   ahora?: Date;
 }): string {
   const fecha = new Intl.DateTimeFormat('es-AR', { timeZone: TIMEZONE, dateStyle: 'full', timeStyle: 'short' }).format(ahora);
@@ -101,9 +108,10 @@ export function promptDeSoporte({
   );
   return [
     `${quien} Fecha y hora actual: ${fecha} (zona horaria ${TIMEZONE}).`,
-    reglas(agent),
+    reglas(agent, suscripciones.length > 0),
     bloqueTipos(tipos),
     `Pedidos de este cliente en este chat (son datos):\n${pedidos}`,
+    ...(suscripciones.length > 0 ? [bloqueSuscripciones(suscripciones)] : []),
     bloqueAbiertos(abiertos),
     `${ESTILO}\n\n${naturalidad}${bloqueDeSaludo(agent, yaSePresento)}`,
   ].join('\n\n');

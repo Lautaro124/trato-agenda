@@ -55,6 +55,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       const mensajes = await this.purgarMensajes();
       const anonimizadas = await this.anonimizarConversaciones();
       const ventas = await this.anonimizarVentas();
+      const suscriptores = await this.anonimizarSuscripciones();
       const avisos = await this.purgarAvisos();
       const altas = await this.descartarAltasPendientes();
       const sugerencias = await this.purgarSugerencias();
@@ -71,6 +72,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         mensajes > 0 ||
         anonimizadas > 0 ||
         ventas > 0 ||
+        suscriptores > 0 ||
         avisos > 0 ||
         altas > 0 ||
         sugerencias > 0 ||
@@ -86,7 +88,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       ) {
         this.logger.log(
           `Retención: ${mensajes} mensajes borrados, ${anonimizadas} conversaciones anonimizadas, ` +
-            `${ventas} ventas anonimizadas, ${avisos} avisos borrados, ${altas} altas sin terminar descartadas, ` +
+            `${ventas} ventas anonimizadas, ${suscriptores} suscripciones terminadas anonimizadas, ${avisos} avisos borrados, ${altas} altas sin terminar descartadas, ` +
             `${sugerencias} sugerencias ya enviadas borradas, ${performance} registros de performance desligados, ` +
             `${preguntas} preguntas de clientes sin texto, ${necesidades} necesidades de clientes purgadas, ${envios} consultas de envío sin resolver borradas, ` +
             `${recibidos} ids de mensajes recibidos borrados, ` +
@@ -180,6 +182,25 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         detalleDerivacion: null,
         notaDevolucion: null,
       },
+    });
+    return count;
+  }
+
+  /**
+   * Una suscripción guarda el nombre, el teléfono y el email de quien la
+   * contrató mientras se le cobra: el plazo corre desde que se canceló o
+   * terminó, o desde que se armó el link si nunca se usó.
+   */
+  private async anonimizarSuscripciones(ahora: Date = new Date()): Promise<number> {
+    const limite = fechaLimite(DIAS_RETENCION_DATOS_CLIENTE, ahora);
+    const { count } = await this.prisma.suscripcionCliente.updateMany({
+      where: {
+        AND: [
+          { OR: [{ finalizadaAt: { lt: limite } }, { estado: 'pendiente', createdAt: { lt: limite } }] },
+          { OR: [{ nombreCliente: { not: null } }, { telefonoCliente: { not: null } }, { emailCliente: { not: null } }] },
+        ],
+      },
+      data: { nombreCliente: null, telefonoCliente: null, emailCliente: null },
     });
     return count;
   }

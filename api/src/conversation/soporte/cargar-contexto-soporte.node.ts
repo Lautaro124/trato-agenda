@@ -1,3 +1,4 @@
+import type { SuscripcionesClientesService } from '../../comercio/suscripciones-clientes.service.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
 import type { RegistroPerformanceService } from '../../performance/registro.service.js';
 import type { SoporteService } from '../../soporte/soporte.service.js';
@@ -14,6 +15,8 @@ import type { EstadoSoporteUpdate, EstadoSoporteValue } from './state.js';
 export type DepsContextoSoporte = {
   prisma: PrismaService;
   soporte: Pick<SoporteService, 'tipos' | 'abiertosDe'>;
+  /** Las suscripciones que contrató por el chat. */
+  suscripciones?: Pick<SuscripcionesClientesService, 'vivasDeConversacion'>;
   /** Las métricas de Rendimiento. */
   registro?: Pick<RegistroPerformanceService, 'tocarSoporte'>;
   /** Hasta cuánto para atrás ve el modelo el historial (HISTORIAL_IA_VENTANA). Por defecto, 14 días. */
@@ -35,16 +38,17 @@ export function crearNodoCargarContextoSoporte(deps: DepsContextoSoporte) {
     // Mismo criterio que los otros: con historial fuera de la ventana, tampoco el resumen.
     const conversation = historial.hayHistorialOculto ? { ...guardada, resumen: null } : guardada;
 
-    const [tipos, abiertos, pedidos, devolucion] = await Promise.all([
+    const [tipos, abiertos, pedidos, devolucion, suscripciones] = await Promise.all([
       deps.soporte.tipos(userId),
       deps.soporte.abiertosDe(conversation.id),
       deps.prisma.venta.findMany({
-        where: { conversationId: conversation.id },
+        where: { conversationId: conversation.id, suscripcionClienteId: null },
         include: { items: true },
         orderBy: { createdAt: 'desc' },
         take: 5,
       }),
       ultimaAtencionHumana(deps.prisma, guardada, new Date(Date.now() - ventanaMs)),
+      deps.suscripciones?.vivasDeConversacion(conversation.id) ?? [],
     ]);
     // Con un ticket abierto ya se sabe por qué escribe.
     const preguntasDeInicio = abiertos.length > 0 ? [] : await cargarPreguntasDeInicio(deps.prisma, agent, state.messages, state.equipo);
@@ -56,6 +60,7 @@ export function crearNodoCargarContextoSoporte(deps: DepsContextoSoporte) {
       tipos,
       abiertos,
       pedidos: formatearPedidos(pedidos),
+      suscripciones,
     });
     const atencionHumana = bloqueAtencionHumana(devolucion);
 
@@ -66,6 +71,7 @@ export function crearNodoCargarContextoSoporte(deps: DepsContextoSoporte) {
         conversation,
         tipos,
         abiertos,
+        suscripciones,
         preguntasDeInicio,
         bloqueSistema:
           prompt +

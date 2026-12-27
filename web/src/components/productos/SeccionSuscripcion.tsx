@@ -295,7 +295,8 @@ export function SeccionSuscripcion({
         </div>
       </section>
       <p className="text-[12.5px] leading-[1.5] text-ink-secondary">
-        Por ahora queda en tu catálogo: el asistente todavía no ofrece ni cobra suscripciones.
+        El asistente la muestra con su precio y, cuando un cliente la quiere, le pide el email de su cuenta de Mercado Pago y le
+        manda el link para contratarla. Si cambiás el precio, vale para los que la contraten desde ahora.
       </p>
     </>
   );

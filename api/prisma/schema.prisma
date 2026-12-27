@@ -99,6 +99,7 @@ model User {
   cuotasPromociones     CuotasPromocion[]
   imagenesProducto      ImagenProducto[]
   ventas                Venta[]
+  suscripcionesClientes SuscripcionCliente[]
   cuentaMercadoPago     CuentaMercadoPago?
   notificaciones        Notificacion[]
   sugerencias           SugerenciaMejora[]
@@ -265,6 +266,7 @@ model Conversation {
   enviosPlantilla  EnvioPlantilla[]
   seguimientos     SeguimientoVenta[]
   ventas           Venta[]
+  suscripciones    SuscripcionCliente[]
 
   etapaChat        EtapaChat?
   chatSoporte      ChatSoporte?
@@ -567,6 +569,7 @@ model Producto {
   embeddingHash String?
 
   itemsVenta ItemVenta[]
+  contratos  SuscripcionCliente[]
   intereses  InteresProducto[]
   preguntas  PreguntaChat[]
   tickets     Ticket[]
@@ -775,6 +778,10 @@ model Venta {
   /// producto, contexto }]. Misma retención que el nombre.
   notas      Json?
 
+  /// Un cobro de la suscripción de un cliente: la venta nace pagada, una por cobro aprobado.
+  suscripcionClienteId String?
+  suscripcionCliente   SuscripcionCliente? @relation(fields: [suscripcionClienteId], references: [id], onDelete: SetNull)
+
   items     ItemVenta[]
   eventos   EventoVenta[]
   avisoPago AvisoPago?
@@ -786,6 +793,69 @@ model Venta {
   @@index([estado, reservaVenceAt])
   @@index([conversationId])
   @@index([userId, atencion])
+  @@index([suscripcionClienteId])
+}
+
+/// La suscripción que un cliente contrató por el chat: un producto con
+/// `suscripcion` que Mercado Pago le cobra solo, con el token del comercio. No
+/// es `Subscription`, que es lo que el comercio le paga a Trato. Cada cobro
+/// aprobado es una `Venta`. Reglas en comercio/suscripciones-clientes.rules.ts.
+model SuscripcionCliente {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// El chat donde la contrató. Null si se borró.
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  /// El producto y sus condiciones, copiados al contratar: si el dueño los
+  /// cambia después, lo que Mercado Pago cobra sigue siendo esto.
+  productoId     String?
+  producto       Producto? @relation(fields: [productoId], references: [id], onDelete: SetNull)
+  codigo         String
+  nombreProducto String
+  precioCentavos Int
+  moneda         String    @default("ARS")
+  /// Una de FRECUENCIAS_SUSCRIPCION.
+  frecuencia     String
+  /// Cuántos cobros son en total; null = hasta que se cancele.
+  cobros         Int?
+  diasPrueba     Int?
+
+  /// Datos del cliente: se borran a los 12 meses de terminada (retention.rules.ts).
+  nombreCliente   String?
+  telefonoCliente String?
+  /// Mercado Pago lo exige para crear la suscripción: es el de la cuenta con la que paga.
+  emailCliente    String?
+
+  /// "pendiente" | "activa" | "pausada" | "cancelada" | "terminada" (se hicieron todos los cobros)
+  estado          String    @default("pendiente")
+  /// "cliente" | "dueno" | "mercadopago" | "sistema" (el link venció sin usarse)
+  canceladaPor    String?
+  mpPreapprovalId String?   @unique
+  /// La cuenta de Mercado Pago que la cobra: con otra conectada no se puede leer ni cancelar.
+  mpUserId        String
+  linkPago        String?
+  proximoCobroAt  DateTime?
+  activadaAt      DateTime?
+  /// Cuándo se canceló o terminó.
+  finalizadaAt    DateTime?
+  /// La última vez que se miró en Mercado Pago (conciliacion.service.ts).
+  revisadaAt      DateTime?
+
+  /// Contratada desde el banco de pruebas del Home.
+  dePrueba Boolean @default(false)
+
+  ventas Venta[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([conversationId])
+  @@index([productoId])
+  @@index([estado, revisadaAt])
 }
 
 /// El historial de un pedido: cada derivación y devolución, con quién lo hizo
@@ -872,7 +942,8 @@ model Notificacion {
   /// "venta_pagada" | "pedido_manual" | "stock_bajo" | "stock_agotado" |
   /// "consulta_derivada" | "mercadopago_desconectado" | "whatsapp_desconectado" |
   /// "cupo_chats" | "aviso_pago_no_enviado" | "plantilla_no_entregada" |
-  /// "configurar_plantillas" | "recomendacion_activada" | "ticket_abierto"
+  /// "configurar_plantillas" | "recomendacion_activada" | "ticket_abierto" |
+  /// "suscripcion_cliente"
   tipo   String
   titulo String
   cuerpo String

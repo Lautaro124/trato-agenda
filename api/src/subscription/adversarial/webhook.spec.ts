@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import type { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../../config/env.js';
+import { NotificacionesSuscripcionesService } from '../notificaciones-suscripciones.service.js';
 import { SubscriptionController } from '../subscription.controller.js';
 import type { SubscriptionService } from '../subscription.service.js';
 
@@ -19,7 +20,7 @@ function firmar(dataId: string, ts = String(Date.now())): string {
 
 function controlador(sincronizarDesdeMp = vi.fn().mockResolvedValue(undefined)) {
   const servicio = { sincronizarDesdeMp } as unknown as SubscriptionService;
-  return { controller: new SubscriptionController(servicio, config()), sincronizarDesdeMp };
+  return { controller: new SubscriptionController(servicio, config(), new NotificacionesSuscripcionesService()), sincronizarDesdeMp };
 }
 
 describe('webhook de Mercado Pago — adversarial (matriz F/G)', () => {

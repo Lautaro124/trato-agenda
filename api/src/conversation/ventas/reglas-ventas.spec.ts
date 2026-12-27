@@ -849,3 +849,26 @@ describe('formas de pago (LAU-34)', () => {
     );
   });
 });
+
+describe('suscripciones', () => {
+  it('la regla va en el prompt sólo si el catálogo tiene alguna', () => {
+    expect(bloqueCatalogo([], 3)).not.toContain('Suscripciones');
+    expect(bloqueCatalogo([], 2, 2)).toContain('suscripcionId');
+    expect(bloqueCatalogo([], 2, 2)).not.toContain('contratar_suscripcion');
+    expect(bloqueCatalogo([], 2, 2, true)).toContain('contratar_suscripcion');
+  });
+
+  it('el listado las muestra con cada cuánto se cobran, y el precio con período queda respaldado', () => {
+    const plan = {
+      productoId: 'p-100',
+      nombre: 'Internet 100 GB',
+      categoria: null,
+      descripcion: '',
+      precioFinalCentavos: 4_500_000,
+      suscripcion: { frecuencia: 'mensual' as const, cobros: null, diasPrueba: 7 },
+    };
+    const texto = formatearCatalogo({ tipo: 'listado', productos: [plan], categoria: null, restantes: 0 });
+    expect(texto).toMatch(/- "Internet 100 GB": \$\s45\.000 por mes \(suscripción: 7 días gratis antes del primer cobro, hasta que la cancele\)/);
+    expect(preciosSinRespaldo('El de 100 GB sale $ 45.000 por mes.', [texto])).toEqual([]);
+  });
+});

@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { AgentsModule } from '../agents/agents.module.js';
 import { CalendarModule } from '../calendar/calendar.module.js';
+import { ComercioModule } from '../comercio/comercio.module.js';
 import { ConversationModule } from '../conversation/conversation.module.js';
 import { EmailModule } from '../email/email.module.js';
 import { SubscriptionModule } from '../subscription/subscription.module.js';
@@ -29,10 +30,11 @@ import { loginDevPermitido } from './usuario-dev.js';
     AgentsModule,
     // Para copiar la agenda local a Google al conectarlo.
     CalendarModule,
-    // Los tres son para la baja de cuenta (CuentaService): cerrar la sesión de
-    // WhatsApp, cancelar el cobro y limpiar los threads del checkpointer.
+    // Los cuatro son para la baja de cuenta (CuentaService): cerrar la sesión de
+    // WhatsApp, cancelar el cobro y los de sus clientes, y limpiar los threads del checkpointer.
     WhatsappModule,
     SubscriptionModule,
+    ComercioModule,
     ConversationModule,
     // Email de recuperación y códigos de acceso sin WhatsApp (LAU-109).
     EmailModule,
