@@ -164,7 +164,10 @@ describe('resolverRecomendacion', () => {
     const config = configuracion();
     const resultado = resolverRecomendacion(config, { reglaIds: ['soportes'] }, preguntas, catalogo);
     expect(resultado).toMatchObject({ estado: 'falta_dato', candidatos: [], requisito: { estado: 'no_se' } });
-    expect(textoParaElModelo(resultado, config, preguntas)).toContain('¿Tu impresora tiene doble extrusor o AMS?');
+    const texto = textoParaElModelo(resultado, config, preguntas);
+    expect(texto).toContain('¿Tu impresora tiene doble extrusor o AMS?');
+    // Aunque todavía falte el dato, no se olvida la pregunta pendiente del pedido.
+    expect(texto).toContain('retomá el paso pendiente');
   });
 
   it('si no cumple el requisito, no recomienda', () => {

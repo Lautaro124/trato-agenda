@@ -245,6 +245,86 @@ export function correccionDeListaRepetida(): string {
 }
 
 /**
+ * Si un texto fijo del comercio ya muestra los productos de un listado: cada
+ * renglón del listado lleva un precio que el texto también dice. Es el caso de
+ * una respuesta con texto fijo ("Tenemos el plan de 100 GB a $60.000 y…") y
+ * además la acción de mostrar productos: sin esto le llegaban los dos.
+ */
+export function textoMuestraListado(texto: string, listado: string): boolean {
+  const precios = new Set(montosEnTexto(texto).map(claveDeMonto));
+  const lineas = lineasDeListado(listado);
+  return lineas.length > 0 && lineas.every((linea) => montosEnTexto(linea).some((monto) => precios.has(claveDeMonto(monto))));
+}
+
+/**
+ * Los renglones de la respuesta, fuera de los textos fijos, que repiten
+ * precios que esos textos ya dicen: la lista otra vez, con otras palabras.
+ */
+export function lineasQueRepitenTextoFijo(respuesta: string, textos: string[]): string[] {
+  const juntar = (valor: string) => valor.replace(/\s+/g, ' ').trim();
+  const fijos = textos.map(juntar);
+  const precios = new Set(textos.flatMap(montosEnTexto).map(claveDeMonto));
+  return respuesta.split('\n').filter((linea) => {
+    const junta = juntar(linea);
+    if (junta === '' || fijos.some((fijo) => fijo.includes(junta))) return false;
+    const montos = montosEnTexto(linea);
+    return montos.length > 0 && montos.every((monto) => precios.has(claveDeMonto(monto)));
+  });
+}
+
+/** La nota para cuando el modelo vuelve a listar los productos que ya mostró el texto del comercio. */
+export function correccionDeListaEnTextoFijo(): string {
+  return (
+    'Corrección: el texto del comercio ya le muestra al cliente los productos con su precio. No se los vuelvas a ' +
+    'listar ni repitas los precios: después del texto, preguntale en una frase cuál le interesa. Escribí la respuesta de nuevo.'
+  );
+}
+
+/** Palabras que no distinguen una suscripción de otra. */
+const PALABRAS_COMUNES = new Set(['de', 'del', 'el', 'la', 'los', 'las', 'al', 'por', 'para', 'con', 'en', 'un', 'una', 'y', 'mes', 'plan']);
+
+function palabrasDeNombre(texto: string): Set<string> {
+  return new Set(
+    normalizarTexto(texto)
+      .replace(/(\d)(\p{L})/gu, '$1 $2')
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .split(/\s+/)
+      .filter((palabra) => palabra.length >= 2 && !PALABRAS_COMUNES.has(palabra)),
+  );
+}
+
+/**
+ * La suscripción que nombra el cliente ("el de 100 GB me gusta"), entre las
+ * que ya se le mostraron en la charla (`mostrados`: lo que devolvieron las
+ * herramientas y lo que dijo el asistente). Se reconoce por las palabras que
+ * la distinguen de las otras; si nombra varias o ninguna, null.
+ */
+export function suscripcionNombrada<T extends { id: string; nombre: string }>(
+  mensaje: string,
+  suscripciones: T[],
+  mostrados: string[],
+): T | null {
+  const dichas = palabrasDeNombre(mensaje);
+  const visto = mostrados.map(normalizarTexto).join('\n');
+  const palabras = suscripciones.map((suscripcion) => palabrasDeNombre(suscripcion.nombre));
+  const nombradas = suscripciones.filter((suscripcion, indice) => {
+    if (!visto.includes(normalizarTexto(suscripcion.nombre))) return false;
+    const propias = [...palabras[indice]].filter((palabra) => palabras.every((otras, otro) => otro === indice || !otras.has(palabra)));
+    return propias.some((palabra) => dichas.has(palabra));
+  });
+  return nombradas.length === 1 ? nombradas[0] : null;
+}
+
+/** La nota para que, cuando el cliente elige una suscripción, salga la pregunta del pedido que falta. */
+export function correccionDePreguntaAlElegir(nombre: string, faltan: PreguntaPedido[], todas: PreguntaPedido[]): string {
+  return (
+    `El cliente eligió ${JSON.stringify(nombre)}. Si preguntó algo, contestáselo; y en el mismo mensaje terminá con ` +
+    'esta pregunta del pedido y ninguna otra (ni de una recomendación ni tuya):\n' +
+    `- ${describirPreguntas(faltan.slice(0, 1), todas)}`
+  );
+}
+
+/**
  * La respuesta sin esas líneas, para cuando el modelo insiste en repetirlas.
  * `null` si no queda nada que decir.
  */

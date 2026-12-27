@@ -29,7 +29,9 @@ import { imagenesDeLaVuelta } from '../imagenes-de-la-vuelta.js';
 import { preguntasSinHacer, yaSeHizo } from '../../../comercio/preguntas-pedido.rules.js';
 import {
   correccionDeListaConFotos,
+  correccionDeListaEnTextoFijo,
   correccionDeListaRepetida,
+  correccionDePreguntaAlElegir,
   correccionDePreguntasDeInicio,
   correccionDePreguntasPendientes,
   correccionDeTextoFijo,
@@ -37,8 +39,10 @@ import {
   correccionDePrecios,
   ofreceCerrar,
   lineasQueRepitenFotos,
+  lineasQueRepitenTextoFijo,
   preciosSinRespaldo,
   sinLineasRepetidas,
+  suscripcionNombrada,
   type FotoConLeyenda,
 } from '../reglas-ventas.js';
 import { SIN_REACCIONES, type EstadoVentasUpdate, type EstadoVentasValue } from '../state.js';
@@ -126,6 +130,41 @@ export function crearNodoVerificarRespuesta() {
   }
 
   /**
+   * Cuando el cliente elige una suscripción que ya se le mostró ("el de 100 GB
+   * me gusta"), la primera pregunta del pedido que falta sale en ese mensaje.
+   * Con un producto común la frena la validación de cada paso del pedido; una
+   * suscripción no pasa por ellos hasta contratarla, y el modelo se iba con
+   * otra pregunta (la de una recomendación). Una sola vez: si insiste, sale
+   * igual y contratar_suscripcion la exige antes de mandar el link.
+   */
+  function verificarPreguntaAlElegir(state: EstadoVentasValue, id: string, texto: string): EstadoVentasUpdate {
+    const preguntas = state.contexto.preguntas ?? [];
+    const suscripciones = state.contexto.suscripciones ?? [];
+    if (state.correccion || state.reacciones?.derivada || preguntas.length === 0 || suscripciones.length === 0) return {};
+    const enLaVuelta = state.messages.slice(state.indiceDesde ?? 0);
+    const delCliente = enLaVuelta.find((mensaje) => mensaje.getType() === 'human');
+    if (!delCliente) return {};
+    // Ya la contrató o pasó al equipo: el cliente está con otra cosa.
+    if (enLaVuelta.some((mensaje) => mensaje.getType() === 'tool' && ['contratar_suscripcion', 'derivar_consulta'].includes((mensaje as ToolMessage).name ?? ''))) {
+      return {};
+    }
+    const anteriores = mensajesVisibles(state.messages, state.inicioVisible ?? 0).slice(0, -1);
+    const mostrados = anteriores.filter((mensaje) => mensaje.getType() !== 'human').map(textoDe);
+    const elegida = suscripcionNombrada(textoDe(delCliente), suscripciones, mostrados);
+    if (!elegida) return {};
+    const dichos = anteriores.filter((mensaje) => mensaje.getType() === 'ai').map(textoDe).filter((dicho) => dicho.trim() !== '');
+    const faltan = preguntasSinHacer(
+      preguntas.filter((pregunta) => pregunta.momento === 'pedido'),
+      [elegida.id],
+      dichos,
+      filtrosResueltos(state.equipo),
+    );
+    if (faltan.length === 0 || yaSeHizo(faltan[0], [texto])) return {};
+    logger.warn(`Eligió una suscripción sin la pregunta del pedido en la conversación ${state.contexto.conversation.id}: se le pide que pregunte.`);
+    return { messages: [new RemoveMessage({ id })], correccion: correccionDePreguntaAlElegir(elegida.nombre, faltan, preguntas) };
+  }
+
+  /**
    * Las preguntas para empezar la charla salen en los primeros mensajes: si la
    * respuesta no trae ninguna y falta alguna, se le pide que la sume. Una vez
    * por mensaje, y sólo al principio: en una charla ya avanzada no interrumpe
@@ -146,9 +185,13 @@ export function crearNodoVerificarRespuesta() {
     };
   }
 
-  /** Los textos fijos de esta vuelta salen con las palabras del comercio, pase lo que pase con el modelo. */
+  /**
+   * Los textos fijos de esta vuelta salen con las palabras del comercio, pase
+   * lo que pase con el modelo. Si uno ya muestra los productos (la acción de
+   * mostrarlos quedó cubierta por él), la lista no sale otra vez.
+   */
   function conTextosFijos(state: EstadoVentasValue, id: string, texto: string, revision: EstadoVentasUpdate): EstadoVentasUpdate {
-    const { textos, derivada } = state.reacciones ?? SIN_REACCIONES;
+    const { textos, derivada, listados } = state.reacciones ?? SIN_REACCIONES;
     if (textos.length === 0) return revision;
     const mensajes = (revision.messages ?? []) as BaseMessage[];
     // La respuesta ya se descartó por otro motivo: se revisa la próxima.
@@ -159,12 +202,21 @@ export function crearNodoVerificarRespuesta() {
     const faltan = textos.filter((fijo) => !juntar(final).includes(juntar(fijo)));
     // Al pasarle la charla a una persona, el texto del comercio es todo el mensaje.
     if (derivada) return { messages: [new AIMessage({ id, content: textos.join('\n\n') })] };
-    if (faltan.length === 0) return revision;
+    const repetidas = listados.length > 0 ? lineasQueRepitenTextoFijo(final, listados) : [];
+    if (faltan.length === 0 && repetidas.length === 0) return revision;
     if (!state.correccion) {
-      logger.warn(`Falta un texto fijo en la respuesta de la conversación ${state.contexto.conversation.id}: se le pide al modelo que corrija.`);
-      return { messages: [new RemoveMessage({ id })], correccion: correccionDeTextoFijo(faltan) };
+      logger.warn(
+        faltan.length > 0
+          ? `Falta un texto fijo en la respuesta de la conversación ${state.contexto.conversation.id}: se le pide al modelo que corrija.`
+          : `Lista repetida después de un texto fijo en la conversación ${state.contexto.conversation.id}: se le pide al modelo que corrija.`,
+      );
+      return {
+        messages: [new RemoveMessage({ id })],
+        correccion: faltan.length > 0 ? correccionDeTextoFijo(faltan) : correccionDeListaEnTextoFijo(),
+      };
     }
-    return { messages: [new AIMessage({ id, content: [...faltan, final].join('\n\n') })] };
+    const resto = repetidas.length > 0 ? sinLineasRepetidas(final, repetidas) : final;
+    return { messages: [new AIMessage({ id, content: [...faltan, ...(resto ? [resto] : [])].join('\n\n') })] };
   }
 
   return (state: EstadoVentasValue): EstadoVentasUpdate => {
@@ -184,6 +236,8 @@ export function crearNodoVerificarRespuesta() {
       if (Object.keys(fotos).length > 0) return fotos;
       const antesDelCierre = verificarPreguntasAntesDelCierre(state, ultimo.id, textoDe(ultimo));
       if (Object.keys(antesDelCierre).length > 0) return antesDelCierre;
+      const alElegir = verificarPreguntaAlElegir(state, ultimo.id, textoDe(ultimo));
+      if (Object.keys(alElegir).length > 0) return alElegir;
       return verificarPreguntasDeInicio(state, ultimo.id, textoDe(ultimo));
     }
 
