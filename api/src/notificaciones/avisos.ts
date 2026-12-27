@@ -4,6 +4,8 @@
  * email llevan además una versión para eso, sin los datos del cliente.
  */
 import { formatearMonto } from '../comercio/catalogo.rules.js';
+import type { SuscripcionCliente } from '../generated/prisma/client.js';
+import { precioContratado } from '../comercio/suscripciones-clientes.rules.js';
 import { detalleDeRenglones, fechaYHora, type RenglonVenta } from '../comercio/ventas.rules.js';
 
 export const TIPOS_NOTIFICACION = [
@@ -20,6 +22,7 @@ export const TIPOS_NOTIFICACION = [
   'configurar_plantillas',
   'recomendacion_activada',
   'ticket_abierto',
+  'suscripcion_cliente',
 ] as const;
 
 export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number];
@@ -31,6 +34,7 @@ export type GrupoEmail = 'ventas' | 'clientes' | 'negocio';
 export const AVISOS_POR_EMAIL: Partial<Record<TipoNotificacion, GrupoEmail>> = {
   venta_pagada: 'ventas',
   pedido_manual: 'ventas',
+  suscripcion_cliente: 'ventas',
   consulta_derivada: 'clientes',
   ticket_abierto: 'clientes',
   aviso_pago_no_enviado: 'clientes',
@@ -168,6 +172,90 @@ export function avisoConsultaDerivada(consulta: {
     clave: `consulta:${consulta.conversationId}`,
   };
 }
+
+/** Una suscripción que el asistente cobra solo: cada aviso lleva quién, y la versión para el email no. */
+function deSuscripcion(
+  suscripcion: SuscripcionCliente,
+  titulo: string,
+  cuerpo: (cliente: string) => string,
+  extra: Partial<Aviso> = {},
+): Aviso {
+  return {
+    tipo: 'suscripcion_cliente',
+    titulo: `${prueba(suscripcion)}${titulo}`,
+    cuerpo: cuerpo(quien(suscripcion)),
+    enlace: '/ventas#suscripciones',
+    ...(suscripcion.dePrueba ? {} : { cuerpoEmail: cuerpo(CLIENTE_SIN_DATOS) }),
+    ...extra,
+  };
+}
+
+export function avisoSuscripcionNueva(suscripcion: SuscripcionCliente): Aviso {
+  const { nombreProducto } = suscripcion;
+  return deSuscripcion(
+    suscripcion,
+    `Nueva suscripción: ${nombreProducto}`,
+    (cliente) => `${cliente} contrató ${nombreProducto} (${precioContratado(suscripcion)}). Mercado Pago le cobra solo.`,
+  );
+}
+
+export function avisoCobroDeSuscripcion(
+  suscripcion: SuscripcionCliente,
+  venta: { id: string; totalCentavos: number | null; moneda: string },
+): Aviso {
+  const monto = formatearMonto(venta.totalCentavos ?? 0, venta.moneda);
+  return deSuscripcion(
+    suscripcion,
+    `Cobro de suscripción: ${monto}`,
+    (cliente) => `Mercado Pago le cobró ${monto} a ${cliente === CLIENTE_SIN_DATOS ? 'un cliente' : cliente} por ${suscripcion.nombreProducto}.`,
+    { tipo: 'venta_pagada', enlace: `/ventas?venta=${venta.id}` },
+  );
+}
+
+export function avisoSuscripcionCancelada(suscripcion: SuscripcionCliente, porElChat: boolean): Aviso {
+  const { nombreProducto } = suscripcion;
+  return deSuscripcion(
+    suscripcion,
+    `Suscripción cancelada: ${nombreProducto}`,
+    (cliente) =>
+      (porElChat ? `${cliente} dio de baja ${nombreProducto} por el chat.` : `La suscripción de ${cliente} a ${nombreProducto} se canceló en Mercado Pago.`) +
+      ' No se le cobra más.',
+  );
+}
+
+export function avisoSuscripcionPausada(suscripcion: SuscripcionCliente): Aviso {
+  const { nombreProducto } = suscripcion;
+  return deSuscripcion(
+    suscripcion,
+    `Suscripción pausada: ${nombreProducto}`,
+    (cliente) =>
+      `Mercado Pago pausó la suscripción de ${cliente} a ${nombreProducto}, por ejemplo porque no pudo cobrarle. ` +
+      'Mientras esté en pausa no le cobra.',
+  );
+}
+
+/** Un cliente eligió una suscripción que el asistente no pudo cobrar (sin Mercado Pago, o falló el link): la activa el dueño. */
+export function avisoQuiereSuscripcion(interes: {
+  conversationId: string;
+  nombreCliente: string | null;
+  telefonoCliente: string | null;
+  suscripcion: { id: string; nombre: string; precio: string };
+  resumen: string;
+  dePrueba: boolean;
+}): Aviso {
+  const { id, nombre, precio } = interes.suscripcion;
+  const resumen = interes.resumen.slice(0, LARGO_MAX_CONSULTA);
+  return {
+    tipo: 'consulta_derivada',
+    titulo: `${prueba(interes)}Un cliente quiere ${nombre}`,
+    cuerpo: `${quien(interes)} quiere contratar ${nombre} (${precio}): "${resumen}". Escribile para activarla.`,
+    ...(interes.dePrueba ? {} : { cuerpoEmail: `Un cliente quiere contratar ${nombre} (${precio}). Te espera en Chats.` }),
+    clave: `consulta:${claveDeInteres(interes.conversationId, id)}`,
+  };
+}
+
+/** Una por chat y por suscripción: una consulta anterior del mismo chat no tapa que ahora quiere contratar. */
+export const claveDeInteres = (conversationId: string, suscripcionId: string) => `${conversationId}:${suscripcionId}`;
 
 /** Lo que se le dice al dueño cuando un cobro manual deja el chat en sus manos. */
 const PAUSA_HASTA_QUE_ACTUES =

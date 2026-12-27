@@ -77,6 +77,10 @@ export class MercadoPagoWebhookDto {
   @IsString()
   action?: string;
 
+  /** La cuenta de Mercado Pago que cobra. Viene como número. */
+  @IsOptional()
+  user_id?: unknown;
+
   @IsOptional()
   @ValidateNested()
   @Type(() => WebhookDataDto)

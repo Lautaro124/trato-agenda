@@ -20,9 +20,10 @@ import {
 import type { PreguntasService } from '../../../comercio/preguntas.service.js';
 import type { ItemPedido, MedioDePago } from '../../../comercio/ventas.rules.js';
 import { telefonoDeJid } from '../../../comercio/ventas.rules.js';
+import { SuscripcionRechazadaError, type SuscripcionesClientesService } from '../../../comercio/suscripciones-clientes.service.js';
 import { PedidoRechazadoError, type VentasService } from '../../../comercio/ventas.service.js';
 import type { SugerenciasService } from '../../../comercio/sugerencias.service.js';
-import { avisoCharlaPasada, avisoConsultaDerivada } from '../../../notificaciones/avisos.js';
+import { avisoCharlaPasada, avisoConsultaDerivada, avisoQuiereSuscripcion, claveDeInteres } from '../../../notificaciones/avisos.js';
 import type { NotificacionesService } from '../../../notificaciones/notificaciones.service.js';
 import type { RegistroPerformanceService } from '../../../performance/registro.service.js';
 import type { Agent } from '../../../generated/prisma/client.js';
@@ -47,12 +48,14 @@ import {
   formatearResultados,
   formatearResumenVentas,
   formatearStockDueno,
+  formatearSuscripcionCreada,
   leyendaDeEncontrado,
   leyendaDeProducto,
   yaSeHablaronDescuentos,
 } from '../reglas-ventas.js';
 import { SIN_REACCIONES, type EstadoVentasUpdate, type EstadoVentasValue, type ReaccionesDeLaVuelta } from '../state.js';
-import { HERRAMIENTA_RESPUESTA } from '../ventas-tools.js';
+import { darDeBaja } from '../../baja-de-suscripcion.js';
+import { HERRAMIENTA_BAJA, HERRAMIENTA_CONTRATAR, HERRAMIENTA_RESPUESTA } from '../ventas-tools.js';
 import type { EnviosService } from '../../../envios/envios.service.js';
 import { formatearResolucionEnvio } from '../../../envios/envios.respuesta.js';
 import type { ConsultaEnvio } from '../../../envios/envios.rules.js';
@@ -66,7 +69,7 @@ import { cuandoEnPalabras, programar } from '../../../seguimientos/seguimiento.r
 export type DepsCatalogo = {
   busqueda: Pick<BusquedaService, 'buscar'>;
   sugerencias: Pick<SugerenciasService, 'verCatalogo' | 'descuentosVigentes'>;
-  ventas: Pick<VentasService, 'crearPedido' | 'pedidosDeConversacion' | 'cancelarUltimoPendiente' | 'cotizarFormasDePago'>;
+  ventas: Pick<VentasService, 'crearPedido' | 'pedidosDeConversacion' | 'cancelarUltimoPendiente' | 'cotizarFormasDePago' | 'suscripcionParaContratar'>;
   notificaciones: Pick<NotificacionesService, 'avisar' | 'consultaRecienteDe'>;
   historico: Pick<HistoricoVentasService, 'listar' | 'resumen'>;
   imagenes: Pick<ImagenesService, 'estadoDeFoto'>;
@@ -81,6 +84,8 @@ export type DepsCatalogo = {
   recomendaciones?: Pick<RecomendacionesService, 'consultar'>;
   /** Seguimiento de compras postergadas. Sin él (evals), programar_seguimiento contesta que no está disponible. */
   seguimientos?: Pick<SeguimientosService, 'programar' | 'cancelar'>;
+  /** Contratar y dar de baja suscripciones. Sin él (evals), no se ofrecen. */
+  suscripciones?: Pick<SuscripcionesClientesService, 'contratar' | 'cancelarDelCliente'>;
   /** Módulo de performance (LAU-30): qué productos vio o pidió el chat y si se derivó. Sin él (evals), nada. */
   registro?: Pick<
     RegistroPerformanceService,
@@ -155,7 +160,15 @@ export const MENSAJE_CATALOGO_CAIDO =
   'No pude consultar el catálogo en este momento. Pedile disculpas al cliente y decile que en un rato lo vuelva a intentar.';
 
 /** Las herramientas que cambian algo afuera del hilo (cancelacion.ts). */
-const CON_EFECTO = new Set(['crear_pedido', 'cancelar_pedido', 'derivar_consulta', 'programar_seguimiento', 'cancelar_seguimiento']);
+const CON_EFECTO = new Set([
+  'crear_pedido',
+  'cancelar_pedido',
+  'derivar_consulta',
+  'programar_seguimiento',
+  'cancelar_seguimiento',
+  HERRAMIENTA_CONTRATAR,
+  HERRAMIENTA_BAJA,
+]);
 
 /** La reacción que corresponde a una llamada a registrar_respuesta (la validación ya vio que la pregunta existe). */
 function reaccionDe(state: EstadoVentasValue, args: OperacionPendiente['args']) {
@@ -316,9 +329,59 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
     return { texto, artifact: artifactDeRecomendacion(resultado) };
   }
 
+  async function contratarSuscripcion(state: EstadoVentasValue, args: Args): Promise<string> {
+    if (!deps.suscripciones) return 'Las suscripciones no se pueden contratar por acá: pasáselo al equipo con derivar_consulta.';
+    const productoId = String(args.suscripcionId);
+    try {
+      const suscripcion = await deps.suscripciones.contratar({
+        userId: state.ownerUserId,
+        conversationId: state.contexto.conversation.id,
+        remoteJid: state.remoteJid,
+        nombreCliente: String(args.nombreCliente),
+        email: String(args.email),
+        productoId,
+        dePrueba: state.esPropietario,
+      });
+      await registrar.pedidos(state, [productoId]);
+      return formatearSuscripcionCreada(suscripcion);
+    } catch (error) {
+      if (error instanceof SuscripcionRechazadaError) return `No se armó el link: ${error.message}`;
+      throw error;
+    }
+  }
+
+  /** El cliente eligió una suscripción que no se pudo cobrar por acá: el dueño se entera de cuál, aunque el chat ya le haya pasado otra consulta. */
+  async function pasarInteresado(state: EstadoVentasValue, suscripcionId: string, resumen: string): Promise<string> {
+    const { conversation } = state.contexto;
+    const suscripcion = await deps.ventas.suscripcionParaContratar(state.ownerUserId, suscripcionId);
+    if (!suscripcion) {
+      return 'Ese producto no es una suscripción activa: si es de pago único, seguí con crear_pedido; si no, volvé a buscarlo.';
+    }
+    const decile =
+      'Decile al cliente que le escribimos por este chat para activarla. Todavía no está contratada ni cobrada: no le digas que ya quedó.';
+    if (await deps.notificaciones.consultaRecienteDe(state.ownerUserId, claveDeInteres(conversation.id, suscripcion.id))) {
+      return `El equipo ya sabe que quiere ${JSON.stringify(suscripcion.nombre)}. ${decile}`;
+    }
+    await deps.notificaciones.avisar(
+      state.ownerUserId,
+      avisoQuiereSuscripcion({
+        conversationId: conversation.id,
+        nombreCliente: conversation.nombreCliente,
+        telefonoCliente: telefonoDeJid(state.remoteJid),
+        suscripcion,
+        resumen,
+        dePrueba: state.esPropietario,
+      }),
+    );
+    await registrar.pedidos(state, [suscripcion.id]);
+    if (!state.esPropietario) await deps.registro?.marcarDerivado(state.ownerUserId, conversation.id);
+    return `Listo, le avisé al equipo que quiere ${JSON.stringify(suscripcion.nombre)}. ${decile}`;
+  }
+
   async function derivarConsulta(state: EstadoVentasValue, args: Args): Promise<string> {
     const { agent, conversation } = state.contexto;
     const titular = agent.nombreTitular || 'el negocio';
+    if (typeof args.suscripcionId === 'string') return pasarInteresado(state, args.suscripcionId, String(args.resumen));
     const decile = `Decile al cliente que ${titular} le va a responder por este chat.`;
     if (await deps.notificaciones.consultaRecienteDe(state.ownerUserId, conversation.id)) {
       return `Ya le avisé a ${titular} hace un rato de una consulta de este cliente: no lo vuelvo a molestar. ${decile}`;
@@ -650,6 +713,10 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
         return crearPedido(state, args);
       case 'derivar_consulta':
         return derivarConsulta(state, args);
+      case HERRAMIENTA_CONTRATAR:
+        return contratarSuscripcion(state, args);
+      case HERRAMIENTA_BAJA:
+        return darDeBaja(deps.suscripciones, state.contexto.conversation.id, String(args.suscripcionId));
       case 'consultar_envio':
         return consultarEnvio(state, args);
       case 'consultar_recomendacion':

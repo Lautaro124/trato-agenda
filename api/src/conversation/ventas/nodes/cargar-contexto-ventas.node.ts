@@ -8,6 +8,7 @@ import type { BaseMessage } from '@langchain/core/messages';
 import { agentePara } from '../../../agents/agente-para.js';
 import { bloqueEquipo } from '../../derivacion.rules.js';
 import { cobraConLink, leerCondiciones } from '../../../comercio/condiciones-pago.rules.js';
+import type { SuscripcionesClientesService } from '../../../comercio/suscripciones-clientes.service.js';
 import { leerPreguntas, tieneImagenes, tieneReaccion } from '../../../comercio/preguntas-pedido.rules.js';
 import {
   activas,
@@ -30,6 +31,7 @@ import { bloqueSeguimiento } from '../seguimiento-del-chat.js';
 import {
   bloqueAnuncio,
   bloqueCatalogo,
+  bloqueSuscripciones,
   bloqueLocal,
   bloquePedidos,
   bloquePreguntas,
@@ -41,7 +43,7 @@ import { estadoDeLaCharla, etapaDesdeOrden, pedidoDeEtapa } from '../etapa-de-co
 import { esPruebaDeRecomendaciones } from '../recomendaciones-de-la-vuelta.js';
 import { SIN_REACCIONES, type ContextoVentas, type EstadoVentasUpdate, type EstadoVentasValue } from '../state.js';
 import type { RegistroPerformanceService } from '../../../performance/registro.service.js';
-import { SOLO_PAGO_UNICO } from '../../../comercio/suscripcion-producto.rules.js';
+import { SOLO_SUSCRIPCIONES } from '../../../comercio/suscripcion-producto.rules.js';
 
 export type DepsContextoVentas = {
   prisma: PrismaService;
@@ -53,6 +55,8 @@ export type DepsContextoVentas = {
   registro?: Pick<RegistroPerformanceService, 'tocarChat'>;
   /** Seguimiento de compras postergadas. Sin él (evals), no se ofrece. */
   seguimientos?: Pick<SeguimientosService, 'activo' | 'delChat'>;
+  /** Suscripciones de los clientes. Sin él (evals), no se cobran por el chat. */
+  suscripciones?: Pick<SuscripcionesClientesService, 'vivasDeConversacion'>;
 };
 
 const logger = new Logger('CargarContextoVentasNode');
@@ -173,6 +177,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
     const [
       grupos,
       totalProductos,
+      totalSuscripciones,
       cuentaMp,
       pedidos,
       etapa,
@@ -183,18 +188,20 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
       filaPreguntas,
       filaRecomendaciones,
       seguimiento,
+      suscripcionesDelChat,
     ] =
       await Promise.all([
       deps.prisma.producto.groupBy({
         by: ['categoria'],
-        where: { userId: state.ownerUserId, activo: true, categoria: { not: null }, ...SOLO_PAGO_UNICO },
+        where: { userId: state.ownerUserId, activo: true, categoria: { not: null } },
         _count: { _all: true },
         orderBy: { _count: { categoria: 'desc' } },
       }),
-      deps.prisma.producto.count({ where: { userId: state.ownerUserId, activo: true, ...SOLO_PAGO_UNICO } }),
+      deps.prisma.producto.count({ where: { userId: state.ownerUserId, activo: true } }),
+      deps.prisma.producto.count({ where: { userId: state.ownerUserId, activo: true, ...SOLO_SUSCRIPCIONES } }),
       deps.prisma.cuentaMercadoPago.findUnique({ where: { userId: state.ownerUserId }, select: { id: true } }),
       deps.prisma.venta.findMany({
-        where: { conversationId: conversation.id },
+        where: { conversationId: conversation.id, suscripcionClienteId: null },
         include: { items: true },
         orderBy: { createdAt: 'desc' },
         take: 3,
@@ -211,7 +218,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
               titulo: true,
               cuerpo: true,
               descripcionMiniatura: true,
-              producto: { select: { id: true, nombre: true, activo: true, suscripcion: true } },
+              producto: { select: { id: true, nombre: true, activo: true } },
             },
           })
         : null,
@@ -221,6 +228,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
         select: { recomendaciones: true, propiedades: true, sinCoincidencia: true },
       }),
       leerSeguimiento(deps, state.ownerUserId, guardada.id),
+      deps.suscripciones?.vivasDeConversacion(conversation.id) ?? [],
     ]);
     // Las preguntas (LAU-100): las globales van acá; las de cada producto, con su búsqueda.
     const preguntas = leerPreguntas(filaPreguntas?.preguntas);
@@ -244,13 +252,12 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
     const deRecomendaciones = bloqueRecomendaciones(recomendaciones, preguntas, nombres, enProbador);
     // Sin el módulo (o sin envíos) el asistente sigue como siempre: coordina el envío por el chat.
     const enviosActivo = agent.haceEnvios && filaEnvios?.activo === true;
-    // Una suscripción no se ofrece por el chat todavía: su anuncio va como el de un producto que no está.
-    const delAnuncio = bloqueAnuncio(
-      anuncio?.producto?.suscripcion ? { ...anuncio, producto: { ...anuncio.producto, activo: false } } : anuncio,
-    );
+    const delAnuncio = bloqueAnuncio(anuncio);
     const condicionesPago = leerCondiciones(filaCondiciones);
     // Si el dueño eligió cobrar sólo por transferencia u otro canal, el asistente no ofrece el link.
     const mpConectado = cobraConLink(condicionesPago, cuentaMp !== null);
+    // Una suscripción sólo la puede cobrar Mercado Pago: vale aunque los pedidos se cobren sin link.
+    const cobraSuscripciones = deps.suscripciones !== undefined && cuentaMp !== null && totalSuscripciones > 0;
     // El banco de pruebas del Home no cuenta para el módulo de performance.
     if (!state.esPropietario) await deps.registro?.tocarChat(state.ownerUserId, conversation.id, { etapaJev: etapa });
     const categorias = grupos.map((grupo) => ({ nombre: grupo.categoria as string, cantidad: grupo._count._all }));
@@ -268,6 +275,8 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
       preguntasConReaccion: preguntas.some(tieneReaccion),
       recomendacionesActivas: reglasActivas.length > 0,
       seguimientoActivo: seguimiento.activo,
+      cobraSuscripciones,
+      suscripcionesDelChat,
       bloqueSistema:
         `${agent.systemPrompt}\n\n${contextoFijoVentas(agent, conversation, state.esPropietario, {
           mpConectado,
@@ -276,7 +285,8 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
           pistaEmoji: pistaDeEmoji(historial.visibles),
           enviosActivo,
         })}\n\n` +
-        `${bloqueCatalogo(categorias, totalProductos)}\n\n` +
+        `${bloqueCatalogo(categorias, totalProductos, totalSuscripciones, cobraSuscripciones)}\n\n` +
+        (suscripcionesDelChat.length > 0 ? `${bloqueSuscripciones(suscripcionesDelChat)}\n\n` : '') +
         (delAnuncio ? `${delAnuncio}\n\n` : '') +
         (delPedido ? `${delPedido}\n\n` : '') +
         (deRecomendaciones ? `${deRecomendaciones}\n\n` : '') +

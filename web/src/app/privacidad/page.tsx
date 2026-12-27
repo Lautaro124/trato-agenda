@@ -160,7 +160,9 @@ export default function PrivacidadPage() {
             a los que les subas una (la guardamos achicada y sin los datos que trae el archivo, como
             el lugar donde se sacó; el asistente sólo se la manda a un cliente que la pide). De cada pedido: el nombre
             que da el cliente, su número de WhatsApp, los productos, el total, el estado y las fechas,
-            y, si pagó con Mercado Pago, el número de operación. Si configurás que el asistente pida
+            y, si pagó con Mercado Pago, el número de operación. Si un cliente contrata una suscripción, el
+            asistente le pide el email de su cuenta de Mercado Pago, que hace falta para armar el link, y
+            guardamos ese email con su nombre, su número, qué contrató, a qué precio, el estado y cada cobro. Si configurás que el asistente pida
             datos para el envío o para el pedido (código postal, dirección, provincia, país, email
             u otros que definas vos), también guardamos lo que el cliente conteste, sólo los datos que
             vos elegiste pedir. El asistente no pide el DNI ni otros documentos de identidad, y no
@@ -185,7 +187,8 @@ export default function PrivacidadPage() {
           <p>
             <Fuerte>De tu cuenta de Mercado Pago, si la conectás</Fuerte> para cobrar tus ventas: tu
             identificador de Mercado Pago y los tokens que nos da. Los usamos sólo para crear links de
-            pago a tu nombre y consultar si se pagaron: nunca para devolver, mover ni consultar tu
+            pago y suscripciones a tu nombre, consultar si se pagaron y cancelar una suscripción cuando lo piden vos o
+            tu cliente: nunca para devolver, mover ni consultar tu
             dinero. Los datos de pago de tus clientes los maneja Mercado Pago; nosotros no los vemos.
           </p>
           <p>
@@ -550,7 +553,7 @@ export default function PrivacidadPage() {
             <Punto>
               <Fuerte>Mercado Pago</Fuerte>: el cobro de la suscripción y, si lo conectás, el de tus
               ventas, en tu propia cuenta. Le mandamos el detalle y el total de cada pedido para armar
-              el link de pago. Es quien maneja los datos de pago; nosotros no los vemos.
+              el link de pago y, si un cliente contrata una suscripción, también su email. Es quien maneja los datos de pago; nosotros no los vemos.
             </Punto>
             <Punto>
               <Fuerte>Google Workspace (Gmail)</Fuerte>: el envío de los emails de tu cuenta, sólo si
@@ -653,6 +656,12 @@ export default function PrivacidadPage() {
               la derivación y tus notas. Los productos, los montos y las fechas quedan.
             </Punto>
             <Punto>
+              <Fuerte>Suscripciones de tus clientes:</Fuerte> el nombre, el número de WhatsApp y el email de
+              quien la contrató se borran a los 12 meses de que terminó o se canceló; si nunca la autorizó, a los
+              12 meses de que la pidió. Qué contrató, el precio y las fechas quedan. Los datos de cada cobro se
+              borran como los de cualquier venta.
+            </Punto>
+            <Punto>
               <Fuerte>Tickets de soporte:</Fuerte> si prendés Soporte, guardamos qué problema tuvo el
               cliente, con qué producto y los datos que vos elegiste pedirle. De la foto del problema guardamos sólo una
               descripción, no la imagen. Se borran a los 12 meses, o antes si se borra el chat.
@@ -732,6 +741,10 @@ export default function PrivacidadPage() {
               Si vendías con el asistente: borramos tu catálogo, tus ventas (con su historial), tus
               avisos, los tokens de tu cuenta de Mercado Pago y las apps de IA que habías conectado. Los links de pago que ya se habían
               mandado vencen solos en menos de una hora.
+            </Punto>
+            <Punto>
+              Si tus clientes tenían suscripciones, las cancelamos en Mercado Pago para que no les cobre más. Si
+              desconectaste antes esa cuenta de Mercado Pago, no podemos: cancelalas desde ahí.
             </Punto>
             <Punto>
               Lo único que conservamos es una huella irreversible (un hash con clave secreta, no tu

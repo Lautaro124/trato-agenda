@@ -17,6 +17,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { Env } from '../config/env.js';
 import type { User } from '../generated/prisma/client.js';
 import { MercadoPagoError } from './mercadopago.client.js';
+import { NotificacionesSuscripcionesService } from './notificaciones-suscripciones.service.js';
 import { SubscriptionService } from './subscription.service.js';
 import {
   CheckoutDto,
@@ -29,6 +30,13 @@ import { LECTURA_COMUN, Seccion } from '../equipo/permisos.js';
 
 /** Tipos de notificación de Mercado Pago que nos mueven el estado. */
 const TIPOS_DE_INTERES = ['subscription_preapproval', 'preapproval'];
+/** Un cobro de una suscripción: sólo interesa si es de un cliente de un comercio. */
+const TIPO_COBRO = 'subscription_authorized_payment';
+
+/** Mercado Pago manda la cuenta como número; cualquier otra cosa se ignora. */
+function cuentaDe(crudo: unknown): string | null {
+  return /^\d{1,20}$/.test(String(crudo)) ? String(crudo) : null;
+}
 
 @Controller('suscripcion')
 export class SubscriptionController {
@@ -37,6 +45,7 @@ export class SubscriptionController {
   constructor(
     private readonly subscriptionService: SubscriptionService,
     private readonly config: ConfigService<Env, true>,
+    private readonly notificaciones: NotificacionesSuscripcionesService,
   ) {}
 
   @Seccion(LECTURA_COMUN)
@@ -83,6 +92,9 @@ export class SubscriptionController {
    * que se verifica la firma antes de tocar nada, y ni siquiera entonces se
    * confía en el cuerpo: el estado se vuelve a pedir por API.
    *
+   * Acá llegan también las suscripciones que los clientes le pagan a cada
+   * comercio: Mercado Pago tiene una sola URL por aplicación.
+   *
    * Siempre responde 200 — un 5xx haría que Mercado Pago reintente en loop.
    */
   @Post('webhook')
@@ -107,12 +119,17 @@ export class SubscriptionController {
       return { recibido: false };
     }
 
-    if (!dataId || !tipo || !TIPOS_DE_INTERES.includes(tipo)) {
+    if (!dataId || !tipo || (tipo !== TIPO_COBRO && !TIPOS_DE_INTERES.includes(tipo))) {
       return { recibido: true };
     }
 
     try {
-      await this.subscriptionService.sincronizarDesdeMp(dataId);
+      const deUnCliente = await this.notificaciones.deUnCliente({
+        tipo: tipo === TIPO_COBRO ? 'cobro' : 'preapproval',
+        id: dataId,
+        mpUserId: cuentaDe(dto.user_id ?? query.user_id),
+      });
+      if (!deUnCliente && tipo !== TIPO_COBRO) await this.subscriptionService.sincronizarDesdeMp(dataId);
     } catch (error) {
       // Nunca propagamos: Mercado Pago reintenta y ya tenemos el id logueado.
       this.logger.error(`Fallo sincronizando el preapproval ${dataId}`, error as Error);

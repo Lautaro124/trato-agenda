@@ -77,6 +77,32 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     expect((await prisma.ticket.findMany({ where: { userId: dueno.id } })).map(({ id }) => id)).toEqual([nuevo.id]);
   });
 
+  it('una suscripción pierde los datos del cliente a los 12 meses de terminar, no mientras se cobra', async () => {
+    const vieja = pasado(DIAS_RETENCION_DATOS_CLIENTE);
+    const crear = (datos: { estado: string; finalizadaAt?: Date; createdAt?: Date }) =>
+      prisma.suscripcionCliente.create({
+        data: {
+          userId: dueno.id, codigo: 'PLAN', nombreProducto: 'Plan', precioCentavos: 100, frecuencia: 'mensual', mpUserId: '1',
+          nombreCliente: 'Ana', telefonoCliente: '5491122334455', emailCliente: 'ana@ejemplo.com', createdAt: vieja, ...datos,
+        },
+      });
+    const [cancelada, sinUsar, activa, recien] = await Promise.all([
+      crear({ estado: 'cancelada', finalizadaAt: vieja }),
+      crear({ estado: 'pendiente' }),
+      crear({ estado: 'activa' }),
+      crear({ estado: 'terminada', finalizadaAt: reciente(DIAS_RETENCION_DATOS_CLIENTE) }),
+    ]);
+
+    await servicio['anonimizarSuscripciones'](AHORA);
+
+    const datosDe = async ({ id }: { id: string }) => {
+      const { nombreCliente, telefonoCliente, emailCliente } = await prisma.suscripcionCliente.findUniqueOrThrow({ where: { id } });
+      return [nombreCliente, telefonoCliente, emailCliente];
+    };
+    for (const borrada of [cancelada, sinUsar]) expect(await datosDe(borrada)).toEqual([null, null, null]);
+    for (const vigente of [activa, recien]) expect(await datosDe(vigente)).toEqual(['Ana', '5491122334455', 'ana@ejemplo.com']);
+  });
+
   it('a los 12 meses una venta pierde nombre, teléfono y datos del cliente, pero conserva montos e ítems', async () => {
     const vieja = await venta(pasado(DIAS_RETENCION_DATOS_CLIENTE));
     const nueva = await venta(reciente(DIAS_RETENCION_DATOS_CLIENTE));

@@ -2,6 +2,7 @@
 import { MessagesValue, StateSchema, UntrackedValue } from '@langchain/langgraph';
 import { z } from 'zod';
 import type { PreguntaPedido } from '../../comercio/preguntas-pedido.rules.js';
+import type { SuscripcionConCobros } from '../../comercio/suscripciones-clientes.service.js';
 import type { Conversation, Ticket } from '../../generated/prisma/client.js';
 import type { TipoTicket } from '../../soporte/soporte.rules.js';
 import type { Cancelacion } from '../cancelacion.js';
@@ -17,6 +18,8 @@ export type ContextoSoporte = {
   preguntasDeInicio: PreguntaPedido[];
   /** Los tickets sin resolver de este chat. */
   abiertos: Ticket[];
+  /** Las de este cliente que todavía pueden cobrar. */
+  suscripciones: SuscripcionConCobros[];
 };
 
 export const EstadoSoporte = new StateSchema({

@@ -138,6 +138,9 @@ describe.skipIf(!hayBaseDePrueba)('pedidos y ventas (Postgres real)', () => {
     try {
       const items = [{ productoId: termo, cantidad: 1 }, { productoId: sinControl, cantidad: 1 }];
       await expect(pedido(items)).rejects.toThrow('se cobra por suscripción');
+      expect(await ventas.suscripcionParaContratar(dueno.id, sinControl)).toMatchObject({ precio: expect.stringMatching(/^\$\s3\.500 por mes$/) });
+      expect(await ventas.suscripcionParaContratar(dueno.id, termo)).toBeNull();
+      expect(await ventas.suscripcionParaContratar('otra-cuenta', sinControl)).toBeNull();
       await expect(pedido(items, { delDueno: true })).rejects.toThrow('se cobra por suscripción');
       await expect(ventas.cotizarFormasDePago(dueno.id, items)).rejects.toThrow('se cobra por suscripción');
       expect(await prisma.venta.count({ where: { userId: dueno.id } })).toBe(0);

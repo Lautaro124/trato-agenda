@@ -95,8 +95,8 @@ const camposProducto = {
     .optional()
     .describe(
       'Para un producto que se cobra por suscripción: precio es el de cada cobro. Sólo en pesos, sin stock, plazo de entrega, ' +
-        'cuotas ni descuento, y con Mercado Pago conectado. Por ahora queda cargado en el catálogo: el asistente todavía no lo ' +
-        'ofrece ni lo cobra, avisale al dueño. null = pago único. Reemplaza la suscripción entera.',
+        'cuotas ni descuento, y con Mercado Pago conectado. El asistente lo muestra con su precio y le manda al cliente el ' +
+        'link de Mercado Pago para contratarlo. Un cambio de precio no toca a los que ya lo contrataron. null = pago único. Reemplaza la suscripción entera.',
     ),
 };
 

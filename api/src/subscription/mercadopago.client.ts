@@ -80,6 +80,34 @@ export type TokensOAuth = {
   user_id: number | string;
 };
 
+/** Cada cuánto y cuánto cobra una suscripción (`auto_recurring`). */
+export type RecurrenciaMp = {
+  frequency: number;
+  frequency_type: 'days' | 'months';
+  /** En pesos (con decimales). */
+  transaction_amount: number;
+  currency_id: string;
+  /** Cuántos cobros (1 a 99); sin esto, hasta que se cancele. */
+  repetitions?: number;
+  free_trial?: { frequency: number; frequency_type: 'days' };
+};
+
+export type CrearSuscripcionDeClienteInput = {
+  reason: string;
+  /** Nuestro SuscripcionCliente.id. */
+  externalReference: string;
+  payerEmail: string;
+  backUrl: string;
+  recurrencia: RecurrenciaMp;
+};
+
+/** Un cobro de una suscripción. `processed` no quiere decir cobrado: hay que mirar su pago. */
+export type CobroMp = {
+  id: number | string;
+  preapproval_id: string;
+  payment?: { id?: number | string; status?: string } | null;
+};
+
 /** Se lanza cuando Mercado Pago no está configurado o la llamada falla. */
 export class MercadoPagoError extends Error {}
 
@@ -91,7 +119,13 @@ type Pedido = {
   body?: unknown;
   /** Token del comercio (OAuth). Sin esto, el de la aplicación; `null` no manda ninguno. */
   token?: string | null;
+  /** El error no copia la respuesta de Mercado Pago: puede traer de vuelta el email del cliente. */
+  sinDetalle?: boolean;
 };
+
+/** Cobros por página, y tope de páginas, al leer los de una suscripción. */
+const COBROS_POR_PAGINA = 50;
+const MAX_PAGINAS_COBROS = 20;
 
 /**
  * Wrapper delgado sobre la API de Mercado Pago. Sin SDK, con `fetch` directo y
@@ -99,8 +133,8 @@ type Pedido = {
  * clientes HTTP pesados.
  *
  * Lo usan dos cosas distintas: la suscripción de Trato (preapproval, con el
- * token de la aplicación) y el asistente de ventas de cada comercio
- * (preferencias y pagos, con el token OAuth de ese comercio).
+ * token de la aplicación) y el asistente de ventas de cada comercio (links de
+ * pago, pagos y suscripciones de sus clientes, con el token OAuth de ese comercio).
  */
 @Injectable()
 export class MercadoPagoClient {
@@ -199,6 +233,68 @@ export class MercadoPagoClient {
     return (respuesta.results ?? []).map((pago) => validarPago(pago, ruta));
   }
 
+  // --- Suscripciones de los clientes de un comercio (token OAuth del comercio) ----
+
+  /** Pendiente, sin tarjeta: el cliente la autoriza en el `init_point`, y sólo con la cuenta de ese email. */
+  async crearSuscripcionDeCliente(token: string, input: CrearSuscripcionDeClienteInput): Promise<Preapproval & { init_point: string }> {
+    const ruta = '/preapproval';
+    const creada = conId(
+      await this.pedir<Preapproval>(ruta, {
+        method: 'POST',
+        token,
+        sinDetalle: true,
+        body: {
+          reason: input.reason,
+          external_reference: input.externalReference,
+          payer_email: input.payerEmail,
+          back_url: input.backUrl,
+          auto_recurring: input.recurrencia,
+          status: 'pending',
+        },
+      }),
+      ruta,
+    );
+    if (!creada.init_point) throw new MercadoPagoError('Mercado Pago devolvió una suscripción sin init_point.');
+    return { ...creada, init_point: creada.init_point };
+  }
+
+  async obtenerSuscripcionDeCliente(token: string, id: string): Promise<Preapproval> {
+    const ruta = `/preapproval/${encodeURIComponent(id)}`;
+    return conId(await this.pedir<Preapproval>(ruta, { method: 'GET', token, sinDetalle: true }), ruta);
+  }
+
+  async cancelarSuscripcionDeCliente(token: string, id: string): Promise<Preapproval> {
+    const ruta = `/preapproval/${encodeURIComponent(id)}`;
+    return conId(await this.pedir<Preapproval>(ruta, { method: 'PUT', token, sinDetalle: true, body: { status: 'cancelled' } }), ruta);
+  }
+
+  async obtenerCobro(token: string, id: string): Promise<CobroMp> {
+    const ruta = `/authorized_payments/${encodeURIComponent(id)}`;
+    const cobro = await this.pedir<Partial<CobroMp>>(ruta, { method: 'GET', token, sinDetalle: true });
+    if (!cobro.id || !cobro.preapproval_id) throw new MercadoPagoError('Mercado Pago devolvió un cobro sin id o sin suscripción.');
+    return cobro as CobroMp;
+  }
+
+  /** Todos los cobros de una suscripción. */
+  async buscarCobros(token: string, preapprovalId: string): Promise<CobroMp[]> {
+    const cobros: CobroMp[] = [];
+    for (let pagina = 0; pagina < MAX_PAGINAS_COBROS; pagina++) {
+      const params = new URLSearchParams({
+        preapproval_id: preapprovalId,
+        offset: String(cobros.length),
+        limit: String(COBROS_POR_PAGINA),
+      });
+      const { results = [], paging } = await this.pedir<{ results?: CobroMp[]; paging?: { total?: number } }>(
+        `/authorized_payments/search?${params}`,
+        { method: 'GET', token, sinDetalle: true },
+      );
+      cobros.push(...results);
+      if (results.length === 0 || cobros.length >= (paging?.total ?? 0)) break;
+    }
+    // Lo que no sea de esta suscripción no se registra, aunque la búsqueda lo traiga.
+    return cobros.filter((cobro) => cobro.preapproval_id === preapprovalId);
+  }
+
   // --- OAuth (credenciales de la aplicación, sin Authorization) -----------------
 
   canjearCodigo(input: { code: string; redirectUri: string; codeVerifier: string }): Promise<TokensOAuth> {
@@ -263,7 +359,7 @@ export class MercadoPagoClient {
         const sinPermiso = Boolean(opciones.token) && (res.status === 401 || res.status === 403);
         const Clase = sinPermiso ? MercadoPagoNoAutorizadoError : MercadoPagoError;
         // El canje de OAuth no repite su cuerpo: puede traer el código o el secreto de vuelta.
-        const detalle = ruta === '/oauth/token' ? '' : `: ${cuerpo.slice(0, 500)}`;
+        const detalle = ruta === '/oauth/token' || opciones.sinDetalle ? '' : `: ${cuerpo.slice(0, 500)}`;
         throw new Clase(`Mercado Pago respondió ${res.status} en ${ruta.split('?')[0]}${detalle}`);
       }
 

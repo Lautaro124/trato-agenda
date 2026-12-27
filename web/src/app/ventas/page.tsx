@@ -10,6 +10,7 @@ import { GraficoPorDia } from "@/components/ventas/GraficoPorDia";
 import { KpiVentas } from "@/components/ventas/KpiVentas";
 import { ListaVentas } from "@/components/ventas/ListaVentas";
 import { MasVendidos } from "@/components/ventas/MasVendidos";
+import { Suscriptores } from "@/components/ventas/Suscriptores";
 import { tiene } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import { ErrorDeApi, MONEDAS, type Moneda } from "@/lib/productos";
@@ -375,6 +376,8 @@ function Historico() {
             </section>
           </div>
         )}
+
+        <Suscriptores />
       </div>
 
       {abierta && (

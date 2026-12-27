@@ -21,7 +21,8 @@ export const DIAS_RETENCION_MENSAJES = 90;
 
 /**
  * Más adelante se le borran también el nombre del cliente y el resumen, y a
- * las ventas el nombre y el teléfono del comprador.
+ * las ventas el nombre y el teléfono del comprador. A la suscripción de un
+ * cliente, también su email: ahí el plazo corre desde que terminó.
  */
 export const DIAS_RETENCION_DATOS_CLIENTE = 365;
 

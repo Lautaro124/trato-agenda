@@ -30,7 +30,7 @@ const abrir = (args: Record<string, unknown> = {}, id = 'call-1') =>
     ],
   });
 
-function armar(respuestas: BaseMessage[], { tipos = [TIPO], abiertos = [] as unknown[], preguntas = [] as unknown[], asistentes = ['ventas', 'soporte'] } = {}) {
+function armar(respuestas: BaseMessage[], { tipos = [TIPO], abiertos = [] as unknown[], preguntas = [] as unknown[], asistentes = ['ventas', 'soporte'], vivas = [] as unknown[] } = {}) {
   const invoke = vi.fn();
   for (const respuesta of respuestas) invoke.mockResolvedValueOnce(respuesta);
   const bindTools = vi.fn((_herramientas: Array<{ name: string }>) => modelo);
@@ -50,11 +50,16 @@ function armar(respuestas: BaseMessage[], { tipos = [TIPO], abiertos = [] as unk
     venta: { findMany: vi.fn().mockResolvedValue([]) },
     message: { create: vi.fn().mockResolvedValue({}), count: vi.fn().mockResolvedValue(1), findMany: vi.fn().mockResolvedValue([]) },
   };
+  const suscripciones = {
+    vivasDeConversacion: vi.fn().mockResolvedValue(vivas),
+    cancelarDelCliente: vi.fn().mockResolvedValue({ nombreProducto: 'Internet 100 GB' }),
+  };
   const registro = { tocarSoporte: vi.fn().mockResolvedValue(undefined) };
   const checkpointer = new MemorySaver();
   const grafo = construirGrafoSoporte({
     prisma: prisma as unknown as PrismaService,
     soporte,
+    suscripciones,
     registro,
     notificaciones: notificaciones as never,
     openRouter: {} as OpenRouterClient,
@@ -67,7 +72,7 @@ function armar(respuestas: BaseMessage[], { tipos = [TIPO], abiertos = [] as unk
       { configurable: { thread_id: 'conv-1' }, recursionLimit: 14 },
     );
   const sistema = (vuelta = 0) => String((invoke.mock.calls[vuelta][0] as BaseMessage[])[0].content);
-  return { decir, invoke, registro, soporte, notificaciones, bindTools, checkpointer, sistema };
+  return { decir, invoke, registro, soporte, suscripciones, notificaciones, bindTools, checkpointer, sistema };
 }
 
 const FOTO = `${PREFIJO_IMAGEN}un mate rajado`;
@@ -82,6 +87,28 @@ describe('grafo de soporte', () => {
     expect(sistema()).toContain('respondele: "Cargalo una hora."');
     expect(sistema()).toContain('"Número de pedido", "Foto del problema"');
     expect(bindTools.mock.calls[0][0].map((h) => h.name)).toEqual(['abrir_ticket', 'derivar_consulta']);
+  });
+
+  it('da de baja una suscripción del cliente sólo si la confirmó, y no ofrece la baja a quien no tiene', async () => {
+    const vivas = [
+      { id: 's-1', nombreProducto: 'Internet 100 GB', precioCentavos: 4_500_000, moneda: 'ARS', frecuencia: 'mensual', cobros: null, diasPrueba: null, estado: 'activa', linkPago: null, proximoCobroAt: null, _count: { ventas: 1 } },
+    ];
+    const baja = (args: Record<string, unknown>) => new AIMessage({ content: '', tool_calls: [{ id: 'c', name: 'cancelar_suscripcion', args }] });
+    const sinConfirmar = armar([baja({ suscripcionId: 's-1', confirmada: false }), new AIMessage('¿Seguro?')], { vivas });
+    expect(resultadoDeTool(await sinConfirmar.decir(['quiero darme de baja']))).toContain('Antes preguntale');
+    expect(sinConfirmar.sistema()).toContain('[suscripcion s-1] "Internet 100 GB"');
+    expect(sinConfirmar.suscripciones.cancelarDelCliente).not.toHaveBeenCalled();
+
+    const ajena = armar([baja({ suscripcionId: 's-2', confirmada: true }), new AIMessage('.')], { vivas });
+    await ajena.decir(['sí']);
+    expect(ajena.suscripciones.cancelarDelCliente).not.toHaveBeenCalled();
+
+    const hecha = armar([baja({ suscripcionId: 's-1', confirmada: true }), new AIMessage('Listo.')], { vivas });
+    const cancelacion = new Cancelacion();
+    const comprometer = vi.spyOn(cancelacion, 'comprometer');
+    expect(resultadoDeTool(await hecha.decir(['sí'], { cancelacion }))).toContain('no le cobra más');
+    expect(comprometer).toHaveBeenCalled();
+    expect(hecha.suscripciones.cancelarDelCliente).toHaveBeenCalledWith('conv-1', 's-1');
   });
 
   it('registra el chat para Rendimiento, menos en la prueba del dueño', async () => {

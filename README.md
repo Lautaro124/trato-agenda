@@ -449,7 +449,9 @@ Sin DSN el servicio no envía eventos. No guardar credenciales reales en
    verificación OAuth y lo que falta para reenviarla están en
    [`docs/verificacion-google.md`](docs/verificacion-google.md).
 2. **Mercado Pago**: apuntar el webhook de la aplicación a
-   `https://api.tratoagenda.com/suscripcion/webhook`. (El de las ventas no se
+   `https://api.tratoagenda.com/suscripcion/webhook`, con el evento *Planes y
+   suscripciones*: por ahí llegan la suscripción a Trato y las que los clientes
+   le contratan a cada comercio, con sus cobros. (El de las ventas no se
    configura: cada link de pago lleva su propio `notification_url`.)
 3. **Mercado Pago, OAuth de los comercios**: en la misma aplicación, con OAuth
    habilitado, registrar la Redirect URL

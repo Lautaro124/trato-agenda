@@ -39,7 +39,7 @@ test.describe('suscripciones en el catálogo', () => {
     await expect(tienda.getByText(/pago en efectivo/)).toHaveCount(0);
   });
 
-  test('se carga desde el formulario, se ve y se filtra en el catálogo, y el asistente no la vende como pago único', async ({
+  test('se carga desde el formulario, se ve y se filtra en el catálogo, y el asistente la muestra con su precio', async ({
     page,
     context,
     usuarioDev,
@@ -92,6 +92,63 @@ test.describe('suscripciones en el catálogo', () => {
     await expect(edicion.getByLabel('Termina después de')).toHaveValue('4');
     await expect(edicion.getByLabel('días gratis')).toHaveValue('10');
 
-    expect((await hablarConAgente(context.request, '¿tenés clases de pilates?')).reply).not.toContain('Tengo Clases de pilates');
+    expect((await hablarConAgente(context.request, '¿tenés clases de pilates?')).reply).toContain('Tengo Clases de pilates a $ 45.000 cada 3 meses.');
+  });
+
+  test('el cliente la contrata por el chat, se cobra sola y el dueño la cancela', async ({ page, context, usuarioDev }) => {
+    expect(usuarioDev.email).toBeTruthy();
+    await crearAgenteVentasPorApi(context.request);
+    await conectarMercadoPago(page);
+    const res = await context.request.post(`${API_URL}/productos`, {
+      data: { codigo: 'PLAN-100', nombre: 'Internet 100 GB', precioCentavos: 4_500_000, suscripcion: { frecuencia: 'mensual' } },
+    });
+    expect(res.status(), await res.text()).toBe(201);
+
+    await hablarConAgente(context.request, '¿tenés internet 100 gb?');
+    expect((await hablarConAgente(context.request, 'lo contrato')).reply).toContain('el email de tu cuenta de Mercado Pago');
+    const { reply } = await hablarConAgente(context.request, 'lo contrato, soy Ana, ana@ejemplo.com');
+    const link = reply.match(/https?:\/\/\S+\/autorizar/)?.[0];
+    expect(link, reply).toBeTruthy();
+
+    await page.goto('/ventas');
+    const lista = page.getByRole('list', { name: 'Suscripciones' });
+    const fila = lista.getByRole('listitem').filter({ hasText: 'Ana' });
+    await expect(fila).toContainText('Falta que la autorice');
+
+    await page.goto(link as string);
+    await page.getByRole('button', { name: 'Autorizar' }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith('/preapproval'));
+
+    await page.goto('/ventas');
+    await expect(fila).toContainText('Activa');
+    await expect(fila).toContainText('Internet 100 GB · $ 45.000 por mes');
+    await expect(fila).toContainText('1 cobro');
+
+    // El cobro del mes siguiente entra solo.
+    const cobro = await context.request.post((link as string).replace(/autorizar$/, 'cobrar'));
+    expect(cobro.status()).toBe(201);
+    await page.reload();
+    await expect(fila).toContainText('2 cobros');
+
+    await fila.getByRole('button', { name: 'Cancelar la suscripción de Ana' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Sí, cancelar' }).click();
+    await expect(fila).toContainText('Cancelada');
+    await expect(fila.getByRole('button')).toHaveCount(0);
+    expect((await context.request.post((link as string).replace(/autorizar$/, 'cobrar'))).status()).toBe(400);
+  });
+
+  test('el cliente la da de baja por el chat después de confirmar', async ({ page, context, usuarioDev }) => {
+    expect(usuarioDev.email).toBeTruthy();
+    await crearAgenteVentasPorApi(context.request);
+    await conectarMercadoPago(page);
+    const res = await context.request.post(`${API_URL}/productos`, {
+      data: { codigo: 'PLAN-300', nombre: 'Internet 300 GB', precioCentavos: 9_000_000, suscripcion: { frecuencia: 'mensual' } },
+    });
+    expect(res.status(), await res.text()).toBe(201);
+    await hablarConAgente(context.request, '¿tenés internet 300 gb?');
+    await hablarConAgente(context.request, 'lo contrato, soy Beto, beto@ejemplo.com');
+
+    expect((await hablarConAgente(context.request, 'quiero darme de baja')).reply).toContain('¿Seguro');
+    expect((await hablarConAgente(context.request, 'sí, dame de baja')).reply).toContain('quedó dada de baja');
   });
 });

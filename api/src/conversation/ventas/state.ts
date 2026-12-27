@@ -6,6 +6,7 @@
 import { MessagesValue, StateSchema, UntrackedValue } from '@langchain/langgraph';
 import { z } from 'zod';
 import type { CondicionesPago } from '../../comercio/condiciones-pago.rules.js';
+import type { SuscripcionConCobros } from '../../comercio/suscripciones-clientes.service.js';
 import type { PreguntaPedido } from '../../comercio/preguntas-pedido.rules.js';
 import type { Conversation } from '../../generated/prisma/client.js';
 import type { Cancelacion } from '../cancelacion.js';
@@ -33,6 +34,10 @@ export type ContextoVentas = {
   recomendacionesActivas?: boolean;
   /** La cuenta activó una plantilla de seguimiento: se ofrecen programar_seguimiento y cancelar_seguimiento. */
   seguimientoActivo?: boolean;
+  /** Tiene suscripciones y Mercado Pago conectado: se ofrece contratar_suscripcion. */
+  cobraSuscripciones?: boolean;
+  /** Las de este cliente que todavía pueden cobrar: con alguna se ofrece cancelar_suscripcion. */
+  suscripcionesDelChat?: SuscripcionConCobros[];
 };
 
 /** Lo que dejaron las reacciones a las respuestas del cliente en esta vuelta (registrar_respuesta). */

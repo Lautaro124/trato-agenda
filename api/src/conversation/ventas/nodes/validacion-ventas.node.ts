@@ -9,6 +9,8 @@ import { esAccionDeVentas } from '../../../agents/agent-catalog.js';
 import { leerConfigDatosCliente, problemaDeNombre, validarDatosPedido } from '../../../comercio/datos-cliente.rules.js';
 import { MAX_IMAGENES_POR_MENSAJE } from '../../../comercio/imagenes.rules.js';
 import { describirPregunta, preguntasSinHacer, tieneReaccion, yaSeHizo, type RespuestaDelModelo } from '../../../comercio/preguntas-pedido.rules.js';
+import { problemaDeBaja } from '../../baja-de-suscripcion.js';
+import { leerEmail } from '../../../comercio/suscripciones-clientes.rules.js';
 import { agruparItems, problemaDeForma, type ItemPedido } from '../../../comercio/ventas.rules.js';
 import { LARGO_MAX_CONSULTA } from '../../../notificaciones/avisos.js';
 import type { EsquemaHerramienta } from '../../conversation-tools.js';
@@ -20,6 +22,10 @@ import { MAX_BUSQUEDAS_POR_MENSAJE, productosMostrados } from '../reglas-ventas.
 import { claveDeFoto, fotosMandadas, HERRAMIENTA_IMAGEN, imagenesDeLaVuelta } from '../imagenes-de-la-vuelta.js';
 import {
   accionesDeVentas,
+  ESQUEMA_BAJA,
+  ESQUEMA_CONTRATAR,
+  HERRAMIENTA_BAJA,
+  HERRAMIENTA_CONTRATAR,
   ESQUEMA_CANCELAR_SEGUIMIENTO,
   ESQUEMA_ENVIO,
   ESQUEMA_RECOMENDACION,
@@ -67,6 +73,8 @@ export type HistorialValidacion = {
   fotosYaMandadas: Set<string>;
   /** Lo que dijo el asistente en la parte de la charla que ve el modelo: para saber si ya hizo las preguntas del pedido. */
   mensajesDelAsistente?: string[];
+  /** Lo que escribió el cliente en esa misma parte: un email que no está acá lo inventó el modelo. */
+  mensajesDelCliente?: string[];
 };
 
 /**
@@ -119,6 +127,11 @@ function respuestasDe(crudas: unknown): RespuestaDelModelo[] {
   });
 }
 
+/** Los emails enteros que hay en un texto, normalizados. */
+function emailsDe(texto: string): string[] {
+  return texto.split(/[\s<>"'(),;:]+/).flatMap((palabra) => leerEmail(palabra.replace(/[.!?]+$/, '')) ?? []);
+}
+
 function productosNoVistos(items: ItemPedido[], historial: HistorialValidacion): string | null {
   return items.some((item) => !historial.productosVistos.has(item.productoId))
     ? 'Hay productos que no salieron de ninguna búsqueda de esta charla. Buscá cada producto con ' +
@@ -157,6 +170,10 @@ export function historialValidacion(state: EstadoVentasValue): HistorialValidaci
       .filter((mensaje) => mensaje.getType() === 'ai')
       .map(textoDe)
       .filter((texto) => texto.trim() !== ''),
+    mensajesDelCliente: state.messages
+      .slice(state.inicioVisible ?? 0)
+      .filter((mensaje) => mensaje.getType() === 'human')
+      .map(textoDe),
   };
 }
 
@@ -172,6 +189,8 @@ function esquemaPara(state: EstadoVentasValue, nombre: string): EsquemaHerramien
   if (nombre === HERRAMIENTA_CANCELAR_SEGUIMIENTO) {
     return state.contexto.seguimientoActivo ? ESQUEMA_CANCELAR_SEGUIMIENTO : undefined;
   }
+  if (nombre === HERRAMIENTA_CONTRATAR) return state.contexto.cobraSuscripciones ? ESQUEMA_CONTRATAR : undefined;
+  if (nombre === HERRAMIENTA_BAJA) return state.contexto.suscripcionesDelChat?.length ? ESQUEMA_BAJA : undefined;
   if (nombre === HERRAMIENTA_IMAGENES_PREGUNTA) {
     const vende = accionesDeVentas(agent.allowedActions).includes('crear_pedido');
     return state.contexto.preguntasConImagenes && vende ? ESQUEMA_IMAGENES_PREGUNTA : undefined;
@@ -270,7 +289,17 @@ export function validarLlamadaVentas(
   if (llamada.nombre === 'derivar_consulta') {
     const resumen = String(args.resumen ?? '').trim();
     if (!resumen) return { ok: false, motivo: 'El resumen de la consulta está vacío.' };
-    return { ok: true, operacion: { ...llamada, args: { resumen: resumen.slice(0, LARGO_MAX_CONSULTA) } } };
+    const suscripcionId = typeof args.suscripcionId === 'string' ? args.suscripcionId.trim() : '';
+    if (suscripcionId && !historial.productosVistos.has(suscripcionId)) {
+      return {
+        ok: false,
+        motivo: 'Esa suscripción no salió de ninguna búsqueda de esta charla. Buscala con buscar_productos y usá su id [producto …].',
+      };
+    }
+    return {
+      ok: true,
+      operacion: { ...llamada, args: { resumen: resumen.slice(0, LARGO_MAX_CONSULTA), ...(suscripcionId ? { suscripcionId } : {}) } },
+    };
   }
 
   if (llamada.nombre === HERRAMIENTA_IMAGEN) {
@@ -384,6 +413,30 @@ export function validarLlamadaVentas(
 
   if (llamada.nombre === HERRAMIENTA_CANCELAR_SEGUIMIENTO) {
     return { ok: true, operacion: { ...llamada, args: {} } };
+  }
+
+  if (llamada.nombre === HERRAMIENTA_CONTRATAR) {
+    const suscripcionId = String(args.suscripcionId).trim();
+    const items = [{ productoId: suscripcionId, cantidad: 1 }];
+    const problema = productosNoVistos(items, historial) ?? bloqueoPorPreguntas(state, items, historial, { alCrear: true });
+    if (problema) return { ok: false, motivo: problema };
+    const nombreCliente = String(args.nombreCliente).trim();
+    if (!nombreCliente) return { ok: false, motivo: 'Falta el nombre de quien la contrata: preguntáselo.' };
+    const sinApellido = problemaDeNombre(leerConfigDatosCliente(state.contexto.agent).identificador, nombreCliente);
+    if (sinApellido) return { ok: false, motivo: sinApellido };
+    const email = leerEmail(args.email);
+    // Con otro email Mercado Pago le rechaza el pago: tiene que ser el que escribió, no uno supuesto.
+    if (!email || !(historial.mensajesDelCliente ?? []).some((texto) => emailsDe(texto).includes(email))) {
+      return { ok: false, motivo: 'Falta el email: pedile que te escriba el de su cuenta de Mercado Pago, la que va a usar para pagar.' };
+    }
+    return { ok: true, operacion: { ...llamada, args: { suscripcionId, nombreCliente: nombreCliente.slice(0, 120), email } } };
+  }
+
+  if (llamada.nombre === HERRAMIENTA_BAJA) {
+    const suscripcionId = String(args.suscripcionId).trim();
+    const problema = problemaDeBaja(state.contexto.suscripcionesDelChat, { suscripcionId, confirmada: args.confirmada === true });
+    if (problema) return { ok: false, motivo: problema };
+    return { ok: true, operacion: { ...llamada, args: { suscripcionId } } };
   }
 
   if (llamada.nombre === 'crear_pedido') {
