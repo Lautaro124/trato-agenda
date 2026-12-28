@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { LARGO_MAX_CONSULTA } from '../../notificaciones/avisos.js';
 import { LARGOS_SOPORTE } from '../../soporte/soporte.rules.js';
 import type { EsquemaHerramienta } from '../conversation-tools.js';
+import { ESQUEMA_ACEPTAR_RETENCION, ESQUEMA_OFRECER_RETENCION } from '../retencion-de-suscripcion.js';
 import { ESQUEMA_BAJA } from '../ventas/ventas-tools.js';
 
 export const HERRAMIENTA_TICKET = 'abrir_ticket';
@@ -55,9 +56,10 @@ export const ESQUEMAS_SOPORTE = {
 } as const satisfies Record<string, EsquemaHerramienta>;
 
 /** Sin tipos de ticket cargados sólo queda avisarle al equipo; con una suscripción, también darla de baja. */
-export function herramientasDeSoporte(hayTipos: boolean, haySuscripciones: boolean): EsquemaHerramienta[] {
+export function herramientasDeSoporte(hayTipos: boolean, haySuscripciones: boolean, retencionActiva = false): EsquemaHerramienta[] {
   return [
     ...(hayTipos ? Object.values(ESQUEMAS_SOPORTE) : [ESQUEMAS_SOPORTE[HERRAMIENTA_DERIVAR]]),
     ...(haySuscripciones ? [ESQUEMA_BAJA] : []),
+    ...(haySuscripciones && retencionActiva ? [ESQUEMA_OFRECER_RETENCION, ESQUEMA_ACEPTAR_RETENCION] : []),
   ];
 }

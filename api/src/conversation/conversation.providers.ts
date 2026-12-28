@@ -13,6 +13,7 @@ import { ImagenesService } from '../comercio/imagenes.service.js';
 import { PreguntasService } from '../comercio/preguntas.service.js';
 import { RecomendacionesService } from '../comercio/recomendaciones.service.js';
 import { SugerenciasService } from '../comercio/sugerencias.service.js';
+import { RetencionService } from '../comercio/retencion.service.js';
 import { SuscripcionesClientesService } from '../comercio/suscripciones-clientes.service.js';
 import { VentasService } from '../comercio/ventas.service.js';
 import { NotificacionesService } from '../notificaciones/notificaciones.service.js';
@@ -77,6 +78,7 @@ export const grafoVentasProvider = {
     RecomendacionesService,
     SeguimientosService,
     SuscripcionesClientesService,
+    RetencionService,
   ],
   useFactory: (
     prisma: PrismaService,
@@ -98,6 +100,7 @@ export const grafoVentasProvider = {
     recomendaciones: RecomendacionesService,
     seguimientos: SeguimientosService,
     suscripciones: SuscripcionesClientesService,
+    retencion: RetencionService,
   ): GrafoVentas =>
     construirGrafoVentas({
       prisma,
@@ -119,13 +122,14 @@ export const grafoVentasProvider = {
       recomendaciones,
       seguimientos,
       suscripciones,
+      retencion,
     }),
 };
 
 /** El grafo del asistente de soporte, con el mismo modelo y el mismo checkpointer. */
 export const grafoSoporteProvider = {
   provide: GRAFO_SOPORTE,
-  inject: [PrismaService, SoporteService, NotificacionesService, OpenRouterClient, LLM_CONVERSACION, CheckpointerService, ConfigService, RegistroPerformanceService, SuscripcionesClientesService],
+  inject: [PrismaService, SoporteService, NotificacionesService, OpenRouterClient, LLM_CONVERSACION, CheckpointerService, ConfigService, RegistroPerformanceService, SuscripcionesClientesService, RetencionService],
   useFactory: (
     prisma: PrismaService,
     soporte: SoporteService,
@@ -136,11 +140,13 @@ export const grafoSoporteProvider = {
     config: ConfigService<Env, true>,
     registro: RegistroPerformanceService,
     suscripciones: SuscripcionesClientesService,
+    retencion: RetencionService,
   ): GrafoSoporte =>
     construirGrafoSoporte({
       prisma,
       soporte,
       suscripciones,
+      retencion,
       registro,
       notificaciones,
       openRouter,

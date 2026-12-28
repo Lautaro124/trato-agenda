@@ -12,6 +12,12 @@ import { leerConfigDatosCliente, problemaDeNombre, validarDatosPedido } from '..
 import { MAX_IMAGENES_POR_MENSAJE } from '../../../comercio/imagenes.rules.js';
 import { describirPregunta, preguntasSinHacer, tieneReaccion, yaSeHizo, type RespuestaDelModelo } from '../../../comercio/preguntas-pedido.rules.js';
 import { problemaDeBaja } from '../../baja-de-suscripcion.js';
+import {
+  ESQUEMA_ACEPTAR_RETENCION,
+  ESQUEMA_OFRECER_RETENCION,
+  HERRAMIENTA_ACEPTAR_RETENCION,
+  HERRAMIENTA_OFRECER_RETENCION,
+} from '../../retencion-de-suscripcion.js';
 import { leerEmail } from '../../../comercio/suscripciones-clientes.rules.js';
 import { agruparItems, problemaDeForma, type ItemPedido } from '../../../comercio/ventas.rules.js';
 import { LARGO_MAX_CONSULTA } from '../../../notificaciones/avisos.js';
@@ -232,6 +238,8 @@ function esquemaPara(state: EstadoVentasValue, nombre: string): EsquemaHerramien
   }
   if (nombre === HERRAMIENTA_CONTRATAR) return state.contexto.cobraSuscripciones ? ESQUEMA_CONTRATAR : undefined;
   if (nombre === HERRAMIENTA_BAJA) return state.contexto.suscripcionesDelChat?.length ? ESQUEMA_BAJA : undefined;
+  if (nombre === HERRAMIENTA_OFRECER_RETENCION) return state.contexto.retencionActiva ? ESQUEMA_OFRECER_RETENCION : undefined;
+  if (nombre === HERRAMIENTA_ACEPTAR_RETENCION) return state.contexto.retencionActiva ? ESQUEMA_ACEPTAR_RETENCION : undefined;
   if (nombre === HERRAMIENTA_IMAGENES_PREGUNTA) {
     const vende = accionesDeVentas(agent.allowedActions).includes('crear_pedido');
     return state.contexto.preguntasConImagenes && vende ? ESQUEMA_IMAGENES_PREGUNTA : undefined;
@@ -496,6 +504,14 @@ export function validarLlamadaVentas(
       return { ok: false, motivo: 'Falta el email: pedile que te escriba el de su cuenta de Mercado Pago, la que va a usar para pagar.' };
     }
     return { ok: true, operacion: { ...llamada, args: { suscripcionId, nombreCliente: nombreCliente.slice(0, 120), email } } };
+  }
+
+  if (llamada.nombre === HERRAMIENTA_OFRECER_RETENCION || llamada.nombre === HERRAMIENTA_ACEPTAR_RETENCION) {
+    const suscripcionId = String(args.suscripcionId).trim();
+    if (!state.contexto.suscripcionesDelChat?.some(({ id }) => id === suscripcionId)) {
+      return { ok: false, motivo: 'Este cliente no tiene esa suscripción: usá el id [suscripcion …] de las suyas.' };
+    }
+    return { ok: true, operacion: { ...llamada, args: { ...args, suscripcionId } } };
   }
 
   if (llamada.nombre === HERRAMIENTA_BAJA) {

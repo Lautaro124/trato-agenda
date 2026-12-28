@@ -1,4 +1,6 @@
+import type { RetencionService } from '../../comercio/retencion.service.js';
 import type { SuscripcionesClientesService } from '../../comercio/suscripciones-clientes.service.js';
+import { puedeRetener } from '../retencion-de-suscripcion.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
 import type { RegistroPerformanceService } from '../../performance/registro.service.js';
 import type { SoporteService } from '../../soporte/soporte.service.js';
@@ -17,6 +19,8 @@ export type DepsContextoSoporte = {
   soporte: Pick<SoporteService, 'tipos' | 'abiertosDe'>;
   /** Las suscripciones que contrató por el chat. */
   suscripciones?: Pick<SuscripcionesClientesService, 'vivasDeConversacion'>;
+  /** Retención de suscripciones. Sin él (evals), se dan de baja sin ofertas. */
+  retencion?: Pick<RetencionService, 'activa'>;
   /** Las métricas de Rendimiento. */
   registro?: Pick<RegistroPerformanceService, 'tocarSoporte'>;
   /** Hasta cuánto para atrás ve el modelo el historial (HISTORIAL_IA_VENTANA). Por defecto, 14 días. */
@@ -50,6 +54,7 @@ export function crearNodoCargarContextoSoporte(deps: DepsContextoSoporte) {
       ultimaAtencionHumana(deps.prisma, guardada, new Date(Date.now() - ventanaMs)),
       deps.suscripciones?.vivasDeConversacion(conversation.id) ?? [],
     ]);
+    const retencionActiva = puedeRetener(suscripciones, (await deps.retencion?.activa(userId)) === true);
     // Con un ticket abierto ya se sabe por qué escribe.
     const preguntasDeInicio = abiertos.length > 0 ? [] : await cargarPreguntasDeInicio(deps.prisma, agent, state.messages, state.equipo);
     const prompt = promptDeSoporte({
@@ -61,6 +66,7 @@ export function crearNodoCargarContextoSoporte(deps: DepsContextoSoporte) {
       abiertos,
       pedidos: formatearPedidos(pedidos),
       suscripciones,
+      retencionActiva,
     });
     const atencionHumana = bloqueAtencionHumana(devolucion);
 
@@ -72,6 +78,7 @@ export function crearNodoCargarContextoSoporte(deps: DepsContextoSoporte) {
         tipos,
         abiertos,
         suscripciones,
+        retencionActiva,
         preguntasDeInicio,
         bloqueSistema:
           prompt +

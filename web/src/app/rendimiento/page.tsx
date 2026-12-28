@@ -6,6 +6,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { EditorGrafico } from "@/components/rendimiento/panel/EditorGrafico";
 import { Tarjeta, type ContextoPanel } from "@/components/rendimiento/panel/Tarjeta";
 import { ErrorDeCarga } from "@/components/rendimiento/ErrorDeCarga";
+import { ResumenRetencion } from "@/components/rendimiento/ResumenRetencion";
 import { Button } from "@/components/ui/Button";
 import { chip } from "@/components/ui/chip";
 import { tiene, usaRendimiento } from "@/lib/asistentes";
@@ -31,6 +32,7 @@ import {
 } from "@/lib/panel-rendimiento";
 import { diaLegible, ERROR_DE_CARGA, horaLegible, ZONAS, type FiltroZona, type Performance } from "@/lib/performance";
 import { ErrorDeApi, MONEDAS, type Moneda } from "@/lib/productos";
+import { vendeServicios } from "@/lib/rubro";
 import { useRequireSession, type Usuario } from "@/lib/session";
 import { useTutorial } from "@/lib/tutorial";
 import { reintentarPerformance, usePerformance } from "@/lib/usePerformance";
@@ -484,6 +486,8 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
             </div>
           </>
         )}
+        {/* Las suscripciones son de las cuentas de servicios: ahí se ve cómo les fue a las rebajas para retener. */}
+        {vende && vendeServicios(user) && <ResumenRetencion />}
       </div>
       {editor && <EditorGrafico inicial={editor.inicial} alcance={alcance} contexto={contexto} onGuardar={guardarTarjeta} onCerrar={cerrarEditor} />}
     </main>

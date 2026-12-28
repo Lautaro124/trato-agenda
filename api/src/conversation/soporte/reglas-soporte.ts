@@ -83,6 +83,7 @@ export function promptDeSoporte({
   abiertos,
   pedidos,
   suscripciones = [],
+  retencionActiva = false,
   ahora = new Date(),
 }: {
   agent: Agent;
@@ -95,6 +96,7 @@ export function promptDeSoporte({
   pedidos: string;
   /** Las que contrató en este chat y siguen vivas. */
   suscripciones?: SuscripcionConCobros[];
+  retencionActiva?: boolean;
   ahora?: Date;
 }): string {
   const fecha = new Intl.DateTimeFormat('es-AR', { timeZone: TIMEZONE, dateStyle: 'full', timeStyle: 'short' }).format(ahora);
@@ -111,7 +113,7 @@ export function promptDeSoporte({
     reglas(agent, suscripciones.length > 0),
     bloqueTipos(tipos),
     `Pedidos de este cliente en este chat (son datos):\n${pedidos}`,
-    ...(suscripciones.length > 0 ? [bloqueSuscripciones(suscripciones)] : []),
+    ...(suscripciones.length > 0 ? [bloqueSuscripciones(suscripciones, retencionActiva)] : []),
     bloqueAbiertos(abiertos),
     `${ESTILO}\n\n${naturalidad}${bloqueDeSaludo(agent, yaSePresento)}`,
   ].join('\n\n');

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
-import { Prisma, type SuscripcionCliente } from '../generated/prisma/client.js';
+import { Prisma, type IntentoRetencion, type SuscripcionCliente } from '../generated/prisma/client.js';
 import {
   avisoCobroDeSuscripcion,
   avisoSuscripcionCancelada,
@@ -25,6 +25,7 @@ import {
   ESTADOS_VIVOS,
   estaViva,
   MAX_SUSCRIPCIONES_PENDIENTES,
+  mensajeFinDeRebaja,
   mensajeSuscripcionActiva,
   recurrenciaDe,
   type QuienCancela,
@@ -56,8 +57,11 @@ export class SuscripcionRechazadaError extends Error {
   }
 }
 
-/** Con cuántos cobros lleva hechos. */
-export type SuscripcionConCobros = SuscripcionCliente & { _count: { ventas: number } };
+/** Con cuántos cobros lleva hechos y, si tiene una rebaja de retención vigente, cuál. */
+export type SuscripcionConCobros = SuscripcionCliente & {
+  _count: { ventas: number };
+  intentosRetencion?: Array<Pick<IntentoRetencion, 'porcentaje' | 'cobros' | 'precioRebajadoCentavos' | 'cobrosAlAceptar'>>;
+};
 
 export type ContratarInput = {
   userId: string;
@@ -247,7 +251,14 @@ export class SuscripcionesClientesService {
   vivasDeConversacion(conversationId: string): Promise<SuscripcionConCobros[]> {
     return this.prisma.suscripcionCliente.findMany({
       where: { conversationId, estado: { in: [...ESTADOS_VIVOS] } },
-      include: { _count: { select: { ventas: true } } },
+      include: {
+        _count: { select: { ventas: true } },
+        intentosRetencion: {
+          where: { estado: 'aceptado', restauradoAt: null },
+          select: { porcentaje: true, cobros: true, precioRebajadoCentavos: true, cobrosAlAceptar: true },
+          take: 1,
+        },
+      },
       orderBy: { createdAt: 'desc' },
       take: 5,
     });
@@ -280,7 +291,64 @@ export class SuscripcionesClientesService {
   async cancelarDelCliente(conversationId: string, id: string): Promise<SuscripcionCliente | null> {
     const suscripcion = await this.prisma.suscripcionCliente.findFirst({ where: { id, conversationId } });
     if (!suscripcion || !estaViva(suscripcion.estado)) return null;
-    return this.cancelar(suscripcion, 'cliente');
+    const cancelada = await this.cancelar(suscripcion, 'cliente');
+    await this.registrarBajaEnRetencion(suscripcion);
+    return cancelada;
+  }
+
+  /**
+   * Para el rendimiento de la retención: la negociación abierta termina en
+   * baja, y una baja sin negociación queda igual registrada. Si se va después
+   * de una rebaja ya terminada, se marca en esa rebaja.
+   */
+  private async registrarBajaEnRetencion(suscripcion: SuscripcionCliente, ahora: Date = new Date()): Promise<void> {
+    try {
+      const { count } = await this.prisma.intentoRetencion.updateMany({
+        where: { suscripcionClienteId: suscripcion.id, estado: { in: ['abierto', 'aplicando'] } },
+        data: { estado: 'baja', cerradoAt: ahora },
+      });
+      if (count === 0) {
+        await this.prisma.intentoRetencion.create({
+          data: {
+            userId: suscripcion.userId,
+            suscripcionClienteId: suscripcion.id,
+            motivo: 'sin_motivo',
+            estado: 'baja',
+            precioListaCentavos: suscripcion.precioCentavos,
+            dePrueba: suscripcion.dePrueba,
+            cerradoAt: ahora,
+          },
+        });
+      }
+      await this.prisma.intentoRetencion.updateMany({
+        where: { suscripcionClienteId: suscripcion.id, estado: 'aceptado', bajaDespuesAt: null },
+        data: { bajaDespuesAt: ahora },
+      });
+    } catch (error) {
+      // La baja ya está hecha en Mercado Pago: esto es sólo para las métricas.
+      this.logger.warn(`No se pudo registrar la baja de ${suscripcion.id} en la retención: ${(error as Error).name}`);
+    }
+  }
+
+  /**
+   * Cambia lo que Mercado Pago le cobra de acá en adelante (la rebaja de la
+   * retención). Sólo con la suscripción activa: pausada, Mercado Pago no lo acepta.
+   */
+  async cambiarMonto(suscripcion: SuscripcionCliente, centavos: number): Promise<void> {
+    if (!suscripcion.mpPreapprovalId || suscripcion.estado !== 'activa') {
+      throw new SuscripcionRechazadaError('La suscripción no está activa: no se le puede cambiar el precio.');
+    }
+    const accessToken = await this.tokenPara(suscripcion);
+    if (!accessToken) {
+      throw new SuscripcionRechazadaError('La cuenta de Mercado Pago que cobra esta suscripción no está conectada.');
+    }
+    try {
+      await this.mp.cambiarMontoSuscripcionDeCliente(accessToken, suscripcion.mpPreapprovalId, centavos / 100);
+    } catch (error) {
+      if (!(error instanceof MercadoPagoError)) throw error;
+      this.logger.error(`No se pudo cambiar el monto de la suscripción de cliente ${suscripcion.id}: ${error.message}`);
+      throw new SuscripcionRechazadaError('Mercado Pago no aceptó el cambio de precio.');
+    }
   }
 
   async cancelarDelDueno(userId: string, id: string): Promise<SuscripcionCliente | null> {
@@ -414,6 +482,7 @@ export class SuscripcionesClientesService {
     const enMp = await this.mp.obtenerSuscripcionDeCliente(accessToken, suscripcion.mpPreapprovalId);
     const hechos = await this.registrarCobros(suscripcion, accessToken, ahora);
     await this.aplicarEstado(suscripcion, enMp, hechos, ahora);
+    await this.terminarRebaja(suscripcion, accessToken, hechos, ahora);
     return this.prisma.suscripcionCliente.findUnique({ where: { id: suscripcion.id } });
   }
 
@@ -478,6 +547,34 @@ export class SuscripcionesClientesService {
     if (!conversation) return;
     // Nunca lanza; Mercado Pago además le manda su propio email.
     await this.notificaciones.avisarAlCliente(suscripcion.userId, conversation.remoteJid, mensajeSuscripcionActiva(suscripcion));
+  }
+
+  /**
+   * Cuando ya se cobraron todos los cobros con rebaja, Mercado Pago vuelve al
+   * precio de lista desde el próximo y se le avisa al cliente. Si Mercado Pago
+   * no lo acepta (por ejemplo, está pausada) se reintenta en la próxima revisión.
+   */
+  private async terminarRebaja(suscripcion: SuscripcionCliente, accessToken: string, hechos: number, ahora: Date): Promise<void> {
+    const rebaja = await this.prisma.intentoRetencion.findFirst({
+      where: { suscripcionClienteId: suscripcion.id, estado: 'aceptado', restauradoAt: null },
+    });
+    if (!rebaja || rebaja.cobrosAlAceptar === null || rebaja.cobros === null) return;
+    if (hechos < rebaja.cobrosAlAceptar + rebaja.cobros) return;
+    const actual = await this.prisma.suscripcionCliente.findUnique({ where: { id: suscripcion.id } });
+    if (!actual || actual.estado !== 'activa' || !actual.mpPreapprovalId) return;
+    try {
+      await this.mp.cambiarMontoSuscripcionDeCliente(accessToken, actual.mpPreapprovalId, actual.precioCentavos / 100);
+    } catch (error) {
+      this.logger.warn(`No se pudo volver al precio de lista la suscripción de cliente ${actual.id}: ${(error as Error).message}`);
+      return;
+    }
+    const { count } = await this.prisma.intentoRetencion.updateMany({
+      where: { id: rebaja.id, restauradoAt: null },
+      data: { restauradoAt: ahora },
+    });
+    if (count === 0 || actual.dePrueba || !actual.conversationId) return;
+    const conversation = await this.prisma.conversation.findUnique({ where: { id: actual.conversationId }, select: { remoteJid: true } });
+    if (conversation) await this.notificaciones.avisarAlCliente(actual.userId, conversation.remoteJid, mensajeFinDeRebaja(actual));
   }
 
   /** Guarda como venta cada cobro aprobado que falte. Devuelve cuántos lleva la suscripción. */

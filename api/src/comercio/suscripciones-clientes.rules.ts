@@ -105,3 +105,14 @@ export function mensajeSuscripcionActiva(
     `${precioContratado(suscripcion)}.${prueba} Si más adelante querés darla de baja, escribinos por acá.`
   );
 }
+
+/** Lo que se le escribe al cliente cuando termina la rebaja de retención y vuelve al precio de lista. */
+export function mensajeFinDeRebaja(
+  suscripcion: Pick<SuscripcionCliente, 'nombreCliente' | 'nombreProducto' | 'precioCentavos' | 'moneda' | 'frecuencia' | 'cobros' | 'diasPrueba'>,
+): string {
+  const nombre = suscripcion.nombreCliente?.trim().split(/\s+/)[0];
+  return (
+    `Hola${nombre ? `, ${nombre}` : ''}. Te cuento que terminó la rebaja de tu suscripción a ${suscripcion.nombreProducto}: ` +
+    `desde el próximo cobro vuelve a ${precioContratado(suscripcion)}. Cualquier duda, escribinos por acá.`
+  );
+}

@@ -40,6 +40,8 @@ export type ContextoVentas = {
   cobraSuscripciones?: boolean;
   /** Las de este cliente que todavía pueden cobrar: con alguna se ofrece cancelar_suscripcion. */
   suscripcionesDelChat?: SuscripcionConCobros[];
+  /** La cuenta negocia antes de dar de baja y el cliente tiene alguna activa: se ofrecen las de retención. */
+  retencionActiva?: boolean;
   /** Las suscripciones activas del catálogo: al elegir una, salen las preguntas del pedido. */
   suscripciones?: Array<{ id: string; nombre: string }>;
 };

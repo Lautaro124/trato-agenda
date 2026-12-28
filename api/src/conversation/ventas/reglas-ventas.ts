@@ -68,6 +68,7 @@ import {
 } from '../../agents/local.js';
 import { TIMEZONE } from '../graph/agenda-rules.js';
 import { rubroDe } from '../../agents/rubro.rules.js';
+import { BLOQUE_RETENCION } from '../retencion-de-suscripcion.js';
 
 type VentaConItems = Venta & { items: ItemVenta[] };
 
@@ -1070,20 +1071,27 @@ const ESTADO_DE_SUSCRIPCION: Record<string, string> = {
 };
 
 /** Las suscripciones de este cliente, para que el asistente sepa contestar por ellas y darlas de baja. */
-export function bloqueSuscripciones(suscripciones: SuscripcionConCobros[]): string {
+export function bloqueSuscripciones(suscripciones: SuscripcionConCobros[], retencionActiva = false): string {
   const lineas = suscripciones.map((suscripcion) => {
     const { id, estado, cobros, linkPago, proximoCobroAt, _count } = suscripcion;
+    const rebaja = suscripcion.intentosRetencion?.[0];
+    const conRebaja =
+      rebaja?.precioRebajadoCentavos != null && rebaja.porcentaje !== null && rebaja.cobros !== null
+        ? `, con una rebaja del ${rebaja.porcentaje}% (paga ${formatearMonto(rebaja.precioRebajadoCentavos, suscripcion.moneda)}) ` +
+          `por ${rebaja.cobros} ${rebaja.cobros === 1 ? 'cobro' : 'cobros'} desde que la aceptó`
+        : '';
     const hechos = _count.ventas > 0 ? `, ${_count.ventas}${cobros === null ? '' : ` de ${cobros}`} ${_count.ventas === 1 ? 'cobro hecho' : 'cobros hechos'}` : '';
     const proximo = proximoCobroAt ? `, próximo cobro el ${fechaYHora(proximoCobroAt)}` : '';
     const link = estado === 'pendiente' && linkPago ? `. Link para autorizarla: ${linkPago}` : '';
     return (
       `- [suscripcion ${id}] ${JSON.stringify(suscripcion.nombreProducto)}, ${precioContratado(suscripcion)}: ` +
-      `${ESTADO_DE_SUSCRIPCION[estado] ?? estado}${hechos}${proximo}${link}`
+      `${ESTADO_DE_SUSCRIPCION[estado] ?? estado}${conRebaja}${hechos}${proximo}${link}`
     );
   });
+  const comoDarDeBaja = retencionActiva ? `\n${BLOQUE_RETENCION}` : ' No le discutas ni le insistas para que se quede.';
   return (
     `Suscripciones de este cliente:\n${lineas.join('\n')}\nLas bajas las resolvés vos, no el equipo: si quiere dar una de baja, preguntale si está seguro (no tiene vuelta atrás) y ` +
-    'usá cancelar_suscripcion. No le discutas ni le insistas para que se quede.'
+    `usá cancelar_suscripcion.${comoDarDeBaja}`
   );
 }
 
