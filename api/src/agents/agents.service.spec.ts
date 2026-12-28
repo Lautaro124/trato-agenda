@@ -382,6 +382,57 @@ describe('AgentsService.generarVentas', () => {
     expect(upsert).not.toHaveBeenCalled();
   });
 
+  it('arma el asistente de servicios: otro prompt, sin envíos y el rubro guardado', async () => {
+    const { service, findUnique, upsert } = crearServicio();
+    findUnique.mockResolvedValue(null);
+
+    await service.generarVentas('user-1', {
+      nombreTitular: 'Gym Norte',
+      nombreBot: 'Nina',
+      rubro: 'servicios',
+      haceEnvios: true,
+    });
+
+    const [{ create }] = upsert.mock.calls[0] as [{ create: Record<string, unknown> }];
+    expect(create).toMatchObject({
+      tipoAsistente: 'ventas',
+      rubro: 'servicios',
+      haceEnvios: false,
+      allowedActions: ACCIONES_VENTAS_IDS,
+      templateVersion: PLANTILLA_VENTAS_VERSION,
+    });
+    expect(create.systemPrompt).toContain('contratar nuestros servicios');
+    expect(create.systemPrompt).toContain('suscribirse');
+    expect(create.systemPrompt).not.toContain('stock');
+    expect(create.descripcion).toContain('venta de servicios');
+  });
+
+  it('sin rubro vende productos, con el prompt de siempre', async () => {
+    const { service, findUnique, upsert } = crearServicio();
+    findUnique.mockResolvedValue(null);
+
+    await service.generarVentas('user-1', { nombreTitular: 'Tienda', nombreBot: 'Tati' });
+
+    const [{ create }] = upsert.mock.calls[0] as [{ create: Record<string, unknown> }];
+    expect(create.rubro).toBe('productos');
+    expect(create.systemPrompt).toContain('si hay stock');
+  });
+
+  it('no deja cambiar de productos a servicios ni al revés (409), pero sí regenerar el mismo', async () => {
+    const { service, findUnique, upsert } = crearServicio();
+
+    findUnique.mockResolvedValue({ tipoAsistente: 'ventas', rubro: 'productos' });
+    await expect(
+      service.generarVentas('user-1', { nombreTitular: 'Tienda', nombreBot: 'Tati', rubro: 'servicios' }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(upsert).not.toHaveBeenCalled();
+
+    findUnique.mockResolvedValue({ tipoAsistente: 'ventas', rubro: 'servicios' });
+    await service.generarVentas('user-1', { nombreTitular: 'Gym', nombreBot: 'Tati' });
+    const [{ update }] = upsert.mock.calls[0] as [{ update: Record<string, unknown> }];
+    expect(update.rubro).toBe('servicios');
+  });
+
   it('un asistente de ventas no tiene reuniones para editar (409)', async () => {
     const { service, findUnique, update } = crearServicio();
     findUnique.mockResolvedValue({ ...agenteGuardado, tipoAsistente: 'ventas' });

@@ -38,8 +38,11 @@ import {
 import { CampoNumero } from "@/components/ui/CampoNumero";
 import { leerEntero } from "@/lib/numeros";
 
-/** Con stock se cuentan unidades; a demanda se prepara al pedirlo y se informa el plazo de entrega. */
-type ModoStock = "stock" | "demanda";
+/**
+ * Con stock se cuentan unidades; a demanda se prepara al pedirlo y se informa el plazo de entrega.
+ * Un servicio (cuenta de servicios, lib/rubro.ts) no tiene ni unidades ni plazo: está disponible.
+ */
+type ModoStock = "stock" | "demanda" | "servicio";
 
 const MODOS_STOCK: Array<{ modo: ModoStock; etiqueta: string }> = [
   { modo: "stock", etiqueta: "Con stock" },
@@ -111,6 +114,7 @@ function armarDisponibilidad(
   stockMinimo: string,
   plazoEntrega: string,
 ): Pick<ProductoAGuardar, "stock" | "stockMinimo" | "plazoEntregaDias"> | string {
+  if (modo === "servicio") return { stock: null, stockMinimo: null, plazoEntregaDias: null };
   if (modo === "demanda") {
     const plazo = leerEntero(plazoEntrega);
     if (typeof plazo !== "number" || plazo < 1 || plazo > PLAZO_ENTREGA_MAX_DIAS) {
@@ -135,8 +139,11 @@ export function EditorProducto({
   onCerrar,
   onGuardado,
   onFotoCambiada,
+  servicios = false,
 }: {
   producto: Producto | null;
+  /** Cuenta de servicios: sin stock, plazos, descuentos ni cuotas, y con los textos de servicio. */
+  servicios?: boolean;
   onCerrar: () => void;
   onGuardado: (producto: Producto) => void;
   /** Las fotos se guardan solas (no esperan al "Guardar"): avisa para refrescar el listado. */
@@ -164,7 +171,7 @@ export function EditorProducto({
   const [precio, setPrecio] = useState(productoInicial ? centavosParaInput(productoInicial.precioCentavos) : "");
   // Un producto existente sin cantidad es a demanda; uno nuevo arranca con stock.
   const [modoStock, setModoStock] = useState<ModoStock>(
-    productoInicial?.stock === null && !productoInicial.suscripcion ? "demanda" : "stock",
+    servicios ? "servicio" : productoInicial?.stock === null && !productoInicial.suscripcion ? "demanda" : "stock",
   );
   const [stock, setStock] = useState(textoDeNumero(productoInicial?.stock));
   const [plazoEntrega, setPlazoEntrega] = useState(
@@ -288,12 +295,11 @@ export function EditorProducto({
 
   return (
     <PantallaProducto
-      titulo={producto ? "Editar producto" : "Nuevo producto"}
-      migas={
-        producto
-          ? [{ label: "Productos", href: "/productos" }, { label: producto.nombre }]
-          : [{ label: "Productos", href: "/productos" }, { label: "Nuevo" }]
-      }
+      titulo={producto ? (servicios ? "Editar servicio" : "Editar producto") : servicios ? "Nuevo servicio" : "Nuevo producto"}
+      migas={[
+        { label: servicios ? "Servicios" : "Productos", href: "/productos" },
+        { label: producto ? producto.nombre : "Nuevo" },
+      ]}
       hayCambios={hayCambios}
       guardando={guardando}
       error={error}
@@ -388,7 +394,7 @@ export function EditorProducto({
           {!esSuscripcion && (
             <>
               <fieldset className="flex flex-col gap-3">
-                <legend className={LABEL}>Precio y stock</legend>
+                <legend className={LABEL}>{servicios ? "Precio" : "Precio y stock"}</legend>
                 <div role="radiogroup" aria-label="Moneda del precio">
                   <span className={LABEL} aria-hidden="true">
                     Moneda
@@ -418,6 +424,7 @@ export function EditorProducto({
                   )}
                 </div>
                 <div className="grid gap-3 rounded-md bg-sunken p-3 sm:grid-cols-2">
+                  {!servicios && (
                   <div role="radiogroup" aria-label="Disponibilidad" className="sm:col-span-2">
                     <span className={LABEL} aria-hidden="true">
                       Disponibilidad
@@ -441,6 +448,7 @@ export function EditorProducto({
                       ))}
                     </div>
                   </div>
+                  )}
                   <div>
                     <label htmlFor={`${idCampos}-precio`} className={LABEL}>
                       Precio
@@ -457,7 +465,7 @@ export function EditorProducto({
                       />
                     </div>
                   </div>
-                  {modoStock === "demanda" ? (
+                  {servicios ? null : modoStock === "demanda" ? (
                     <div>
                       <label htmlFor={`${idCampos}-plazo`} className={LABEL}>
                         Tiempo de entrega <span className="font-normal text-muted">(días)</span>
@@ -486,7 +494,11 @@ export function EditorProducto({
                       />
                     </div>
                   )}
-                  {modoStock === "demanda" ? (
+                  {servicios ? (
+                    <p className="text-[12.5px] text-muted sm:col-span-2">
+                      Se paga una vez. El asistente lo ofrece siempre que esté activo, sin stock ni plazo de entrega.
+                    </p>
+                  ) : modoStock === "demanda" ? (
                     <p id={`${idCampos}-plazo-ayuda`} className="text-[12.5px] text-muted sm:col-span-2">
                       Lo preparás cuando te lo piden: el asistente le avisa al cliente en cuántos días se entrega.
                     </p>
@@ -507,18 +519,20 @@ export function EditorProducto({
                 </div>
               </fieldset>
 
+              {!servicios && (
               <SeccionDescuento
                 descuento={descuento}
                 moneda={moneda}
                 precioCentavos={leerCentavos(precio)}
                 onCambio={(cambios) => setDescuento((actual) => ({ ...actual, ...cambios }))}
               />
+              )}
             </>
           )}
         </div>
       </div>
 
-      {!esSuscripcion && moneda === "ARS" && (
+      {!servicios && !esSuscripcion && moneda === "ARS" && (
         <SeccionCuotas
           cuotas={cuotas}
           baseCentavos={precioConDescuento}

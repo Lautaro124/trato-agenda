@@ -21,17 +21,33 @@ function DelCliente({ children }: { children: ReactNode }) {
   );
 }
 
-function LinkDePago() {
+function LinkDePago({ servicios = false }: { servicios?: boolean }) {
   return (
     <div className="flex w-[88%] items-center justify-between self-start rounded-md border border-line bg-card px-[13px] py-[10px] text-[13px]">
-      <span className="font-semibold text-ink">Pagar pedido</span>
-      <span className="font-mono text-ink-secondary">$ 8.000</span>
+      <span className="font-semibold text-ink">{servicios ? "Suscribirme" : "Pagar pedido"}</span>
+      <span className="font-mono text-ink-secondary">{servicios ? "$ 25.000 por mes" : "$ 8.000"}</span>
     </div>
   );
 }
 
+/** Lo que dice el cliente cuando decide: comprar uno o anotarse al servicio. */
+function Decide({ servicios }: { servicios: boolean }) {
+  return <DelCliente>{servicios ? "Me sirve, quiero anotarme. Soy Martina" : "Dale, uno. Soy Martina"}</DelCliente>;
+}
+
 /** En el primer paso todavía no hay datos: un ejemplo de lo que hace cada asistente. */
-function EjemploDelTipo({ ventas }: { ventas: boolean }) {
+function EjemploDelTipo({ ventas, servicios = false }: { ventas: boolean; servicios?: boolean }) {
+  if (servicios) {
+    return (
+      <>
+        <DelCliente>Hola, quiero entrenar 3 veces por semana, ¿qué me conviene?</DelCliente>
+        <DelAsistente>¡Hola! Para eso te conviene el pase libre: $ 25.000 por mes, con 7 días gratis.</DelAsistente>
+        <Decide servicios />
+        <DelAsistente>Genial, Martina. Suscribite desde este link:</DelAsistente>
+        <LinkDePago servicios />
+      </>
+    );
+  }
   return ventas ? (
     <>
       <DelCliente>Hola, ¿tenés mates de calabaza?</DelCliente>
@@ -62,14 +78,18 @@ function PedidoDeDatos({ ob }: { ob: Onboarding }) {
     .join(", ");
   return (
     <>
-      <DelCliente>Dale, uno. Soy Martina</DelCliente>
+      <Decide servicios={ob.esServicios} />
       {eligeEntrega && (
         <>
           <DelAsistente>Perfecto, Martina. ¿Te lo envío o lo retirás?</DelAsistente>
           <DelCliente>Enviámelo</DelCliente>
         </>
       )}
-      {campos.length > 0 && <DelAsistente>Para el pedido pasame: {lista}.</DelAsistente>}
+      {campos.length > 0 && (
+        <DelAsistente>
+          {ob.esServicios ? "Para anotarte pasame" : "Para el pedido pasame"}: {lista}.
+        </DelAsistente>
+      )}
     </>
   );
 }
@@ -79,18 +99,22 @@ function CierreDelCobro({ ob }: { ob: Onboarding }) {
   const { haceEnvios, campos } = ob.datosCliente;
   // PedidoDeDatos ya puso el "Dale, uno" cuando hay datos que pedir.
   const sinDatos = !haceEnvios && campos.length === 0;
-  const cliente = sinDatos && <DelCliente>Dale, uno. Soy Martina</DelCliente>;
+  const cliente = sinDatos && <Decide servicios={ob.esServicios} />;
   if (ob.quienCobra === "asistente") {
     return (
       <>
         {cliente}
-        <DelAsistente>Te lo guardo 30 minutos, Martina. Pagalo desde este link:</DelAsistente>
-        <LinkDePago />
+        <DelAsistente>
+          {ob.esServicios
+            ? "Genial, Martina. Suscribite desde este link:"
+            : "Te lo guardo 30 minutos, Martina. Pagalo desde este link:"}
+        </DelAsistente>
+        <LinkDePago servicios={ob.esServicios} />
       </>
     );
   }
   const { modo, alias, titular } = ob.cobro;
-  const total = "Anoté tu pedido, Martina: son $ 8.000.";
+  const total = ob.esServicios ? "Te anoté, Martina: son $ 25.000 por mes." : "Anoté tu pedido, Martina: son $ 8.000.";
   const texto =
     modo === "transferencia"
       ? `${total} Transferí al alias ${alias.trim() || "tu.alias"}${titular.trim() ? `, a nombre de ${titular.trim()}` : ""}, y mandame el comprobante por acá.`
@@ -163,9 +187,18 @@ export function VistaPreviaChat({ ob, className }: { ob: Onboarding; className?:
       </div>
       <div className="flex flex-1 flex-col gap-2 bg-page px-3.5 py-4">
         {paso === "tipo" ? (
-          <EjemploDelTipo ventas={ob.esVentas} />
+          <EjemploDelTipo ventas={ob.esVentas} servicios={ob.esServicios} />
         ) : paso === "atencion" ? (
           <EjemploDeAtencion grupal={ob.atencion !== "individual"} />
+        ) : ob.esServicios ? (
+          <>
+            <DelCliente>Hola, quiero entrenar 3 veces por semana, ¿qué me conviene?</DelCliente>
+            <DelAsistente>
+              {ob.presentacion} Para eso te conviene el pase libre: $ 25.000 por mes, con 7 días gratis.
+            </DelAsistente>
+            {(paso === "datos" || paso === "cobro" || alFinal) && <PedidoDeDatos ob={ob} />}
+            {paso === "cobro" && <CierreDelCobro ob={ob} />}
+          </>
         ) : ob.esVentas ? (
           <>
             <DelCliente>Hola, ¿tenés mates de calabaza?</DelCliente>

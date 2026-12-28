@@ -8,6 +8,7 @@ export async function crearAgenteVentasPorApi(
   opciones: {
     local?: Record<string, unknown>;
     haceEnvios?: boolean;
+    rubro?: 'productos' | 'servicios';
     datosCliente?: Array<{ tipo: string; etiqueta?: string; obligatorio: boolean }>;
   } = {},
 ): Promise<{ nombreTitular: string }> {

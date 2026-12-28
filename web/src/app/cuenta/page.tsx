@@ -17,6 +17,7 @@ import { puedeConectarIA, tiene, usaAgenda } from "@/lib/asistentes";
 import { API_URL, apiFetch } from "@/lib/api";
 import { EMAIL_SOPORTE } from "@/lib/contacto";
 import { PASSWORD_MIN, problemaDePassword } from "@/lib/password";
+import { vendeServicios } from "@/lib/rubro";
 import { telefonoVisible, useRequireSession, type Usuario } from "@/lib/session";
 
 /** Lo que hay que tipear para habilitar el borrado. Es irreversible. */
@@ -200,7 +201,7 @@ function CuentaContenido() {
 
           {esVentas && (
             <Grupo titulo="Pedidos">
-              <SeccionDatosCliente />
+              <SeccionDatosCliente sinEnvios={vendeServicios(user)} />
             </Grupo>
           )}
 

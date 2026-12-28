@@ -3,6 +3,7 @@
 ## Asistentes
 
 - `Agent.tipoAsistente` es el principal: se elige en el onboarding y no cambia. `Agent.asistentes` son los prendidos (`ventas`, `soporte`, `agenda`); vacío, sólo el principal. Reglas en `api/src/agents/asistentes.rules.ts`.
+- «Vender servicios» del onboarding no es otro asistente: es el de ventas con `Agent.rubro = 'servicios'` (por defecto `'productos'`). Usa el mismo catálogo, pedidos, cobro y suscripciones; cambia el prompt, los textos del panel y el menú (grupo «Servicios»: Servicios, Preguntas y Recomendaciones), y no tiene stock, envíos, descuentos ni cuotas. Se elige en el onboarding y no cambia (409). Reglas en `api/src/agents/rubro.rules.ts`, copiadas en `web/src/lib/rubro.ts`.
 - El que no es el principal no se guarda: su system prompt y sus acciones salen de la plantilla al atender (`agente-para.ts`).
 - Uno prendido sin lo que necesita (Ventas sin productos, Calendario sin reuniones, Soporte sin tipos de ticket) no atiende: `asistentes-listos.ts`.
 

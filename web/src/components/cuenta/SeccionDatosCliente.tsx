@@ -20,7 +20,7 @@ function aGuardado(agent: Partial<Guardado>): Guardado {
  * Qué datos le pide el asistente de ventas al cliente (envíos, email, datos
  * propios): lo mismo que el paso opcional de /contanos, editable después.
  */
-export function SeccionDatosCliente() {
+export function SeccionDatosCliente({ sinEnvios = false }: Readonly<{ sinEnvios?: boolean }>) {
   const [guardado, setGuardado] = useState<Guardado | null>(null);
   const [error, setError] = useState(false);
 
@@ -47,7 +47,7 @@ export function SeccionDatosCliente() {
       </p>
       {guardado ? (
         // Se monta con lo guardado: el editor toma su estado inicial una sola vez.
-        <Editor guardado={guardado} onGuardado={setGuardado} />
+        <Editor guardado={guardado} onGuardado={setGuardado} sinEnvios={sinEnvios} />
       ) : (
         <p className="text-[13px] text-muted">{error ? "No pudimos cargar esta sección." : "Cargando…"}</p>
       )}
@@ -55,7 +55,15 @@ export function SeccionDatosCliente() {
   );
 }
 
-function Editor({ guardado, onGuardado }: { guardado: Guardado; onGuardado: (guardado: Guardado) => void }) {
+function Editor({
+  guardado,
+  onGuardado,
+  sinEnvios,
+}: {
+  guardado: Guardado;
+  onGuardado: (guardado: Guardado) => void;
+  sinEnvios: boolean;
+}) {
   const datos = useDatosCliente(guardado);
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<{ texto: string; tono: "ok" | "error" } | null>(null);
@@ -84,7 +92,7 @@ function Editor({ guardado, onGuardado }: { guardado: Guardado; onGuardado: (gua
 
   return (
     <>
-      <EditorDatosCliente datos={datos} enColumnas />
+      <EditorDatosCliente datos={datos} enColumnas sinEnvios={sinEnvios} />
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <Button variant="secondary" size="md" onClick={guardar} disabled={!hayCambios || guardando}>
           {guardando ? "Guardando…" : "Guardar datos"}

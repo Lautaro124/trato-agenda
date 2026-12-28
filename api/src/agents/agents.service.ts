@@ -21,6 +21,7 @@ import {
 } from '../horario-atencion/horario-atencion.rules.js';
 import { CLAVES_MENSAJE, leerMensajes, normalizarMensajes } from './mensajes.rules.js';
 import { SELECT_ASISTENTES, tieneAsistente } from './asistentes.rules.js';
+import { rubroDe, type Rubro } from './rubro.rules.js';
 import { normalizarLocal, type LocalPresencial } from './local.js';
 import { normalizarCampos } from '../comercio/datos-cliente.rules.js';
 import { detalleGrupal, esGrupal, normalizarTiposEvento } from './turnos-grupales.js';
@@ -52,8 +53,13 @@ export function construirDescripcion(dto: GenerateAgentDto): string {
 }
 
 /** Lo mismo para el asistente de ventas, que sólo tiene los dos nombres. */
-export function construirDescripcionVentas(nombreTitular: string, nombreBot: string): string {
-  return `Negocio: ${nombreTitular} (ventas). El asistente se llama ${nombreBot}.`;
+export function construirDescripcionVentas(
+  nombreTitular: string,
+  nombreBot: string,
+  rubro: Rubro = 'productos',
+): string {
+  const que = rubro === 'servicios' ? 'venta de servicios' : 'ventas';
+  return `Negocio: ${nombreTitular} (${que}). El asistente se llama ${nombreBot}.`;
 }
 
 /** De quiénes puede escribir mensajes: el principal primero, y el otro si está prendido. */
@@ -127,13 +133,15 @@ export class AgentsService {
     await this.exigirMismoTipo(userId, 'ventas');
     const nombreTitular = dto.nombreTitular.trim();
     const nombreBot = dto.nombreBot.trim();
-    const config = construirConfiguracionVentas({ nombreTitular, nombreBot });
+    const rubro = await this.rubroDelOnboarding(userId, dto.rubro);
+    const config = construirConfiguracionVentas({ nombreTitular, nombreBot, rubro });
 
     const datos = {
       tipoUso: 'comercio',
       tipoAsistente: 'ventas',
+      rubro,
       tipoTitular: 'negocio',
-      descripcion: construirDescripcionVentas(nombreTitular, nombreBot),
+      descripcion: construirDescripcionVentas(nombreTitular, nombreBot, rubro),
       nombreTitular,
       nombreBot,
       tiposEvento: [] as unknown as Prisma.InputJsonValue,
@@ -144,7 +152,12 @@ export class AgentsService {
       // Sin el paso "Tu local" no se pisa lo que ya estaba guardado.
       ...(local ? { local: local as unknown as Prisma.InputJsonValue } : {}),
       // Lo mismo con el paso "Datos del cliente": sin él quedan los defaults o lo ya guardado.
-      ...(dto.haceEnvios !== undefined ? { haceEnvios: dto.haceEnvios } : {}),
+      // Los servicios no se mandan: un asistente de servicios nunca pregunta "¿envío o retiro?".
+      ...(rubro === 'servicios'
+        ? { haceEnvios: false }
+        : dto.haceEnvios !== undefined
+          ? { haceEnvios: dto.haceEnvios }
+          : {}),
       ...(dto.datosCliente
         ? { datosCliente: normalizarCampos(dto.datosCliente) as unknown as Prisma.InputJsonValue }
         : {}),
@@ -152,6 +165,23 @@ export class AgentsService {
     };
 
     return this.guardarConHorario(userId, datos, horario);
+  }
+
+  /**
+   * El rubro no cambia una vez elegido, como el tipo de asistente: rehacer el
+   * onboarding con el otro es un 409. Sin `rubro` en el body queda el guardado
+   * (o productos, en una cuenta nueva), así un cliente viejo no lo pisa.
+   */
+  private async rubroDelOnboarding(userId: string, pedido: Rubro | undefined): Promise<Rubro> {
+    const existente = await this.prisma.agent.findUnique({ where: { userId }, select: { rubro: true } });
+    if (!existente) return pedido ?? 'productos';
+    const guardado = rubroDe(existente);
+    if (pedido && pedido !== guardado) {
+      throw new ConflictException(
+        guardado === 'servicios' ? 'Esta cuenta ya vende servicios.' : 'Esta cuenta ya vende productos.',
+      );
+    }
+    return guardado;
   }
 
   /**
@@ -224,7 +254,8 @@ export class AgentsService {
     return this.prisma.agent.update({
       where: { userId },
       data: {
-        haceEnvios: dto.haceEnvios,
+        // Los servicios no se mandan: la cuenta de servicios nunca ofrece envío.
+        haceEnvios: rubroDe(agent) === 'servicios' ? false : dto.haceEnvios,
         datosCliente: normalizarCampos(dto.datosCliente) as unknown as Prisma.InputJsonValue,
         ...(dto.identificadorCliente ? { identificadorCliente: dto.identificadorCliente } : {}),
       },

@@ -1,5 +1,6 @@
 import { tipoAsistenteDe } from '../agents/agent-catalog.js';
 import { asistentesDe, type Asistente, type ConAsistentes } from '../agents/asistentes.rules.js';
+import { rubroDe, type Rubro } from '../agents/rubro.rules.js';
 import type { User } from '../generated/prisma/client.js';
 import type { MiembroDeSesion, Permisos } from '../equipo/permisos.js';
 import { tutorialesVistos, type Tutorial } from './tutoriales.js';
@@ -46,6 +47,8 @@ export type UsuarioPublico = Pick<User, 'id' | 'email' | 'name' | 'avatarUrl' | 
   tipoAsistente: 'agenda' | 'ventas' | null;
   /** Los prendidos en «Tus asistentes»: definen la navegación del panel. */
   asistentes: Asistente[];
+  /** Qué vende la cuenta (rubro.rules.ts): cambia los textos y el menú de ventas. Null sin onboarding. */
+  rubro: Rubro | null;
   /** Recorridos guiados ya vistos: la web no los vuelve a abrir solos. */
   tutorialesVistos: Tutorial[];
   /** Si la API puede mandar emails y la cuenta tiene WhatsApp: sin eso la web no ofrece sumar uno de recuperación. */
@@ -96,6 +99,7 @@ export function aUsuarioPublico(
     debePonerPassword: debePonerPassword(user),
     tipoAsistente,
     asistentes: agent ? asistentesDe(agent) : [],
+    rubro: agent ? rubroDe(agent) : null,
     tutorialesVistos: tutorialesVistos(user.tutorialesVistos),
     puedeSumarEmailRecuperacion: emailDisponible && user.phoneNumber !== null,
     debeSumarEmailRecuperacion: debeSumarEmailRecuperacion(user, emailDisponible),

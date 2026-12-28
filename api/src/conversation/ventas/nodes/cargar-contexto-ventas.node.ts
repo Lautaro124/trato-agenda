@@ -6,6 +6,7 @@
 import { Logger } from '@nestjs/common';
 import type { BaseMessage } from '@langchain/core/messages';
 import { agentePara } from '../../../agents/agente-para.js';
+import { rubroDe } from '../../../agents/rubro.rules.js';
 import { bloqueEquipo } from '../../derivacion.rules.js';
 import { cobraConLink, leerCondiciones } from '../../../comercio/condiciones-pago.rules.js';
 import type { SuscripcionesClientesService } from '../../../comercio/suscripciones-clientes.service.js';
@@ -44,6 +45,7 @@ import { esPruebaDeRecomendaciones } from '../recomendaciones-de-la-vuelta.js';
 import { SIN_REACCIONES, type ContextoVentas, type EstadoVentasUpdate, type EstadoVentasValue } from '../state.js';
 import type { RegistroPerformanceService } from '../../../performance/registro.service.js';
 import { SOLO_SUSCRIPCIONES } from '../../../comercio/suscripcion-producto.rules.js';
+import { BLOQUE_COBERTURA } from '../ventas-tools.js';
 
 export type DepsContextoVentas = {
   prisma: PrismaService;
@@ -192,6 +194,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
       filaRecomendaciones,
       seguimiento,
       suscripcionesDelChat,
+      lugaresCobertura,
     ] =
       await Promise.all([
       deps.prisma.producto.groupBy({
@@ -232,6 +235,8 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
       }),
       leerSeguimiento(deps, state.ownerUserId, guardada.id),
       deps.suscripciones?.vivasDeConversacion(conversation.id) ?? [],
+      // La cobertura es de las cuentas de servicios: con algún lugar marcado se ofrece consultar_cobertura.
+      rubroDe(agent) === 'servicios' ? deps.prisma.lugarCobertura.count({ where: { userId: state.ownerUserId }, take: 1 }) : 0,
     ]);
     // Las preguntas (LAU-100): las globales van acá; las de cada producto, con su búsqueda.
     const preguntas = leerPreguntas(filaPreguntas?.preguntas);
@@ -265,6 +270,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
     const deRecomendaciones = bloqueRecomendaciones(recomendaciones, preguntas, nombres, enProbador);
     // Sin el módulo (o sin envíos) el asistente sigue como siempre: coordina el envío por el chat.
     const enviosActivo = agent.haceEnvios && filaEnvios?.activo === true;
+    const coberturaActiva = lugaresCobertura > 0;
     const delAnuncio = bloqueAnuncio(anuncio);
     const condicionesPago = leerCondiciones(filaCondiciones);
     // Si el dueño eligió cobrar sólo por transferencia u otro canal, el asistente no ofrece el link.
@@ -283,6 +289,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
       mpConectado,
       condicionesPago,
       enviosActivo,
+      coberturaActiva,
       preguntasConImagenes: preguntas.some(tieneImagenes),
       preguntas,
       preguntasConReaccion: preguntas.some(tieneReaccion),
@@ -305,6 +312,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
         (delPedido ? `${delPedido}\n\n` : '') +
         (deRecomendaciones ? `${deRecomendaciones}\n\n` : '') +
         `${bloqueLocal(agent)}\n\n` +
+        (coberturaActiva ? `${BLOQUE_COBERTURA}\n\n` : '') +
         `${bloquePedidos(agent, mpConectado, pedidos, new Date(), condicionesPago)}` +
         bloqueEquipo(state.equipo) +
         (deSeguimiento ? `\n\n${deSeguimiento}` : '') +
