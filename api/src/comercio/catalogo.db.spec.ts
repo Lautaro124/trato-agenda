@@ -202,8 +202,28 @@ describe.skipIf(!hayBaseDePrueba)('catálogo (Postgres real)', () => {
           data: { userId, mpUserId: '1', accessToken: 'cifrado', refreshToken: 'cifrado', expiraAt: new Date('2100-01-01') },
         });
 
-      beforeAll(() => conectarMp(dueno.id));
-      afterAll(() => prisma.cuentaMercadoPago.deleteMany({ where: { userId: dueno.id } }));
+      // Las suscripciones son sólo de las cuentas de servicios (rubro.rules.ts).
+      const agente = { descripcion: '.', tipoUso: 'otro', systemPrompt: '.', allowedActions: [], horaDesde: '00:00', horaHasta: '23:59', tipoAsistente: 'ventas' };
+      beforeAll(async () => {
+        await conectarMp(dueno.id);
+        await prisma.agent.createMany({ data: [dueno.id, otroDueno.id].map((userId) => ({ ...agente, userId, rubro: 'servicios' })) });
+      });
+      afterAll(async () => {
+        await prisma.cuentaMercadoPago.deleteMany({ where: { userId: dueno.id } });
+        await prisma.agent.deleteMany({ where: { userId: { in: [dueno.id, otroDueno.id] } } });
+      });
+
+      it('una tienda de productos no crea ni convierte suscripciones, aunque tenga Mercado Pago', async () => {
+        await prisma.agent.update({ where: { userId: dueno.id }, data: { rubro: 'productos' } });
+        try {
+          await expect(productos.crear(dueno.id, { ...dto, codigo: 'TIENDA-SUS', suscripcion })).rejects.toBeInstanceOf(BadRequestException);
+          const creado = await productos.crear(dueno.id, { ...dto, codigo: 'TIENDA-SUS', stock: 1 });
+          await expect(productos.actualizar(dueno.id, creado.id, { ...dto, codigo: 'TIENDA-SUS', suscripcion })).rejects.toBeInstanceOf(BadRequestException);
+          await prisma.producto.delete({ where: { id: creado.id } });
+        } finally {
+          await prisma.agent.update({ where: { userId: dueno.id }, data: { rubro: 'servicios' } });
+        }
+      });
 
       it('sin Mercado Pago conectado no se crea ni se convierte; la que ya existía se sigue editando', async () => {
         // La cuenta de otro comercio no alcanza: `dueno` la tiene conectada.

@@ -31,6 +31,9 @@ const AGENT = {
   user: { id: 'user-1' },
 };
 
+/** Las suscripciones son sólo de las cuentas de servicios (rubro.rules.ts). */
+const SERVICIOS = { ...AGENT, rubro: 'servicios' };
+
 const CONVERSATION = { id: 'conv-1', userId: 'user-1', remoteJid: '5491122334455@s.whatsapp.net', resumen: null, nombreCliente: null };
 
 const MATE: ProductoEncontrado = {
@@ -1649,7 +1652,7 @@ describe('grafo de ventas', () => {
     const conPlan = (respuestas: BaseMessage[], suscripciones: ReturnType<typeof crearSuscripciones>, mensaje: string, mpConectado = true) =>
       correr(
         {
-          prisma: crearPrisma({ mpConectado }),
+          prisma: crearPrisma({ mpConectado, agent: SERVICIOS }),
           llm: crearModelo([llamada('buscar_productos', { consulta: '100 GB' }), ...respuestas]),
           busqueda: { buscar: vi.fn().mockResolvedValue([PLAN]) },
           suscripciones,
@@ -1675,6 +1678,22 @@ describe('grafo de ventas', () => {
       expect(resultadoDe(inventado.messages, 'contratar_suscripcion').content).toContain('Falta el email');
       const ajena = await conPlan([contratar({ suscripcionId: 'p-ajeno' }), new AIMessage('.')], suscripciones, 'ana@ejemplo.com');
       expect(resultadoDe(ajena.messages, 'contratar_suscripcion').content).toContain('búsqueda');
+      expect(suscripciones.contratar).not.toHaveBeenCalled();
+    });
+
+    it('una tienda de productos no ofrece contratar suscripciones', async () => {
+      const suscripciones = crearSuscripciones();
+      const resultado = await correr(
+        {
+          prisma: crearPrisma(),
+          llm: crearModelo([llamada('buscar_productos', { consulta: '100 GB' }), contratar(), new AIMessage('.')]),
+          busqueda: { buscar: vi.fn().mockResolvedValue([PLAN]) },
+          suscripciones,
+        },
+        false,
+        [new HumanMessage('Soy Ana Paz, ana@ejemplo.com')],
+      );
+      expect(resultadoDe(resultado.messages, 'contratar_suscripcion').content).toContain('no existe');
       expect(suscripciones.contratar).not.toHaveBeenCalled();
     });
 
@@ -2130,7 +2149,7 @@ describe('grafo de ventas', () => {
         momento: 'pedido',
       };
       const prisma = () => {
-        const base = crearPrisma({ preguntas: [barrio] });
+        const base = crearPrisma({ preguntas: [barrio], agent: SERVICIOS });
         vi.mocked(base.producto.findMany).mockResolvedValue([
           { id: 's-1', nombre: 'Internet 100 GB' },
           { id: 's-2', nombre: 'Internet 300 GB' },

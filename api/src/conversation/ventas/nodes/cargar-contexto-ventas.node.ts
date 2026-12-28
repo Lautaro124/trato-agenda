@@ -44,6 +44,7 @@ import { esPruebaDeRecomendaciones } from '../recomendaciones-de-la-vuelta.js';
 import { SIN_REACCIONES, type ContextoVentas, type EstadoVentasUpdate, type EstadoVentasValue } from '../state.js';
 import type { RegistroPerformanceService } from '../../../performance/registro.service.js';
 import { SOLO_SUSCRIPCIONES } from '../../../comercio/suscripcion-producto.rules.js';
+import { permiteSuscripciones } from '../../../agents/rubro.rules.js';
 
 export type DepsContextoVentas = {
   prisma: PrismaService;
@@ -201,7 +202,10 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
         orderBy: { _count: { categoria: 'desc' } },
       }),
       deps.prisma.producto.count({ where: { userId: state.ownerUserId, activo: true } }),
-      deps.prisma.producto.count({ where: { userId: state.ownerUserId, activo: true, ...SOLO_SUSCRIPCIONES } }),
+      // Las suscripciones son sólo de las cuentas de servicios (rubro.rules.ts): una tienda no las ofrece.
+      permiteSuscripciones(agent)
+        ? deps.prisma.producto.count({ where: { userId: state.ownerUserId, activo: true, ...SOLO_SUSCRIPCIONES } })
+        : 0,
       deps.prisma.cuentaMercadoPago.findUnique({ where: { userId: state.ownerUserId }, select: { id: true } }),
       deps.prisma.venta.findMany({
         where: { conversationId: conversation.id, suscripcionClienteId: null },

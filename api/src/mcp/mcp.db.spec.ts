@@ -286,8 +286,12 @@ describe.skipIf(!hayBaseDePrueba)('MCP y OAuth (Postgres real)', () => {
     expect(agente.mensajes).toEqual({ saludo: { modo: 'propio', texto: 'Hola, soy {asistente}' } });
     expect(await prisma.agent.findUnique({ where: { userId: deAgenda.id } })).toEqual(ajeno);
 
-    // Una suscripción exige Mercado Pago conectado.
+    // Una tienda de productos no crea suscripciones; una de servicios, sólo con Mercado Pago conectado.
     const club = { codigo: 'CLUB', nombre: 'Club del mate', precio: 9000, suscripcion: { frecuencia: 'mensual' } };
+    const deTienda = await usar('crear_producto', club);
+    expect(deTienda.isError).toBe(true);
+    expect(deTienda.content![0].text).toContain('servicios');
+    await prisma.agent.update({ where: { userId: dueno.id }, data: { rubro: 'servicios' } });
     const sinCuenta = await usar('crear_producto', club);
     expect(sinCuenta.isError).toBe(true);
     expect(sinCuenta.content![0].text).toContain('Mercado Pago');
