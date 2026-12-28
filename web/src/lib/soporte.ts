@@ -44,6 +44,8 @@ export type EstadoTicket = "abierto" | "resuelto";
 
 export type Ticket = {
   id: string;
+  /** El chat del ticket: se abre en Inicio con `/inicio?chat=<id>`. */
+  conversationId: string;
   tipo: string;
   /** El producto del problema, o null si no se reconoció ninguno. */
   producto: string | null;
@@ -51,6 +53,10 @@ export type Ticket = {
   datos: Array<{ etiqueta: string; valor: string }>;
   estado: EstadoTicket;
   cliente: string;
+  /** Si el chat lo contesta el asistente (true) o una persona (false). */
+  atiendeAsistente: boolean;
+  /** Quién escribió el último mensaje del chat, o null si no hay. */
+  ultimoDe: "cliente" | "negocio" | null;
   creadoAt: string;
   resueltoAt: string | null;
 };
@@ -82,6 +88,20 @@ export async function obtenerTickets(estado: EstadoTicket): Promise<{ tickets: T
 
 export async function cambiarEstadoTicket(id: string, estado: EstadoTicket): Promise<void> {
   await enviar(`/soporte/tickets/${encodeURIComponent(id)}/estado`, { estado });
+}
+
+/** Cómo se muestra el estado: en pantalla, «resuelto» es «Cerrado». */
+export const TITULO_ESTADO: Record<EstadoTicket, string> = { abierto: "Abierto", resuelto: "Cerrado" };
+
+export type StatusTicket = { titulo: string; tono: "warning" | "info" | "success" | "neutral" };
+
+/** En qué anda el ticket: cerrado, o quién tiene que contestar en el chat. */
+export function statusDe(ticket: Pick<Ticket, "estado" | "atiendeAsistente" | "ultimoDe">): StatusTicket {
+  if (ticket.estado === "resuelto") return { titulo: "Resuelto", tono: "success" };
+  if (ticket.ultimoDe === "cliente") {
+    return ticket.atiendeAsistente ? { titulo: "El cliente espera respuesta", tono: "info" } : { titulo: "Esperando tu respuesta", tono: "warning" };
+  }
+  return { titulo: "Esperando al cliente", tono: "neutral" };
 }
 
 export function tipoNuevo(): TipoTicket {

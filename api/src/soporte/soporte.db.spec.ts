@@ -142,7 +142,14 @@ describe.skipIf(!hayBaseDePrueba)('soporte (Postgres)', () => {
 
     const { tickets, abiertos } = await soporte.listar(dueno.id, 'abierto');
     expect(abiertos).toBe(1);
-    expect(tickets[0]).toMatchObject({ cliente: 'Ana', resumen: 'Llegó roto', datos: [{ etiqueta: 'Qué pasó', valor: 'Se rajó' }] });
+    expect(tickets[0]).toMatchObject({
+      cliente: 'Ana',
+      resumen: 'Llegó roto',
+      datos: [{ etiqueta: 'Qué pasó', valor: 'Se rajó' }],
+      conversationId: chat.id,
+      // Pasó a una persona al abrirse.
+      atiendeAsistente: false,
+    });
     expect(tickets[0].producto).toBeNull();
     await soporte.cambiarEstado(dueno.id, id, 'resuelto');
     expect(await soporte.abiertosDe(chat.id)).toEqual([]);

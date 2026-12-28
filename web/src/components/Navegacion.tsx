@@ -25,6 +25,7 @@ export type Pantalla =
   | "asistente"
   | "asistentes"
   | "soporte"
+  | "tickets"
   | "plantillas"
   | "rendimiento"
   | "anuncios"
@@ -267,7 +268,13 @@ function todasLasSecciones(user: Usuario): Seccion[] {
     icono: ICONOS.soporte,
     fijo: true,
     // Quien vende lo tiene en Resultados.
-    destinos: [destino("soporte", "/soporte", "Tickets"), ...(vende ? [] : [rendimiento])],
+    destinos: [
+      // Los tipos de ticket: qué problemas atiende Soporte y qué pide para cada uno.
+      destino("soporte", "/soporte", "Problemas comunes"),
+      // Los tickets que abrió Soporte, con su estado y un enlace al chat.
+      destino("tickets", "/soporte/tickets", "Tickets activos"),
+      ...(vende ? [] : [rendimiento]),
+    ],
   };
   const trabajo: Seccion = [
     ...(tiene(user, "agenda") || user.asistentes.length === 0 ? agenda : []),
