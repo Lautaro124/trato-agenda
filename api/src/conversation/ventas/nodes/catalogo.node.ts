@@ -3,6 +3,7 @@
  * la validación y devuelve un ToolMessage por cada llamada.
  */
 import { ToolMessage } from '@langchain/core/messages';
+import { rubroDe } from '../../../agents/rubro.rules.js';
 import { Logger } from '@nestjs/common';
 import type { BusquedaService, ProductoEncontrado } from '../../../comercio/busqueda.service.js';
 import type { HistoricoVentasService } from '../../../comercio/historico.service.js';
@@ -200,7 +201,9 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
    * oferta.
    */
   function crearOferta(state: EstadoVentasValue): Ofrecer {
+    // Una cuenta de servicios no tiene descuentos (rubro.rules.ts).
     let pendiente =
+      rubroDe(state.contexto.agent) === 'productos' &&
       !yaSeHablaronDescuentos(state.messages.slice(state.inicioVisible ?? 0)) &&
       !state.pendientes.some((operacion) => operacion.nombre === 'ver_descuentos');
     return async (resultado) => {

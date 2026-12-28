@@ -1681,6 +1681,17 @@ describe('grafo de ventas', () => {
       expect(suscripciones.contratar).not.toHaveBeenCalled();
     });
 
+    it('una cuenta de servicios no usa descuentos, formas de pago ni stock', async () => {
+      const llm = crearModelo([llamada('ver_descuentos', {}), llamada('ver_formas_de_pago', { items: [] }), new AIMessage('.')]);
+      const resultado = await correr({ prisma: crearPrisma({ agent: SERVICIOS }), llm, busqueda: { buscar: vi.fn() } });
+      expect(resultadoDe(resultado.messages, 'ver_descuentos').content).toContain('no existe');
+      expect(resultadoDe(resultado.messages, 'ver_formas_de_pago').content).toContain('no existe');
+      const [primera] = llm.invoke.mock.calls[0] as unknown as [BaseMessage[]];
+      const sistema = String(primera[0].content);
+      expect(sistema).toContain('contratar los servicios de Mates del Sur');
+      expect(sistema).not.toContain('Para el stock, buscá el producto');
+    });
+
     it('una tienda de productos no ofrece contratar suscripciones', async () => {
       const suscripciones = crearSuscripciones();
       const resultado = await correr(

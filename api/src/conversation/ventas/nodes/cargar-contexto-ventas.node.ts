@@ -44,7 +44,7 @@ import { esPruebaDeRecomendaciones } from '../recomendaciones-de-la-vuelta.js';
 import { SIN_REACCIONES, type ContextoVentas, type EstadoVentasUpdate, type EstadoVentasValue } from '../state.js';
 import type { RegistroPerformanceService } from '../../../performance/registro.service.js';
 import { SOLO_SUSCRIPCIONES } from '../../../comercio/suscripcion-producto.rules.js';
-import { permiteSuscripciones } from '../../../agents/rubro.rules.js';
+import { permiteSuscripciones, rubroDe } from '../../../agents/rubro.rules.js';
 
 export type DepsContextoVentas = {
   prisma: PrismaService;
@@ -122,7 +122,7 @@ export function contextoFijoVentas(
     return (
       'Contexto: estás hablando con el dueño del negocio, de prueba por la web (no un cliente de WhatsApp). ' +
       'Atendelo como atenderías a un cliente para que vea cómo vendés. Si te pregunta por su negocio, tenés ' +
-      'herramientas propias: consultar_stock para el stock real, listar_ventas para ver ventas y pedidos, y ' +
+      `herramientas propias: ${rubroDe(agent) === 'servicios' ? '' : 'consultar_stock para el stock real, '}listar_ventas para ver ventas y pedidos, y ` +
       `resumen_ventas para cuánto cobró y qué se vende más. ${base}\n\n${reglas}`
     );
   }
@@ -268,7 +268,8 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
     );
     const deRecomendaciones = bloqueRecomendaciones(recomendaciones, preguntas, nombres, enProbador);
     // Sin el módulo (o sin envíos) el asistente sigue como siempre: coordina el envío por el chat.
-    const enviosActivo = agent.haceEnvios && filaEnvios?.activo === true;
+    // Un servicio no se envía (rubro.rules.ts).
+    const enviosActivo = rubroDe(agent) === 'productos' && agent.haceEnvios && filaEnvios?.activo === true;
     const delAnuncio = bloqueAnuncio(anuncio);
     const condicionesPago = leerCondiciones(filaCondiciones);
     // Si el dueño eligió cobrar sólo por transferencia u otro canal, el asistente no ofrece el link.

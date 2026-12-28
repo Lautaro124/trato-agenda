@@ -6,6 +6,7 @@
  */
 import { ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import { esAccionDeVentas } from '../../../agents/agent-catalog.js';
+import { herramientaDelRubro } from '../../../agents/rubro.rules.js';
 import { normalizarTexto } from '../../../comercio/catalogo.rules.js';
 import { leerConfigDatosCliente, problemaDeNombre, validarDatosPedido } from '../../../comercio/datos-cliente.rules.js';
 import { MAX_IMAGENES_POR_MENSAJE } from '../../../comercio/imagenes.rules.js';
@@ -215,6 +216,7 @@ export function historialValidacion(state: EstadoVentasValue): HistorialValidaci
 
 function esquemaPara(state: EstadoVentasValue, nombre: string): EsquemaHerramienta | undefined {
   const { agent } = state.contexto;
+  if (!herramientaDelRubro(agent, nombre)) return undefined;
   if (esAccionDeVentas(nombre) && accionesDeVentas(agent.allowedActions).includes(nombre)) {
     return ESQUEMAS_VENTAS[nombre];
   }

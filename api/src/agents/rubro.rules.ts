@@ -22,3 +22,14 @@ export function rubroDe(agent: { rubro?: string | null } | null | undefined): Ru
 export function permiteSuscripciones(agent: { rubro?: string | null } | null | undefined): boolean {
   return rubroDe(agent) === 'servicios';
 }
+
+/**
+ * Herramientas del asistente de ventas que una cuenta de servicios no tiene:
+ * descuentos, formas de pago (cuotas y descuento en efectivo), envíos y stock.
+ * Se sacan de las que ve el modelo y la validación las rechaza.
+ */
+export const HERRAMIENTAS_SOLO_PRODUCTOS: readonly string[] = ['ver_descuentos', 'ver_formas_de_pago', 'consultar_envio', 'consultar_stock'];
+
+export function herramientaDelRubro(agent: { rubro?: string | null } | null | undefined, nombre: string): boolean {
+  return rubroDe(agent) === 'productos' || !HERRAMIENTAS_SOLO_PRODUCTOS.includes(nombre);
+}
