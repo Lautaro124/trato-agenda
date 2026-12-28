@@ -203,7 +203,7 @@
     "bloques": [
       {
         "tipo": "parrafo",
-        "texto": "En «Soporte» › «Tickets» hay un tipo de ticket por cada problema. Vienen cinco de ejemplo: cambialos, borralos o sumá los tuyos."
+        "texto": "En «Soporte» › «Problemas comunes» cargás cada problema que atiende Soporte: arranca vacío y sin al menos uno no atiende."
       },
       {
         "tipo": "lista",
@@ -215,7 +215,7 @@
       },
       {
         "tipo": "parrafo",
-        "texto": "Los que se abren están en «De tus clientes». Cuando lo solucionás, marcalo como resuelto."
+        "texto": "Los tickets que se abren están en «Soporte» › «Tickets activos»: ahí ves si están abiertos o cerrados, si los atiende la IA o vos, en qué anda cada uno y un enlace directo al chat. Cuando lo solucionás, cerralo."
       },
       {
         "tipo": "dato",

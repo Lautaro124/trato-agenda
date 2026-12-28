@@ -33,6 +33,10 @@ export type TicketPublico = {
   datos: DatoDado[];
   estado: EstadoTicket;
   cliente: string;
+  /** Si el chat lo contesta el asistente (true) o una persona (false, LAU-81). */
+  atiendeAsistente: boolean;
+  /** Quién escribió el último mensaje del chat: el cliente, el negocio (asistente o persona), o null sin mensajes. */
+  ultimoDe: 'cliente' | 'negocio' | null;
   creadoAt: Date;
   resueltoAt: Date | null;
 };

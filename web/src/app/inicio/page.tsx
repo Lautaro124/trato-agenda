@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { AvisoEmailRecuperacion } from "@/components/AvisoEmailRecuperacion";
 import { AvisoSuscripcion } from "@/components/AvisoSuscripcion";
@@ -19,7 +19,26 @@ import { useTutorial } from "@/lib/tutorial";
  * rápidos y, en ventas, el estado del trato de cada uno.
  */
 export default function InicioPage() {
+  // useSearchParams necesita un límite de Suspense para prerenderizar la ruta.
+  return (
+    <Suspense fallback={<CargandoChats />}>
+      <InicioContenido />
+    </Suspense>
+  );
+}
+
+function CargandoChats() {
+  return (
+    <main className="grid min-h-dvh place-items-center bg-page p-6">
+      <p className="text-sm text-muted">Cargando tus chats…</p>
+    </main>
+  );
+}
+
+function InicioContenido() {
   const router = useRouter();
+  // Un chat puntual para abrir al entrar, por ejemplo desde un ticket.
+  const chatInicial = useSearchParams().get("chat");
   const { user, status } = useRequireSession();
   const [tieneAgente, setTieneAgente] = useState<boolean | null>(null);
   const [chatAbierto, setChatAbierto] = useState(false);
@@ -47,13 +66,7 @@ export default function InicioPage() {
 
   useTutorial("inicio", tieneAgente === true);
 
-  if (status !== "authenticated" || !user || !tieneAgente) {
-    return (
-      <main className="grid min-h-dvh place-items-center bg-page p-6">
-        <p className="text-sm text-muted">Cargando tus chats…</p>
-      </main>
-    );
-  }
+  if (status !== "authenticated" || !user || !tieneAgente) return <CargandoChats />;
 
   return (
     <div className="flex h-dvh flex-col">
@@ -79,6 +92,7 @@ export default function InicioPage() {
         )}
         <BandejaChats
           onAbierto={setChatAbierto}
+          inicial={chatInicial}
           ventas={tiene(user, "ventas")}
           // Una tienda sin chats todavía: lo que le falta para que el asistente venda.
           // Los pasos para armar la tienda (Mercado Pago, WhatsApp) son del dueño: un miembro del equipo no los ve.

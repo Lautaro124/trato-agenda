@@ -32,7 +32,7 @@ function Cruz() {
   );
 }
 
-/** Todo lo de un tipo de ticket: para qué es, con qué se prueba antes y qué hace falta para abrirlo. */
+/** Todo lo de un problema común (un tipo de ticket): para qué es, con qué se prueba antes y qué hace falta para abrirlo. */
 export function EditorTipo({
   tipo,
   onCambio,
@@ -198,7 +198,7 @@ export function EditorTipo({
       </fieldset>
 
       <Button variant="ghost" onClick={onEliminar} className="min-h-11 self-start text-danger-text hover:bg-danger-subtle">
-        Eliminar tipo de ticket
+        Eliminar problema común
       </Button>
     </div>
   );

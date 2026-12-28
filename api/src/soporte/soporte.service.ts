@@ -55,14 +55,23 @@ export class SoporteService {
         orderBy: { createdAt: 'desc' },
         take: MAX_TICKETS_LISTADOS,
         include: {
-          conversation: { select: { nombreCliente: true, telefono: true, remoteJid: true } },
+          conversation: {
+            select: {
+              nombreCliente: true,
+              telefono: true,
+              remoteJid: true,
+              atencion: true,
+              // Sólo el rol del último mensaje visible: dice quién espera a quién.
+              messages: { where: { role: { in: ['user', 'assistant'] } }, orderBy: { createdAt: 'desc' }, take: 1, select: { role: true } },
+            },
+          },
           producto: { select: { nombre: true } },
         },
       }),
       this.prisma.ticket.count({ where: { userId, estado: 'abierto' } }),
     ]);
     const tickets = filas.map((fila) => {
-      const { nombreCliente, telefono, remoteJid } = fila.conversation;
+      const { nombreCliente, telefono, remoteJid, atencion, messages } = fila.conversation;
       const numero = telefono ?? telefonoDeJid(remoteJid);
       return {
         id: fila.id,
@@ -73,6 +82,8 @@ export class SoporteService {
         datos: leerDatosTicket(fila.datos),
         estado,
         cliente: nombreCliente ?? (numero ? `+${numero}` : 'Cliente de WhatsApp'),
+        atiendeAsistente: atencion !== 'humana',
+        ultimoDe: messages[0] ? (messages[0].role === 'user' ? ('cliente' as const) : ('negocio' as const)) : null,
         creadoAt: fila.createdAt,
         resueltoAt: fila.resueltoAt,
       };

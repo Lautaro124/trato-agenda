@@ -30,7 +30,7 @@ const QUE_HACE: Record<Asistente, string> = {
 const LO_QUE_FALTA = {
   productos: { texto: "Falta cargar productos", enlace: "Cargar productos", href: "/productos" },
   reuniones: { texto: "Falta cargar las reuniones", enlace: "Cargar reuniones", href: "/reuniones" },
-  tickets: { texto: "Falta cargar los tipos de ticket", enlace: "Cargar tipos de ticket", href: "/soporte" },
+  tickets: { texto: "Falta cargar los problemas comunes", enlace: "Cargar problemas comunes", href: "/soporte" },
 } as const;
 
 export default function AsistentesPage() {
@@ -260,7 +260,7 @@ function Detalle({
       )}
       {id === "soporte" && verTickets && (
         <Link href="/soporte" className={ENLACE}>
-          {pendiente?.enlace ?? "Configurar tickets"}
+          {pendiente?.enlace ?? "Configurar problemas comunes"}
         </Link>
       )}
     </div>

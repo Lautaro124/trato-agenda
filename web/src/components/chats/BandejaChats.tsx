@@ -64,7 +64,8 @@ const TEXTO_TRATO: Record<CambioDeTrato["estado"], string> = {
 /**
  * Los chats de WhatsApp en Inicio (LAU-81): indicadores rápidos (sólo sin
  * chat abierto), la lista con la etapa de cada venta, el chat abierto y, en
- * cuentas de ventas, los datos para cerrar el trato. Ningún chat se abre solo:
+ * cuentas de ventas, los datos para cerrar el trato. Ningún chat se abre solo
+ * (salvo el que pide un enlace, como el de un ticket):
  * así se ven los indicadores al entrar. En el celular se ve la lista o el
  * chat, uno por vez y a pantalla completa.
  */
@@ -72,8 +73,11 @@ export function BandejaChats({
   ventas,
   sinChats,
   onAbierto,
+  inicial,
 }: Readonly<{
   ventas: boolean;
+  /** El chat que se abre al entrar, por ejemplo desde un ticket (`/inicio?chat=<id>`). */
+  inicial?: string | null;
   /** Avisa si hay un chat abierto: en el celular ocupa toda la pantalla. */
   onAbierto?: (abierto: boolean) => void;
   /** Lo que se muestra mientras la cuenta no tiene ningún chat (por ejemplo, lo que falta para vender). */
@@ -179,6 +183,14 @@ export function BandejaChats({
     void cargarLista();
     void cargarIndicadores();
   }, [cargarLista, cargarIndicadores]);
+
+  // Se pidió un chat puntual (un enlace desde Tickets activos): se abre una vez al entrar.
+  const abrioInicial = useRef(false);
+  useEffect(() => {
+    if (!inicial || abrioInicial.current) return;
+    abrioInicial.current = true;
+    elegir(inicial);
+  }, [inicial, elegir]);
 
   // Tiempo real: la API avisa cuando cambia algo y se vuelve a pedir lo que se ve.
   useEffect(() => {
