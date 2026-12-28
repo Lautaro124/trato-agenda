@@ -6,7 +6,6 @@
 import { Logger } from '@nestjs/common';
 import type { BaseMessage } from '@langchain/core/messages';
 import { agentePara } from '../../../agents/agente-para.js';
-import { rubroDe } from '../../../agents/rubro.rules.js';
 import { bloqueEquipo } from '../../derivacion.rules.js';
 import { cobraConLink, leerCondiciones } from '../../../comercio/condiciones-pago.rules.js';
 import type { SuscripcionesClientesService } from '../../../comercio/suscripciones-clientes.service.js';
@@ -45,6 +44,7 @@ import { esPruebaDeRecomendaciones } from '../recomendaciones-de-la-vuelta.js';
 import { SIN_REACCIONES, type ContextoVentas, type EstadoVentasUpdate, type EstadoVentasValue } from '../state.js';
 import type { RegistroPerformanceService } from '../../../performance/registro.service.js';
 import { SOLO_SUSCRIPCIONES } from '../../../comercio/suscripcion-producto.rules.js';
+import { permiteSuscripciones, rubroDe } from '../../../agents/rubro.rules.js';
 import { BLOQUE_COBERTURA } from '../ventas-tools.js';
 
 export type DepsContextoVentas = {
@@ -123,7 +123,7 @@ export function contextoFijoVentas(
     return (
       'Contexto: estás hablando con el dueño del negocio, de prueba por la web (no un cliente de WhatsApp). ' +
       'Atendelo como atenderías a un cliente para que vea cómo vendés. Si te pregunta por su negocio, tenés ' +
-      'herramientas propias: consultar_stock para el stock real, listar_ventas para ver ventas y pedidos, y ' +
+      `herramientas propias: ${rubroDe(agent) === 'servicios' ? '' : 'consultar_stock para el stock real, '}listar_ventas para ver ventas y pedidos, y ` +
       `resumen_ventas para cuánto cobró y qué se vende más. ${base}\n\n${reglas}`
     );
   }
@@ -204,7 +204,10 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
         orderBy: { _count: { categoria: 'desc' } },
       }),
       deps.prisma.producto.count({ where: { userId: state.ownerUserId, activo: true } }),
-      deps.prisma.producto.count({ where: { userId: state.ownerUserId, activo: true, ...SOLO_SUSCRIPCIONES } }),
+      // Las suscripciones son sólo de las cuentas de servicios (rubro.rules.ts): una tienda no las ofrece.
+      permiteSuscripciones(agent)
+        ? deps.prisma.producto.count({ where: { userId: state.ownerUserId, activo: true, ...SOLO_SUSCRIPCIONES } })
+        : 0,
       deps.prisma.cuentaMercadoPago.findUnique({ where: { userId: state.ownerUserId }, select: { id: true } }),
       deps.prisma.venta.findMany({
         where: { conversationId: conversation.id, suscripcionClienteId: null },
@@ -269,7 +272,8 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
     );
     const deRecomendaciones = bloqueRecomendaciones(recomendaciones, preguntas, nombres, enProbador);
     // Sin el módulo (o sin envíos) el asistente sigue como siempre: coordina el envío por el chat.
-    const enviosActivo = agent.haceEnvios && filaEnvios?.activo === true;
+    // Un servicio no se envía (rubro.rules.ts).
+    const enviosActivo = rubroDe(agent) === 'productos' && agent.haceEnvios && filaEnvios?.activo === true;
     const coberturaActiva = lugaresCobertura > 0;
     const delAnuncio = bloqueAnuncio(anuncio);
     const condicionesPago = leerCondiciones(filaCondiciones);

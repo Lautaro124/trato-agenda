@@ -160,7 +160,8 @@ export function EditorProducto({
   const [categoria, setCategoria] = useState(productoInicial?.categoria ?? "");
   const [descripcion, setDescripcion] = useState(productoInicial?.descripcion ?? "");
   const yaEsSuscripcion = productoInicial?.suscripcion != null;
-  const [esSuscripcion, setEsSuscripcion] = useState(yaEsSuscripcion);
+  const conSuscripciones = servicios;
+  const [esSuscripcion, setEsSuscripcion] = useState(conSuscripciones && yaEsSuscripcion);
   const mercadoPago = useMercadoPago();
   const mpSinConectar = mercadoPago !== null && mercadoPago !== "desconocido" && !mercadoPago.conectada;
   const [suscripcion, setSuscripcion] = useState<SuscripcionEnEdicion>(() =>
@@ -377,12 +378,17 @@ export function EditorProducto({
         </div>
 
         <div className="flex flex-col gap-4">
-          <ElegirTipoDeCobro
-            esSuscripcion={esSuscripcion}
-            suscripcionBloqueada={!yaEsSuscripcion && (mercadoPago === null || mpSinConectar)}
-            onCambio={setEsSuscripcion}
-          />
-          {mpSinConectar && <AvisoMercadoPago disponible={mercadoPago.disponible} yaEsSuscripcion={yaEsSuscripcion} />}
+          {/* Las suscripciones son sólo de las cuentas de servicios (lib/rubro.ts). */}
+          {conSuscripciones && (
+            <ElegirTipoDeCobro
+              esSuscripcion={esSuscripcion}
+              suscripcionBloqueada={!yaEsSuscripcion && (mercadoPago === null || mpSinConectar)}
+              onCambio={setEsSuscripcion}
+            />
+          )}
+          {conSuscripciones && mpSinConectar && (
+            <AvisoMercadoPago disponible={mercadoPago.disponible} yaEsSuscripcion={yaEsSuscripcion} />
+          )}
           {esSuscripcion && (
             <SeccionSuscripcion
               suscripcion={suscripcion}

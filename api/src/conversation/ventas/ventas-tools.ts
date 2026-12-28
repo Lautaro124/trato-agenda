@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { esAccionDeVentas, type AccionVentasId } from '../../agents/agent-catalog.js';
 import type { EsquemaHerramienta } from '../conversation-tools.js';
+import { herramientaDelRubro } from '../../agents/rubro.rules.js';
 import {
   ESTADOS_REQUISITO,
   LARGOS_RECOMENDACION,
@@ -542,6 +543,8 @@ export function herramientasDeVentas(
   const conSeguimiento = (contexto as { seguimientoActivo?: unknown } | undefined)?.seguimientoActivo === true;
   const { cobraSuscripciones, suscripcionesDelChat } = (contexto ?? {}) as { cobraSuscripciones?: unknown; suscripcionesDelChat?: unknown };
   const vende = accionesDeVentas(allowedActions).includes('crear_pedido');
+  // Una cuenta de servicios no tiene descuentos, cuotas, envíos ni stock (rubro.rules.ts).
+  const agent = (contexto as { agent?: { rubro?: string | null } } | undefined)?.agent;
   return [
     ...accionesDeVentas(allowedActions).map((id) => ESQUEMAS_VENTAS[id]),
     ...(enviosActivo ? [ESQUEMA_ENVIO] : []),
@@ -553,5 +556,5 @@ export function herramientasDeVentas(
     ...(cobraSuscripciones === true ? [ESQUEMA_CONTRATAR] : []),
     ...(Array.isArray(suscripcionesDelChat) && suscripcionesDelChat.length > 0 ? [ESQUEMA_BAJA] : []),
     ...(esPropietario ? Object.values(ESQUEMAS_PROPIETARIO_VENTAS) : []),
-  ];
+  ].filter((esquema) => herramientaDelRubro(agent, esquema.name));
 }

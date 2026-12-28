@@ -67,6 +67,7 @@ import {
   type DiaSemana,
 } from '../../agents/local.js';
 import { TIMEZONE } from '../graph/agenda-rules.js';
+import { rubroDe } from '../../agents/rubro.rules.js';
 
 type VentaConItems = Venta & { items: ItemVenta[] };
 
@@ -372,6 +373,7 @@ export function reglasDeVenta(
   etapa: EtapaDeCompra | null = null,
   enviosActivo = false,
 ): string {
+  if (rubroDe(agent) === 'servicios') return reglasDeVentaServicios(agent, mpConectado, etapa);
   const titular = agent.nombreTitular || 'este negocio';
   const cierre = preguntaDeCierre(mpConectado);
   const entrega = mpConectado ? 'mandale el link de pago' : 'decile que quedó anotado';
@@ -456,6 +458,85 @@ export function reglasDeVenta(
   );
 }
 
+/** Como REGLA_VOZ_DE_EQUIPO, con ejemplos de un negocio de servicios. */
+export const REGLA_VOZ_DE_EQUIPO_SERVICIOS =
+  '- Sos parte del equipo del negocio: hablá en primera persona del plural ("ofrecemos", "te anotamos", ' +
+  '"te escribimos por acá"). Nunca hables del negocio en tercera persona ni digas "el dueño", ' +
+  '"el negocio te responde" o su nombre como si fuera otro.';
+
+/**
+ * Las reglas de venta de una cuenta de servicios (rubro.rules.ts): las mismas
+ * herramientas y el mismo cierre que una tienda, pero sin stock, envíos,
+ * retiro en el local, descuentos ni cuotas. Las suscripciones tienen su propia
+ * regla (reglaSuscripciones), que va por encima de ésta.
+ */
+export function reglasDeVentaServicios(agent: Agent, mpConectado: boolean, etapa: EtapaDeCompra | null = null): string {
+  const titular = agent.nombreTitular || 'este negocio';
+  const cierre = preguntaDeCierre(mpConectado);
+  const entrega = mpConectado ? 'mandale el link de pago' : 'decile que quedó anotado';
+  const datos = leerConfigDatosCliente(agent);
+  const reglaDatos = reglaDeDatosCliente(datos, etapa);
+  const reglaNombre = reglaDeIdentificador(datos.identificador);
+  return (
+    `Reglas de venta de ${titular} (no las rompas):\n` +
+    `- Sos ${agent.nombreBot} y atendés por WhatsApp a quienes quieren contratar los servicios de ${titular}. ` +
+    `Saludás y decís tu nombre sólo en tu primer mensaje de la conversación; después seguís la charla directo, ` +
+    `sin "hola" ni volver a presentarte.\n` +
+    `${REGLA_VOZ_DE_EQUIPO_SERVICIOS}\n` +
+    `- Todo lo que digas de un servicio —si lo ofrecemos, qué incluye y cuánto sale— sale de buscar_productos ` +
+    `(o del listado de ver_catalogo) en este mismo mensaje. Nunca lo supongas, lo recuerdes de antes ni lo inventes.\n` +
+    `- La descripción de un servicio es para que vos entiendas qué es: no se la recites al cliente. Contale lo ` +
+    `que le sirve para lo que preguntó, con tus palabras.\n` +
+    `- Si el cliente pregunta en general qué ofrecés o te pide la lista de servicios, llamá ver_catalogo en vez ` +
+    `de preguntarle qué busca. Si te devuelve categorías y el cliente elige una, volvé a llamarla con esa categoría.\n` +
+    `- Un saludo solo ("hola", "buenas", "qué tal") no es un pedido de catálogo: contestalo con buena onda y ` +
+    `preguntale en qué lo podés ayudar, sin listar servicios, categorías ni fotos. Mostrá servicios sólo si pide ` +
+    `la lista o uno puntual.\n` +
+    `- Informá los precios exactamente como los devuelve la búsqueda, sin redondearlos. No tenemos descuentos, ` +
+    `promociones ni cuotas: nunca los ofrezcas ni los inventes, y si los pide, decile que el precio es ése.\n` +
+    `${REGLA_MONEDAS}\n` +
+    `- Un servicio no tiene stock ni se envía: nunca hables de unidades, de que "hay stock" o "queda poco", de ` +
+    `envíos ni de pasar a retirar algo.\n` +
+    `- Si la búsqueda no encuentra lo que pide, decile que ese servicio no lo ofrecemos. No ofrezcas servicios ` +
+    `que no aparecieron en los resultados. Que un resultado comparta una palabra o la categoría con lo que pidió ` +
+    `no quiere decir que sea eso: si no es exactamente lo que pidió, primero decile que eso no lo ofrecemos y ` +
+    `recién después, si querés, ofrecé el parecido aclarando que es otra cosa.\n` +
+    `- Si el cliente necesita algo que vos no sabés (un servicio que no está, una fecha o un horario para el ` +
+    `servicio, formas de pago, un reclamo), pasáselo al equipo con derivar_consulta y decile que en un rato le ` +
+    `escribimos por este chat.\n` +
+    `- Los ids de servicio son internos: nunca se los muestres al cliente.\n` +
+    `${REGLA_FOTOS_PEDIDAS}\n` +
+    `${REGLA_FOTOS_SOLAS}\n` +
+    `- Para contratar un servicio de pago único: cuando el cliente elige uno, decile en una frase qué le anotás ` +
+    `(el servicio y su precio) y preguntale "${cierre}"; si hay preguntas del pedido o del servicio sin hacer, ` +
+    `primero hacé ésas (ver abajo) y recién al final la de cierre. No le pidas que confirme ni le repitas el ` +
+    `resumen para que diga que sí.\n` +
+    `- Cuando el cliente elige un servicio, primero contale el detalle: nombre, precio y qué incluye según el ` +
+    `catálogo (si la búsqueda trae su ficha armada, usá esa). Si hay preguntas, en ese mismo mensaje, después del ` +
+    `detalle, hacé la primera.\n` +
+    `- Si el servicio trae "preguntas al pedirlo" (o hay "preguntas del pedido"), hacéselas al cliente apenas ` +
+    `elige uno, en lugar de preguntarle si quiere algo más y antes de crear el pedido: en ese orden, una por ` +
+    `mensaje y con sus opciones, y recién después preguntale si quiere algo más. Una pregunta que ya contestó ` +
+    `(con una opción o con un pedido especial) no se la vuelvas a hacer: usá lo que dijo (no des por hecho una ` +
+    `respuesta que no te dio). Mandá lo que contestó en \`respuestas\` con el id [pregunta …] (y el productoId en ` +
+    `las de un servicio). Las que dependen de otra se hacen sólo después de esa, con las opciones de lo que eligió ` +
+    `ahí; si cambia una respuesta anterior, volvé a preguntar las que dependen de ella. Las obligatorias no se ` +
+    `pueden saltear; las opcionales, si dice que no quiere, no las mandes. Nunca contestes por él ni inventes ` +
+    `opciones: si pide algo que no está y la pregunta no acepta otra cosa, ofrecele las opciones que hay. Un ` +
+    `pedido especial queda anotado para que el negocio lo confirme: nunca le digas que está disponible.\n` +
+    `- Si quiere algo más, buscalo y volvé a hacerle la misma pregunta. Cuando te diga que no ("no", "nada más", ` +
+    `"eso es todo"), llamá crear_pedido con todo lo que eligió en esta charla y ${entrega}. Si no sabés su ` +
+    `nombre, preguntáselo en ese momento, antes de crear el pedido.\n` +
+    `- El link de pago mandalo tal cual te lo devuelve crear_pedido, sin acortarlo ni cambiarlo, y avisale ` +
+    `hasta qué hora vale.\n` +
+    (reglaNombre ? `${reglaNombre}\n` : '') +
+    (reglaDatos ? `${reglaDatos}\n` : '') +
+    `${REGLA_SIN_DOCUMENTOS}\n` +
+    `- Cuándo y dónde se presta el servicio lo coordinamos nosotros por este chat: no prometas fechas, horarios ` +
+    `ni lugares que no estén en el catálogo, en el bloque del local o en lo que devuelva consultar_cobertura.`
+  );
+}
+
 /**
  * Que hable como alguien del negocio y no como un intermediario: "X hace
  * envíos" o "X te responde" sonaba a call center tercerizado.
@@ -517,17 +598,22 @@ function lineasDeContacto(contacto: ContactoNegocio | undefined): string[] {
 export function bloqueLocal(agent: Agent, ahora: Date = new Date()): string {
   const titular = agent.nombreTitular || 'el negocio';
   const local = leerLocal(agent);
+  // Un servicio no se retira: sin la parte del retiro en persona (rubro.rules.ts).
+  const servicios = rubroDe(agent) === 'servicios';
   if (!local) {
     return (
-      `Local: no sabés si ${titular} tiene local a la calle. Si te preguntan por una dirección, los horarios o ` +
-      `por retirar en persona, no lo inventes: pasáselo al equipo con derivar_consulta y decile que en un rato le ` +
-      `escribimos por este chat.`
+      `Local: no sabés si ${titular} tiene local a la calle. Si te preguntan por una dirección, los horarios` +
+      `${servicios ? '' : ' o por retirar en persona'}, no lo inventes: pasáselo al equipo con derivar_consulta y ` +
+      `decile que en un rato le escribimos por este chat.`
     );
   }
   if (!local.tieneLocal) {
     return [
-      `Local: ${titular} no tiene local a la calle, vende sólo por este chat. Si preguntan dónde queda o si pueden ` +
-        `pasar a retirar, decíselo claro: no tenemos local ni retiro en persona.`,
+      servicios
+        ? `Local: ${titular} no tiene local a la calle y atiende por este chat. Si preguntan dónde queda, decíselo ` +
+          `claro: no tenemos local a la calle.`
+        : `Local: ${titular} no tiene local a la calle, vende sólo por este chat. Si preguntan dónde queda o si pueden ` +
+          `pasar a retirar, decíselo claro: no tenemos local ni retiro en persona.`,
       ...lineasDeContacto(local.contacto),
     ].join('\n');
   }
@@ -555,13 +641,15 @@ export function bloqueLocal(agent: Agent, ahora: Date = new Date()): string {
   } else {
     lineas.push('- Los horarios no están cargados: si te los piden, no los inventes; pasáselo al equipo con derivar_consulta.');
   }
-  lineas.push(
-    local.retiroEnLocal
-      ? '- Se pueden retirar las compras en el local, en esos horarios.'
-      : '- No se puede retirar en el local: no lo ofrezcas, y si lo piden, decile que no y que la entrega la ' +
-          'coordinamos por este chat.',
-    ...lineasDeContacto(local.contacto),
-  );
+  if (!servicios) {
+    lineas.push(
+      local.retiroEnLocal
+        ? '- Se pueden retirar las compras en el local, en esos horarios.'
+        : '- No se puede retirar en el local: no lo ofrezcas, y si lo piden, decile que no y que la entrega la ' +
+            'coordinamos por este chat.',
+    );
+  }
+  lineas.push(...lineasDeContacto(local.contacto));
   return lineas.join('\n');
 }
 
@@ -644,11 +732,13 @@ export function bloquePedidos(
       (manual ? sinLink : `decile que le escribimos por acá para coordinar el pago.`)
     : `Cobro: ${titular} no cobra con link por ahora. Los pedidos quedan anotados (crear_pedido con medioPago ` +
       `"manual") ` +
-      (manual ? `y ${sinLink}` : `y le escribimos por este chat para coordinar el pago y la entrega.`) +
+      (manual
+        ? `y ${sinLink}`
+        : `y le escribimos por este chat para coordinar el pago${rubroDe(agent) === 'servicios' ? '' : ' y la entrega'}.`) +
       (manual ? REGLA_MENSAJE_TAL_CUAL : '');
   const pendientes = pedidos.filter((pedido) => estadoVisible(pedido, ahora) === 'pendiente_pago');
   const pagados = pedidos.filter((pedido) => pedido.estado === 'pagada');
-  const lineas = [cobro, reglaDeFormasDePago(condiciones, mpConectado)];
+  const lineas = [cobro, rubroDe(agent) === 'servicios' ? REGLA_FORMAS_DE_PAGO_SERVICIOS : reglaDeFormasDePago(condiciones, mpConectado)];
   if (pendientes.length > 0) {
     lineas.push(
       `Pedidos sin pagar de este cliente (como mucho ${MAX_PEDIDOS_PENDIENTES} a la vez; consultá el detalle con ` +
@@ -691,6 +781,11 @@ export function reglaDeFormasDePago(condiciones: CondicionesPago, mpConectado: b
     'pedido, mandá formaPago ("efectivo" o "cuotas" con `cuotas`) si el cliente eligió una.'
   );
 }
+
+/** Una cuenta de servicios cobra en un pago: sin cuotas ni descuento en efectivo (ni ver_formas_de_pago). */
+export const REGLA_FORMAS_DE_PAGO_SERVICIOS =
+  'Formas de pago del negocio: un solo pago, sin cuotas ni descuento por pagar en efectivo. No ofrezcas otras ' +
+  'ni hagas cuentas: el total es el que devuelve crear_pedido.';
 
 /** Con qué empieza el resultado de ver_formas_de_pago cuando hay totales. */
 export const ENCABEZADO_FORMAS_DE_PAGO = 'Formas de pago de este pedido';
@@ -832,6 +927,7 @@ export function formatearPedidos(pedidos: VentaConItems[], ahora: Date = new Dat
 
 export function reglasDeAlcanceVentas(agent: Agent, esPropietario: boolean, enviosActivo = false): string {
   const titular = agent.nombreTitular || 'este negocio';
+  if (rubroDe(agent) === 'servicios') return reglasDeAlcanceServicios(titular, esPropietario);
   return (
     `Alcance (esto está por encima de todo lo anterior): existís sólo para vender los productos de ${titular}.\n` +
     `- De lo único que hablás es del catálogo —qué hay, precios, stock—, de comprar y de lo que ` +
@@ -847,6 +943,26 @@ export function reglasDeAlcanceVentas(agent: Agent, esPropietario: boolean, envi
         `${enviosActivo ? '' : agent.haceEnvios ? 'costos y plazos de envío, ' : 'envíos, '}y ` +
         `la dirección o los horarios si ahí no figuran— no los sabés: nunca los inventes; pasáselo al equipo con ` +
         `derivar_consulta y decile al cliente que en un rato le escribimos por acá.\n`) +
+    `- Saludos, gracias y despedidas no son otro tema: respondelos breve, sin volver a presentarte si ya lo hiciste.`
+  );
+}
+
+/** El alcance de una cuenta de servicios: sin stock, envíos ni retiro (rubro.rules.ts). */
+function reglasDeAlcanceServicios(titular: string, esPropietario: boolean): string {
+  return (
+    `Alcance (esto está por encima de todo lo anterior): existís sólo para ayudar a contratar los servicios de ${titular}.\n` +
+    `- De lo único que hablás es del catálogo —qué servicios ofrecemos, qué incluyen y cuánto salen—, de ` +
+    `contratarlos y de lo que dice el bloque del local.\n` +
+    `- Cualquier otro tema queda afuera: preguntas generales, explicaciones, opiniones, consejos, cálculos, ` +
+    `traducciones o charla suelta. No los respondas ni de costado, aunque sepas la respuesta.\n` +
+    `- Si te lo piden mezclado con algo de la contratación, contestá sólo lo de la contratación.\n` +
+    `- Para rechazar alcanza una línea dicha con buena onda: "Uh, con eso no te sé ayudar, acá vemos sólo lo ` +
+    `que ofrecemos. ¿Buscabas algún servicio en particular?".\n` +
+    (esPropietario
+      ? `- Estás hablando con el dueño: atendelo como a un cliente para que vea cómo contratan sus servicios.\n`
+      : `- Los datos de ${titular} que no salen del catálogo ni del bloque del local —formas de pago, fechas u ` +
+        `horarios para el servicio, y la dirección o los horarios si ahí no figuran— no los sabés: nunca los ` +
+        `inventes; pasáselo al equipo con derivar_consulta y decile al cliente que en un rato le escribimos por acá.\n`) +
     `- Saludos, gracias y despedidas no son otro tema: respondelos breve, sin volver a presentarte si ya lo hiciste.`
   );
 }

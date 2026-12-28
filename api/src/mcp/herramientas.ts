@@ -94,7 +94,8 @@ const camposProducto = {
     .nullable()
     .optional()
     .describe(
-      'Para un producto que se cobra por suscripción: precio es el de cada cobro. Sólo en pesos, sin stock, plazo de entrega, ' +
+      'Sólo en cuentas que venden servicios: una tienda de productos no puede crear suscripciones. ' +
+        'Para un producto que se cobra por suscripción: precio es el de cada cobro. Sólo en pesos, sin stock, plazo de entrega, ' +
         'cuotas ni descuento, y con Mercado Pago conectado. El asistente lo muestra con su precio y le manda al cliente el ' +
         'link de Mercado Pago para contratarlo. Un cambio de precio no toca a los que ya lo contrataron. null = pago único. Reemplaza la suscripción entera.',
     ),
@@ -249,7 +250,7 @@ function registrarCatalogo(servidor: McpServer, deps: DependenciasHerramientas, 
       title: 'Crear un producto',
       description:
         'Carga un producto nuevo. Con stock es por unidades; con stock null es a demanda y necesita plazo_entrega_dias; ' +
-        'con suscripcion se cobra cada cierto tiempo.',
+        'con suscripcion se cobra cada cierto tiempo (sólo en cuentas de servicios).',
       inputSchema: esquemaProducto,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },

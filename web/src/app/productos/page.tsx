@@ -189,10 +189,9 @@ function Catalogo({ servicios }: Readonly<{ servicios: boolean }>) {
   const catalogoVacio = listado !== null && listado.total === 0 && !consultaAplicada && !categoria && !estado;
   const tarjetasEstado: { id: FiltroCatalogo | null; texto: string; cantidad: number | undefined; punto: string }[] = [
     { id: null, texto: "Todos", cantidad: resumen?.total, punto: "bg-muted" },
-    { id: "suscripciones", texto: "Suscripciones", cantidad: resumen?.suscripciones, punto: "bg-primary" },
-    // Los servicios no tienen stock.
+    // Las suscripciones son sólo de las cuentas de servicios, que no tienen stock (lib/rubro.ts).
     ...(servicios
-      ? []
+      ? [{ id: "suscripciones" as const, texto: "Suscripciones", cantidad: resumen?.suscripciones, punto: "bg-primary" }]
       : [
           { id: "bajo" as const, texto: "Stock bajo", cantidad: resumen?.stockBajo, punto: "bg-warning" },
           { id: "sin" as const, texto: "Sin stock", cantidad: resumen?.sinStock, punto: "bg-danger" },

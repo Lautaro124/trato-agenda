@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma, type Producto } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { permiteSuscripciones } from '../agents/rubro.rules.js';
 import {
   agruparFilasImportacion,
   esIdMercadoLibre,
@@ -207,7 +208,7 @@ export class ProductosService {
       throw new ConflictException(`Ya hay un producto con el código ${dto.codigo.trim()}.`);
     }
     const datos = desdeDto(dto);
-    if (datos.suscripcion) await this.exigirMercadoPago(userId);
+    if (datos.suscripcion) await this.exigirSuscripciones(userId);
     const id = await this.prisma.$transaction((tx) => this.escribir(tx, userId, datos));
     await this.refrescarBusqueda([id]);
     return this.obtener(userId, id);
@@ -218,7 +219,8 @@ export class ProductosService {
     // Quien no manda la suscripción (un cliente viejo) no la toca, pero lo demás se valida con ella.
     const datos = desdeDto(dto, leerSuscripcion(actual.suscripcion));
     // La que ya era suscripción se puede seguir editando aunque después haya desconectado la cuenta.
-    if (datos.suscripcion && actual.suscripcion === null) await this.exigirMercadoPago(userId);
+    if (datos.suscripcion && actual.suscripcion === null) await this.exigirSuscripciones(userId);
+    else if (datos.suscripcion) await this.exigirRubroServicios(userId);
     if (datos.codigo !== actual.codigo) {
       const otro = await this.prisma.producto.findUnique({
         where: { userId_codigo: { userId, codigo: datos.codigo } },
@@ -445,6 +447,20 @@ export class ProductosService {
         return { estado: 'salteado', productoId: otro?.id ?? '', motivo: 'Ya lo habías importado.' };
       }
       throw error;
+    }
+  }
+
+  /** Una suscripción nueva: sólo en una cuenta de servicios y con Mercado Pago conectado. */
+  private async exigirSuscripciones(userId: string): Promise<void> {
+    await this.exigirRubroServicios(userId);
+    await this.exigirMercadoPago(userId);
+  }
+
+  /** Las suscripciones son sólo de las cuentas de servicios (rubro.rules.ts). */
+  private async exigirRubroServicios(userId: string): Promise<void> {
+    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { rubro: true } });
+    if (!permiteSuscripciones(agent)) {
+      throw new BadRequestException('Las suscripciones son sólo para las cuentas que venden servicios.');
     }
   }
 

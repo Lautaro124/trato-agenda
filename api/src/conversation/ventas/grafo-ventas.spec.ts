@@ -31,6 +31,9 @@ const AGENT = {
   user: { id: 'user-1' },
 };
 
+/** Las suscripciones son sólo de las cuentas de servicios (rubro.rules.ts). */
+const SERVICIOS = { ...AGENT, rubro: 'servicios' };
+
 const CONVERSATION = { id: 'conv-1', userId: 'user-1', remoteJid: '5491122334455@s.whatsapp.net', resumen: null, nombreCliente: null };
 
 const MATE: ProductoEncontrado = {
@@ -68,6 +71,7 @@ function crearPrisma(
 ) {
   return {
     agent: { findUnique: vi.fn().mockResolvedValue(opciones.agent ?? AGENT) },
+    lugarCobertura: { count: vi.fn().mockResolvedValue(0) },
     conversation: { findUniqueOrThrow: vi.fn().mockResolvedValue(CONVERSATION) },
     producto: {
       groupBy: vi.fn().mockResolvedValue([{ categoria: 'Mates', _count: { _all: 12 } }]),
@@ -1649,7 +1653,7 @@ describe('grafo de ventas', () => {
     const conPlan = (respuestas: BaseMessage[], suscripciones: ReturnType<typeof crearSuscripciones>, mensaje: string, mpConectado = true) =>
       correr(
         {
-          prisma: crearPrisma({ mpConectado }),
+          prisma: crearPrisma({ mpConectado, agent: SERVICIOS }),
           llm: crearModelo([llamada('buscar_productos', { consulta: '100 GB' }), ...respuestas]),
           busqueda: { buscar: vi.fn().mockResolvedValue([PLAN]) },
           suscripciones,
@@ -1675,6 +1679,33 @@ describe('grafo de ventas', () => {
       expect(resultadoDe(inventado.messages, 'contratar_suscripcion').content).toContain('Falta el email');
       const ajena = await conPlan([contratar({ suscripcionId: 'p-ajeno' }), new AIMessage('.')], suscripciones, 'ana@ejemplo.com');
       expect(resultadoDe(ajena.messages, 'contratar_suscripcion').content).toContain('búsqueda');
+      expect(suscripciones.contratar).not.toHaveBeenCalled();
+    });
+
+    it('una cuenta de servicios no usa descuentos, formas de pago ni stock', async () => {
+      const llm = crearModelo([llamada('ver_descuentos', {}), llamada('ver_formas_de_pago', { items: [] }), new AIMessage('.')]);
+      const resultado = await correr({ prisma: crearPrisma({ agent: SERVICIOS }), llm, busqueda: { buscar: vi.fn() } });
+      expect(resultadoDe(resultado.messages, 'ver_descuentos').content).toContain('no existe');
+      expect(resultadoDe(resultado.messages, 'ver_formas_de_pago').content).toContain('no existe');
+      const [primera] = llm.invoke.mock.calls[0] as unknown as [BaseMessage[]];
+      const sistema = String(primera[0].content);
+      expect(sistema).toContain('contratar los servicios de Mates del Sur');
+      expect(sistema).not.toContain('Para el stock, buscá el producto');
+    });
+
+    it('una tienda de productos no ofrece contratar suscripciones', async () => {
+      const suscripciones = crearSuscripciones();
+      const resultado = await correr(
+        {
+          prisma: crearPrisma(),
+          llm: crearModelo([llamada('buscar_productos', { consulta: '100 GB' }), contratar(), new AIMessage('.')]),
+          busqueda: { buscar: vi.fn().mockResolvedValue([PLAN]) },
+          suscripciones,
+        },
+        false,
+        [new HumanMessage('Soy Ana Paz, ana@ejemplo.com')],
+      );
+      expect(resultadoDe(resultado.messages, 'contratar_suscripcion').content).toContain('no existe');
       expect(suscripciones.contratar).not.toHaveBeenCalled();
     });
 
@@ -2130,7 +2161,7 @@ describe('grafo de ventas', () => {
         momento: 'pedido',
       };
       const prisma = () => {
-        const base = crearPrisma({ preguntas: [barrio] });
+        const base = crearPrisma({ preguntas: [barrio], agent: SERVICIOS });
         vi.mocked(base.producto.findMany).mockResolvedValue([
           { id: 's-1', nombre: 'Internet 100 GB' },
           { id: 's-2', nombre: 'Internet 300 GB' },

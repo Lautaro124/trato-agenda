@@ -2,13 +2,33 @@ import { expect, hablarConAgente, test } from './fixtures';
 import { API_URL } from '../entorno';
 import { conectarMercadoPago, crearAgenteVentasPorApi, crearProductoPorApi, nuevoProducto } from './ventas';
 
+/** Las suscripciones son sólo de las cuentas de servicios. */
+const SERVICIOS = { rubro: 'servicios' } as const;
+
 test.describe('suscripciones en el catálogo', () => {
-  test('sin Mercado Pago conectado no se puede crear una suscripción', async ({ page, context, usuarioDev }) => {
+  test('una tienda de productos no puede crear suscripciones', async ({ page, context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
     await crearAgenteVentasPorApi(context.request);
+    await conectarMercadoPago(page);
 
     await page.goto('/productos');
+    await expect(page.getByRole('group', { name: 'Filtrar el catálogo' }).getByRole('button', { name: /Suscripciones/ })).toHaveCount(0);
     const formulario = await nuevoProducto(page);
+    await expect(formulario.getByLabel('Código')).toBeVisible();
+    await expect(formulario.getByRole('radio', { name: 'Suscripción' })).toHaveCount(0);
+
+    const respuesta = await context.request.post(`${API_URL}/productos`, {
+      data: { codigo: 'CLUB-TIENDA', nombre: 'Club del mate', precioCentavos: 900_000, suscripcion: { frecuencia: 'mensual' } },
+    });
+    expect(respuesta.status()).toBe(400);
+  });
+
+  test('sin Mercado Pago conectado no se puede crear una suscripción', async ({ page, context, usuarioDev }) => {
+    expect(usuarioDev.email).toBeTruthy();
+    await crearAgenteVentasPorApi(context.request, SERVICIOS);
+
+    await page.goto('/productos');
+    const formulario = await nuevoProducto(page, 'servicio');
     await expect(formulario.getByText('Falta conectar Mercado Pago.')).toBeVisible();
     await expect(formulario.getByRole('radio', { name: 'Suscripción' })).toBeDisabled();
     await expect(formulario.getByRole('radio', { name: 'Pago único' })).toBeChecked();
@@ -22,7 +42,7 @@ test.describe('suscripciones en el catálogo', () => {
 
   test('con sólo una suscripción, «Tu tienda» da el catálogo por cargado', async ({ page, context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
-    await crearAgenteVentasPorApi(context.request);
+    await crearAgenteVentasPorApi(context.request, SERVICIOS);
     await page.goto('/inicio');
     const tienda = page.getByRole('region', { name: 'Tu tienda' });
     await expect(tienda.getByText('Cargá tu catálogo (pendiente)')).toBeVisible();
@@ -45,12 +65,12 @@ test.describe('suscripciones en el catálogo', () => {
     usuarioDev,
   }) => {
     expect(usuarioDev.email).toBeTruthy();
-    await crearAgenteVentasPorApi(context.request);
+    await crearAgenteVentasPorApi(context.request, SERVICIOS);
     await crearProductoPorApi(context.request, { codigo: 'MATE-SUS', nombre: 'Mate de calabaza', precioCentavos: 800_000, stock: 4 });
     await conectarMercadoPago(page);
 
     await page.goto('/productos');
-    const formulario = await nuevoProducto(page);
+    const formulario = await nuevoProducto(page, 'servicio');
     await formulario.getByLabel('Código').fill('PILA-SUS');
     await formulario.getByLabel('Nombre').fill('Clases de pilates');
     await expect(formulario.getByRole('radio', { name: 'Pago único' })).toBeChecked();
@@ -87,7 +107,7 @@ test.describe('suscripciones en el catálogo', () => {
 
     // Al volver a abrirla conserva lo guardado.
     await tarjeta.getByRole('button', { name: 'Editar suscripción de Clases de pilates' }).click();
-    const edicion = page.getByRole('form', { name: 'Editar producto' });
+    const edicion = page.getByRole('form', { name: 'Editar servicio' });
     await expect(edicion.getByRole('radio', { name: 'Trimestral' })).toBeChecked();
     await expect(edicion.getByLabel('Termina después de')).toHaveValue('4');
     await expect(edicion.getByLabel('días gratis')).toHaveValue('10');
@@ -97,7 +117,7 @@ test.describe('suscripciones en el catálogo', () => {
 
   test('el cliente la contrata por el chat, se cobra sola y el dueño la cancela', async ({ page, context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
-    await crearAgenteVentasPorApi(context.request);
+    await crearAgenteVentasPorApi(context.request, SERVICIOS);
     await conectarMercadoPago(page);
     const res = await context.request.post(`${API_URL}/productos`, {
       data: { codigo: 'PLAN-100', nombre: 'Internet 100 GB', precioCentavos: 4_500_000, suscripcion: { frecuencia: 'mensual' } },
@@ -139,7 +159,7 @@ test.describe('suscripciones en el catálogo', () => {
 
   test('el cliente la da de baja por el chat después de confirmar', async ({ page, context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
-    await crearAgenteVentasPorApi(context.request);
+    await crearAgenteVentasPorApi(context.request, SERVICIOS);
     await conectarMercadoPago(page);
     const res = await context.request.post(`${API_URL}/productos`, {
       data: { codigo: 'PLAN-300', nombre: 'Internet 300 GB', precioCentavos: 9_000_000, suscripcion: { frecuencia: 'mensual' } },
