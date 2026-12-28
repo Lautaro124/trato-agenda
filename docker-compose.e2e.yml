@@ -96,6 +96,8 @@ services:
       LINEAR_API_KEY: ""
       LINEAR_TEAM_ID: ""
       LINEAR_PROJECT_ID: ""
+      # El precio del plan que esperan los specs (precio.spec.ts), aunque api/.env traiga otro.
+      SUSCRIPCION_PRECIO_ARS: "75000"
       # Sin SMTP, por lo mismo: los emails de la cuenta quedan en memoria y los
       # specs los leen de /auth/dev/ultimo-email.
       SMTP_USER: ""
