@@ -63,6 +63,7 @@ export function seccionDeRuta(pathname: string): SeccionEquipo | null {
     case "preguntas":
     case "recomendaciones":
     case "envios":
+    case "cobertura":
     case "anuncios":
       return "catalogo";
     case "soporte":

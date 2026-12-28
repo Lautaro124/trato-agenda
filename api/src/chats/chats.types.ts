@@ -17,6 +17,7 @@ import {
 } from 'class-validator';
 import { FORMAS_DE_PAGO, type FormaDePago } from '../comercio/condiciones-pago.rules.js';
 import { LARGO_MAX_NOTA, MAX_CANTIDAD_POR_ITEM, MAX_ITEMS_POR_PEDIDO } from '../comercio/ventas.rules.js';
+import { LARGO_MAX_EMAIL, type EstadoSuscripcionCliente } from '../comercio/suscripciones-clientes.rules.js';
 import type { MensajePublico } from '../comercio/ventas.types.js';
 import type { EstadoChat } from '../performance/lectura.rules.js';
 import type { Etapa } from '../performance/etapas.rules.js';
@@ -171,6 +172,22 @@ export type ProductoDeInteres = {
   planes: Array<{ cuotas: number; totalCentavos: number; cuotaCentavos: number; recargoCentavos: number }>;
   /** Sólo en productos a demanda: días hábiles para tenerlo. */
   plazoEntregaDias: number | null;
+  /** Si se cobra por suscripción: el precio ya escrito con su período ("$ 60.000 por mes"). No va en un pedido. */
+  suscripcion: { precio: string } | null;
+};
+
+/** Una suscripción que el cliente de este chat contrató o tiene por contratar. Sin el email ni ids de Mercado Pago. */
+export type SuscripcionDelChat = {
+  id: string;
+  productoId: string | null;
+  nombreProducto: string;
+  /** Ya escrito, con cada cuánto se cobra. */
+  precio: string;
+  estado: EstadoSuscripcionCliente;
+  /** Sólo mientras está pendiente y el link no venció: para mandárselo al cliente. */
+  linkPago: string | null;
+  cobrosHechos: number;
+  createdAt: Date;
 };
 
 /** Lo que el dueño necesita para cerrar la venta: resumen, interés y el pedido actual. */
@@ -179,6 +196,8 @@ export type FichaChat = {
   resumen: string | null;
   productos: ProductoDeInteres[];
   pedido: { id: string; estado: string; totalCentavos: number | null; moneda: string } | null;
+  /** Las suscripciones del chat, la más nueva primero. */
+  suscripciones: SuscripcionDelChat[];
   trato: EstadoTrato | null;
   /** Inteligencia comercial estimada por el asistente; null si todavía no hay. */
   analisis: (AnalisisVenta & { temperatura: Temperatura }) | null;
@@ -193,6 +212,23 @@ export class ItemTratoDto {
   @Min(1)
   @Max(MAX_CANTIDAD_POR_ITEM)
   cantidad!: number;
+}
+
+/** El dueño pide el link de una suscripción para mandárselo al cliente del chat. */
+export class LinkSuscripcionDto {
+  @IsString()
+  @Length(1, 64)
+  productoId!: string;
+
+  /** Mercado Pago lo pide: es el de la cuenta con la que el cliente va a pagar. Se valida en el servicio. */
+  @IsString()
+  @MaxLength(LARGO_MAX_EMAIL)
+  email!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  nombreCliente?: string;
 }
 
 /** El dueño marca el trato del chat. Para crear el pedido hacen falta los productos. */

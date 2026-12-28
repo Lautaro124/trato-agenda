@@ -24,6 +24,8 @@ export type ContextoVentas = {
   condicionesPago: CondicionesPago;
   /** Módulo de envíos activo y el comercio hace envíos (LAU-102): se ofrece consultar_envio. */
   enviosActivo: boolean;
+  /** Cuenta de servicios con algún lugar de cobertura marcado: se ofrece consultar_cobertura. */
+  coberturaActiva?: boolean;
   /** Alguna pregunta del pedido tiene imágenes (LAU-100): se ofrece enviar_imagenes_pregunta. */
   preguntasConImagenes?: boolean;
   /** Las preguntas del pedido de la cuenta (LAU-100): la validación exige haberlas hecho antes de avanzar el pedido. */

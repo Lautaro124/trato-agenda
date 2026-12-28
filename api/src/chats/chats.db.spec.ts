@@ -7,6 +7,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  SuscripcionRechazadaError,
+  type SuscripcionesClientesService,
+} from '../comercio/suscripciones-clientes.service.js';
 import type { VentasService } from '../comercio/ventas.service.js';
 import type { RegistroPerformanceService } from '../performance/registro.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -30,7 +34,14 @@ function crearPlantillas() {
   return { ventana: vi.fn().mockResolvedValue(null), previo: vi.fn().mockResolvedValue(null), enviar: vi.fn() };
 }
 
-const registro = { avanzarPorVenta: vi.fn().mockResolvedValue(undefined) } as unknown as RegistroPerformanceService;
+const registro = {
+  avanzarPorVenta: vi.fn().mockResolvedValue(undefined),
+  registrarInteres: vi.fn().mockResolvedValue(undefined),
+} as unknown as RegistroPerformanceService;
+
+function crearSuscripciones() {
+  return { delChat: vi.fn().mockResolvedValue([]), linkVigente: vi.fn().mockReturnValue(null), contratar: vi.fn() };
+}
 
 describe.skipIf(!hayBaseDePrueba)('ChatsService (Postgres)', () => {
   let prisma: PrismaService;
@@ -51,7 +62,12 @@ describe.skipIf(!hayBaseDePrueba)('ChatsService (Postgres)', () => {
     };
   }
 
-  function servicio(whatsapp = crearWhatsapp(), ventas = crearVentas(), plantillas = crearPlantillas()) {
+  function servicio(
+    whatsapp = crearWhatsapp(),
+    ventas = crearVentas(),
+    plantillas = crearPlantillas(),
+    suscripciones = crearSuscripciones(),
+  ) {
     return new ChatsService(
       prisma,
       whatsapp as unknown as WhatsappService,
@@ -60,6 +76,7 @@ describe.skipIf(!hayBaseDePrueba)('ChatsService (Postgres)', () => {
       plantillas as unknown as EnviosPlantilla,
       new SeguimientosService(prisma),
       { vistaPrevia: vi.fn().mockResolvedValue(null) } as unknown as EnvioSeguimientos,
+      suscripciones as unknown as SuscripcionesClientesService,
     );
   }
 
@@ -318,5 +335,44 @@ describe.skipIf(!hayBaseDePrueba)('ChatsService (Postgres)', () => {
     await expect(servicio().cambiarTrato(dueno.id, chat.id, { estado: 'cancelado' })).rejects.toThrow('cuentas que venden');
     await expect(servicio().cambiarTrato(otro.id, chat.id, { estado: 'cancelado' })).rejects.toThrow('No existe ese chat.');
     await expect(servicio().ficha(otro.id, chat.id)).rejects.toThrow('No existe ese chat.');
+  });
+
+  it('ficha: muestra la suscripción que eligió el cliente, sin cotizarla como un pedido', async () => {
+    const dueno = await crearUsuarioDePrueba(prisma);
+    await cuentaDeVentas(dueno.id);
+    const chat = await chatCon(dueno.id, '5491100000017@s.whatsapp.net', [{ role: 'user', content: { content: 'hola' }, createdAt: new Date() }]);
+    const plan = await prisma.producto.create({
+      data: {
+        userId: dueno.id, codigo: 'PLAN', nombre: 'Internet 100 GB', precioCentavos: 6_000_000, stock: null,
+        suscripcion: { frecuencia: 'mensual', cobros: null, diasPrueba: null },
+      },
+    });
+    await prisma.interesProducto.create({ data: { userId: dueno.id, conversationId: chat.id, productoId: plan.id, tipo: 'pidio' } });
+    const ventas = crearVentas();
+
+    const ficha = await servicio(crearWhatsapp(), ventas).ficha(dueno.id, chat.id);
+
+    expect(ventas.cotizarFormasDePago).not.toHaveBeenCalled();
+    expect(ficha.productos).toEqual([
+      expect.objectContaining({ id: plan.id, tipo: 'pidio', planes: [], suscripcion: { precio: expect.stringContaining('por mes') } }),
+    ]);
+    expect(ficha.suscripciones).toEqual([]);
+  });
+
+  it('link de suscripción: valida el email y le muestra al dueño su propio motivo', async () => {
+    const dueno = await crearUsuarioDePrueba(prisma);
+    await cuentaDeVentas(dueno.id);
+    const chat = await chatCon(dueno.id, '5491100000018@s.whatsapp.net', [{ role: 'user', content: { content: 'hola' }, createdAt: new Date() }]);
+    const suscripciones = crearSuscripciones();
+    suscripciones.contratar.mockRejectedValue(new SuscripcionRechazadaError('para el modelo: derivar_consulta', 'Conectá Mercado Pago.'));
+    const service = servicio(crearWhatsapp(), crearVentas(), crearPlantillas(), suscripciones);
+
+    await expect(service.linkSuscripcion(dueno.id, chat.id, { productoId: 'p1', email: 'no-es-email' })).rejects.toThrow('email válido');
+    await expect(service.linkSuscripcion(dueno.id, chat.id, { productoId: 'p1', email: 'Ana@Mail.com' })).rejects.toThrow(
+      'Conectá Mercado Pago.',
+    );
+    expect(suscripciones.contratar).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: chat.id, email: 'ana@mail.com', productoId: 'p1', dePrueba: false }),
+    );
   });
 });

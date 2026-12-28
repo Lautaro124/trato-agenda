@@ -26,6 +26,7 @@ import {
   CambiarAtencionDto,
   CambiarTratoDto,
   EnviarAdjuntoDto,
+  LinkSuscripcionDto,
   EnviarMensajeDto,
   EnviarPlantillaDto,
   type CambioDeAtencion,
@@ -35,6 +36,7 @@ import {
   type IndicadoresChats,
   type ListaChats,
   type MensajeChat,
+  type SuscripcionDelChat,
 } from './chats.types.js';
 import { EtiquetarChatDto } from './etiquetas.types.js';
 import { Seccion } from '../equipo/permisos.js';
@@ -91,6 +93,12 @@ export class ChatsController {
   @HttpCode(HttpStatus.OK)
   trato(@CurrentUser() user: User, @Param('id') id: string, @Body() dto: CambiarTratoDto): Promise<ChatResumen> {
     return this.chats.cambiarTrato(user.id, id, dto);
+  }
+
+  /** El link de Mercado Pago para que el cliente del chat contrate una suscripción. No se lo manda: lo copia el dueño. */
+  @Post(':id/suscripciones')
+  linkSuscripcion(@CurrentUser() user: User, @Param('id') id: string, @Body() dto: LinkSuscripcionDto): Promise<SuscripcionDelChat> {
+    return this.chats.linkSuscripcion(user.id, id, dto);
   }
 
   /** Las etiquetas manuales del chat: reemplaza las que tenía. */

@@ -114,12 +114,34 @@ export type ProductoDeInteres = {
   planes: Array<{ cuotas: number; recargoCentavos: number }>;
   /** Sólo en productos a demanda. */
   plazoEntregaDias: number | null;
+  /** Si se cobra por suscripción, su precio ya escrito ("$ 60.000 por mes"). No va en un pedido. */
+  suscripcion: { precio: string } | null;
 };
+
+/** Copia de EstadoSuscripcionCliente en api/src/comercio/suscripciones-clientes.rules.ts. */
+export type EstadoSuscripcionCliente = "pendiente" | "activa" | "pausada" | "cancelada" | "terminada";
+
+/** Una suscripción que el cliente del chat contrató o tiene por contratar. */
+export type SuscripcionDelChat = {
+  id: string;
+  productoId: string | null;
+  nombreProducto: string;
+  precio: string;
+  estado: EstadoSuscripcionCliente;
+  /** Sólo mientras el link sirve para mandárselo al cliente. */
+  linkPago: string | null;
+  cobrosHechos: number;
+  createdAt: string;
+};
+
+/** Lo que manda el panel para generar el link de una suscripción. */
+export type PedidoLinkSuscripcion = { productoId: string; email: string };
 
 export type FichaChat = {
   resumen: string | null;
   productos: ProductoDeInteres[];
   pedido: { id: string; estado: string; totalCentavos: number | null; moneda: string } | null;
+  suscripciones: SuscripcionDelChat[];
   trato: EstadoTrato | null;
   /** null hasta que el asistente lo calcule (cada pocos mensajes). */
   analisis: AnalisisVenta | null;
@@ -210,6 +232,11 @@ export function obtenerFicha(id: string): Promise<FichaChat> {
 
 export function cambiarTrato(id: string, cambio: CambioDeTrato): Promise<ChatResumen> {
   return postarJson(`/chats/${encodeURIComponent(id)}/trato`, cambio);
+}
+
+/** El link de Mercado Pago para que el cliente contrate una suscripción. No se lo manda: lo copia el dueño. */
+export function pedirLinkSuscripcion(id: string, pedido: PedidoLinkSuscripcion): Promise<SuscripcionDelChat> {
+  return postarJson(`/chats/${encodeURIComponent(id)}/suscripciones`, pedido);
 }
 
 /** Las etiquetas manuales que quedan en el chat (reemplaza las que tenía). */

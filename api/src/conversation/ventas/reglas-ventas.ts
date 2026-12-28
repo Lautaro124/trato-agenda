@@ -533,7 +533,7 @@ export function reglasDeVentaServicios(agent: Agent, mpConectado: boolean, etapa
     (reglaDatos ? `${reglaDatos}\n` : '') +
     `${REGLA_SIN_DOCUMENTOS}\n` +
     `- Cuándo y dónde se presta el servicio lo coordinamos nosotros por este chat: no prometas fechas, horarios ` +
-    `ni lugares que no estén en el catálogo o en el bloque del local.`
+    `ni lugares que no estén en el catálogo, en el bloque del local o en lo que devuelva consultar_cobertura.`
   );
 }
 

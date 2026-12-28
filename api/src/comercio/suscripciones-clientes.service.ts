@@ -42,8 +42,19 @@ export const SUSCRIPTORES_POR_PAGINA = 20;
 
 const QUE_LA_ACTIVE_EL_EQUIPO = 'Pasáselo al equipo con derivar_consulta y su id en suscripcionId.';
 
-/** Un motivo para no contratar o no cancelar, con el texto listo para el modelo o el panel. */
-export class SuscripcionRechazadaError extends Error {}
+/**
+ * Un motivo para no contratar o no cancelar. `message` es el texto para el
+ * modelo; `paraElDueno`, el que ve el dueño en el panel (sin nombres de
+ * herramientas).
+ */
+export class SuscripcionRechazadaError extends Error {
+  constructor(
+    message: string,
+    readonly paraElDueno: string = message,
+  ) {
+    super(message);
+  }
+}
 
 /** Con cuántos cobros lleva hechos. */
 export type SuscripcionConCobros = SuscripcionCliente & { _count: { ventas: number } };
@@ -100,10 +111,16 @@ export class SuscripcionesClientesService {
     if (!producto || !condiciones) {
       throw new SuscripcionRechazadaError(
         'Ese producto no es una suscripción activa: si es de pago único, seguí con crear_pedido; si no, volvé a buscarlo.',
+        'Ese producto no es una suscripción activa en pesos.',
       );
     }
     const token = await this.cuentas.tokenDe(input.userId);
-    if (!token) throw new SuscripcionRechazadaError(`El negocio no tiene Mercado Pago conectado. ${QUE_LA_ACTIVE_EL_EQUIPO}`);
+    if (!token) {
+      throw new SuscripcionRechazadaError(
+        `El negocio no tiene Mercado Pago conectado. ${QUE_LA_ACTIVE_EL_EQUIPO}`,
+        'Conectá Mercado Pago en Ventas para generar links de suscripción.',
+      );
+    }
 
     const vivas = await this.prisma.suscripcionCliente.findMany({
       where: { userId: input.userId, conversationId: input.conversationId, estado: { in: [...ESTADOS_VIVOS] } },
@@ -168,7 +185,10 @@ export class SuscripcionesClientesService {
       await this.prisma.suscripcionCliente.deleteMany({ where: { id: fila.id, mpPreapprovalId: null } });
       if (!(error instanceof MercadoPagoError)) throw error;
       this.logger.error(`No se pudo crear la suscripción de un cliente de ${input.userId}: ${error.message}`);
-      throw new SuscripcionRechazadaError(`Mercado Pago no pudo generar el link. ${QUE_LA_ACTIVE_EL_EQUIPO}`);
+      throw new SuscripcionRechazadaError(
+        `Mercado Pago no pudo generar el link. ${QUE_LA_ACTIVE_EL_EQUIPO}`,
+        'Mercado Pago no pudo generar el link. Revisá el email del cliente y probá de nuevo.',
+      );
     }
   }
 
@@ -183,7 +203,10 @@ export class SuscripcionesClientesService {
       actual = await this.sincronizar(suscripcion, ahora);
     } catch (error) {
       if (!(error instanceof MercadoPagoError)) throw error;
-      throw new SuscripcionRechazadaError(`Mercado Pago no pudo cambiar el link. ${QUE_LA_ACTIVE_EL_EQUIPO}`);
+      throw new SuscripcionRechazadaError(
+        `Mercado Pago no pudo cambiar el link. ${QUE_LA_ACTIVE_EL_EQUIPO}`,
+        'Mercado Pago no pudo cambiar el link. Probá de nuevo en un rato.',
+      );
     }
     if (actual?.estado === 'cancelada') return true;
     if (actual?.estado !== 'pendiente') return false;
@@ -202,6 +225,23 @@ export class SuscripcionesClientesService {
   }
 
   // --- Leer -----------------------------------------------------------------
+
+  /** Las del chat que el dueño tiene que ver en el panel: las vivas y las últimas que terminaron. */
+  delChat(userId: string, conversationId: string): Promise<SuscripcionConCobros[]> {
+    return this.prisma.suscripcionCliente.findMany({
+      where: { userId, conversationId, dePrueba: false, OR: [{ estado: { not: 'cancelada' } }, { activadaAt: { not: null } }] },
+      include: { _count: { select: { ventas: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+    });
+  }
+
+  /** Si el link de una pendiente todavía sirve para mandárselo al cliente. */
+  linkVigente(suscripcion: SuscripcionCliente, ahora: Date = new Date()): string | null {
+    return suscripcion.estado === 'pendiente' && suscripcion.linkPago && !this.linkVencido(suscripcion, ahora)
+      ? suscripcion.linkPago
+      : null;
+  }
 
   /** Las que todavía pueden cobrar en este chat, para el asistente. */
   vivasDeConversacion(conversationId: string): Promise<SuscripcionConCobros[]> {

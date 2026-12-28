@@ -71,6 +71,7 @@ function crearPrisma(
 ) {
   return {
     agent: { findUnique: vi.fn().mockResolvedValue(opciones.agent ?? AGENT) },
+    lugarCobertura: { count: vi.fn().mockResolvedValue(0) },
     conversation: { findUniqueOrThrow: vi.fn().mockResolvedValue(CONVERSATION) },
     producto: {
       groupBy: vi.fn().mockResolvedValue([{ categoria: 'Mates', _count: { _all: 12 } }]),

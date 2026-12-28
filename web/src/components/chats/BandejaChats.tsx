@@ -25,6 +25,7 @@ import {
   obtenerChat,
   obtenerFicha,
   obtenerIndicadores,
+  pedirLinkSuscripcion,
   tomarControl,
   type AdjuntoBorrador,
   type CambioDeTrato,
@@ -34,6 +35,8 @@ import {
   type IndicadoresChats,
   type ListaChats as Lista,
   type MensajeChat,
+  type PedidoLinkSuscripcion,
+  type SuscripcionDelChat,
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { usePreferenciasNavegacion } from "@/lib/navegacion";
@@ -307,6 +310,22 @@ export function BandejaChats({
     }
   };
 
+  const generarLink = async (pedido: PedidoLinkSuscripcion): Promise<SuscripcionDelChat | null> => {
+    const id = seleccionadoRef.current;
+    if (!id) return null;
+    setTrabajando(true);
+    try {
+      const suscripcion = await pedirLinkSuscripcion(id, pedido);
+      void cargarFicha(id);
+      return suscripcion;
+    } catch (err) {
+      avisar(mensajeDe(err, "No pudimos generar el link. Probá de nuevo."), "error");
+      return null;
+    } finally {
+      setTrabajando(false);
+    }
+  };
+
   // Como en WhatsApp: se ve al toque y, si no se guarda, vuelve a lo que había.
   const etiquetar = async (ids: string[]) => {
     if (!detalle) return;
@@ -339,6 +358,7 @@ export function BandejaChats({
       error={errorFicha}
       trabajando={trabajando}
       onTrato={marcarTrato}
+      onLinkSuscripcion={generarLink}
     />
   ) : null;
   // Con lugar van en la tercera columna, salvo que los haya escondido; si no, se abren en una hoja.

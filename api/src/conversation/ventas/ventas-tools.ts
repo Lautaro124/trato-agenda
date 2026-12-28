@@ -288,6 +288,40 @@ export const ESQUEMA_ENVIO: EsquemaHerramienta = {
 };
 
 /**
+ * Cobertura de las cuentas de servicios: si el negocio presta servicios en
+ * un lugar. La ve el modelo sólo si la cuenta marcó algún lugar
+ * (ContextoVentas.coberturaActiva); la respuesta sale del resolvedor
+ * (cobertura.rules.ts), nunca del modelo.
+ */
+export const HERRAMIENTA_COBERTURA = 'consultar_cobertura';
+
+export const esquemaConsultarCobertura = z.object({
+  provincia: esquemaConsultarEnvio.shape.provincia,
+  localidad: z
+    .string()
+    .max(LARGO_MAX_UBICACION)
+    .optional()
+    .describe('La localidad, ciudad o barrio que dijo el cliente, tal cual ("Palermo", "Villa María"). Sólo si lo dijo.'),
+  codigoPostal: esquemaConsultarEnvio.shape.codigoPostal,
+});
+
+export const ESQUEMA_COBERTURA: EsquemaHerramienta = {
+  name: HERRAMIENTA_COBERTURA,
+  description:
+    'Devuelve si el negocio presta sus servicios en un lugar, con la cobertura que cargó el dueño: atiende, ' +
+    'próximamente o no llega. Usala SIEMPRE que el cliente pregunte si llegan, trabajan o atienden en su zona, o ' +
+    'antes de agendar o vender un servicio a domicilio si dijo dónde, con lo que te dijo de la ubicación ' +
+    '(provincia, localidad o barrio y/o código postal). Si dice que falta un dato, preguntáselo y volvé a ' +
+    'llamarla. Nunca afirmes ni niegues la cobertura vos.',
+  schema: esquemaConsultarCobertura,
+};
+
+/** Lo que el prompt le dice al modelo cuando la cuenta cargó su cobertura. */
+export const BLOQUE_COBERTURA =
+  'Cobertura: el negocio cargó dónde presta sus servicios. Si el cliente pregunta si llegan a su zona, o dice ' +
+  'dónde necesita el servicio, respondé sólo con lo que devuelve consultar_cobertura en este mismo mensaje.';
+
+/**
  * Preguntas del pedido con imágenes (LAU-100): como la de envíos, no es una
  * acción del catálogo del agente; la ve el modelo sólo si alguna pregunta de
  * la cuenta tiene imágenes (ContextoVentas.preguntasConImagenes).
@@ -502,6 +536,7 @@ export function herramientasDeVentas(
 ): EsquemaHerramienta[] {
   // El contexto llega tipado como el común de los grafos; el de ventas trae `enviosActivo`.
   const enviosActivo = (contexto as { enviosActivo?: unknown } | undefined)?.enviosActivo === true;
+  const coberturaActiva = (contexto as { coberturaActiva?: unknown } | undefined)?.coberturaActiva === true;
   const conImagenes = (contexto as { preguntasConImagenes?: unknown } | undefined)?.preguntasConImagenes === true;
   const conReacciones = (contexto as { preguntasConReaccion?: unknown } | undefined)?.preguntasConReaccion === true;
   const conRecomendaciones = (contexto as { recomendacionesActivas?: unknown } | undefined)?.recomendacionesActivas === true;
@@ -513,6 +548,7 @@ export function herramientasDeVentas(
   return [
     ...accionesDeVentas(allowedActions).map((id) => ESQUEMAS_VENTAS[id]),
     ...(enviosActivo ? [ESQUEMA_ENVIO] : []),
+    ...(coberturaActiva ? [ESQUEMA_COBERTURA] : []),
     ...(conImagenes && vende ? [ESQUEMA_IMAGENES_PREGUNTA] : []),
     ...(conReacciones ? [ESQUEMA_RESPUESTA] : []),
     ...(conRecomendaciones ? [ESQUEMA_RECOMENDACION] : []),

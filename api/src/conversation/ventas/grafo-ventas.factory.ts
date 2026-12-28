@@ -51,6 +51,8 @@ export type DepsGrafoVentas = {
   registro?: NonNullable<DepsCatalogo['registro']> & NonNullable<DepsContextoVentas['registro']>;
   /** Módulo de envíos (LAU-102). Sin él (evals), consultar_envio contesta que no está disponible. */
   envios?: DepsCatalogo['envios'];
+  /** Cobertura de las cuentas de servicios. Sin él (evals), consultar_cobertura deriva. */
+  cobertura?: DepsCatalogo['cobertura'];
   /** Preguntas del pedido (LAU-100): sus imágenes. Sin él (evals), no se mandan. */
   preguntas?: DepsCatalogo['preguntas'];
   /** Recomendaciones del comercio (LAU-105). Sin él (evals), consultar_recomendacion no encuentra reglas. */
