@@ -42,8 +42,8 @@ export function construirGrafoSoporte(deps: DepsGrafoSoporte) {
       crearNodoConversacion({
         llm: deps.llm,
         herramientas: (_acciones, _esPropietario, contexto) => {
-          const { tipos, suscripciones } = contexto as ContextoSoporte;
-          return herramientasDeSoporte(tipos.length > 0, suscripciones.length > 0);
+          const { tipos, suscripciones, retencionActiva } = contexto as ContextoSoporte;
+          return herramientasDeSoporte(tipos.length > 0, suscripciones.length > 0, retencionActiva === true);
         },
       }),
     )

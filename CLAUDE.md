@@ -79,6 +79,7 @@ Configuración, variables y despliegue: [README.md](README.md). La API requiere 
 - [Modelo y ZDR](docs/modelo-y-zdr.md): selección y restricciones del proveedor.
 - [Envíos](docs/envios.md): zonas, resolvedor determinístico, catálogo Georef y límites del CP (LAU-102).
 - [Cobertura](docs/cobertura.md): dónde presta servicios una cuenta de servicios y cómo lo consulta el asistente.
+- [Retención](docs/retencion.md): rebajas por escalones antes de dar de baja una suscripción, topes y vuelta al precio de lista.
 - [Performance](docs/performance.md): definiciones de conversión, etapas, zona y preguntas del módulo de performance (LAU-30).
 - [Recomendaciones aprendidas](docs/recomendaciones-aprendidas.md): necesidades de los chats, grupos, sugerencias y límites de privacidad/Meta.
 - [Referencia técnica](docs/referencia-tecnica.md): detalle histórico de módulos, flujos, stubs y decisiones. Leer sólo la sección pertinente y contrastarla con código/tests; no cargarla completa por defecto.

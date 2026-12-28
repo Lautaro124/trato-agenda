@@ -7,6 +7,7 @@ import { ToolMessage, type AIMessage } from '@langchain/core/messages';
 import { Logger } from '@nestjs/common';
 import { telefonoDeJid } from '../../comercio/ventas.rules.js';
 import { avisoConsultaDerivada, avisoTicketAbierto } from '../../notificaciones/avisos.js';
+import type { RetencionService } from '../../comercio/retencion.service.js';
 import type { SuscripcionesClientesService } from '../../comercio/suscripciones-clientes.service.js';
 import type { NotificacionesService } from '../../notificaciones/notificaciones.service.js';
 import { datosDelTicket } from '../../soporte/soporte.rules.js';
@@ -14,6 +15,14 @@ import type { SoporteService } from '../../soporte/soporte.service.js';
 import { imagenEnTextos } from '../imagenes-del-cliente.js';
 import { llamadasDe, type OperacionPendiente } from '../graph/state.js';
 import { darDeBaja, problemaDeBaja } from '../baja-de-suscripcion.js';
+import {
+  aceptarRetencion,
+  ESQUEMA_ACEPTAR_RETENCION,
+  ESQUEMA_OFRECER_RETENCION,
+  HERRAMIENTA_ACEPTAR_RETENCION,
+  HERRAMIENTA_OFRECER_RETENCION,
+  ofrecerRetencion,
+} from '../retencion-de-suscripcion.js';
 import { ESQUEMA_BAJA, HERRAMIENTA_BAJA } from '../ventas/ventas-tools.js';
 import { esquemaAbrirTicket, esquemaDerivar, HERRAMIENTA_DERIVAR, HERRAMIENTA_TICKET } from './soporte-tools.js';
 import type { EstadoSoporteUpdate, EstadoSoporteValue } from './state.js';
@@ -28,6 +37,7 @@ export type DepsTickets = {
   soporte: Pick<SoporteService, 'abrir'>;
   notificaciones: Pick<NotificacionesService, 'avisar' | 'consultaRecienteDe'>;
   suscripciones?: Pick<SuscripcionesClientesService, 'cancelarDelCliente'>;
+  retencion?: Pick<RetencionService, 'ofrecer' | 'aceptar'>;
 };
 
 /** La foto que mandó el cliente después del último ticket: la de un problema anterior no sirve para el nuevo. */
@@ -133,7 +143,23 @@ export function crearNodoTickets(deps: DepsTickets) {
     return darDeBaja(deps.suscripciones, state.contexto.conversation.id, leido.data.suscripcionId.trim());
   }
 
+  async function retener(state: EstadoSoporteValue, nombre: string, args: unknown): Promise<string> {
+    if (!state.contexto.retencionActiva) return `La herramienta ${nombre} no está disponible.`;
+    const ofrecer = nombre === HERRAMIENTA_OFRECER_RETENCION;
+    const leido = (ofrecer ? ESQUEMA_OFRECER_RETENCION.schema : ESQUEMA_ACEPTAR_RETENCION.schema).safeParse(args);
+    if (!leido.success) return 'Falta el id [suscripcion …] o el motivo.';
+    const suscripcionId = leido.data.suscripcionId.trim();
+    if (!state.contexto.suscripciones.some(({ id }) => id === suscripcionId)) {
+      return 'Este cliente no tiene esa suscripción: usá el id [suscripcion …] de las suyas.';
+    }
+    const datos = { userId: state.ownerUserId, conversationId: state.contexto.conversation.id, suscripcionId };
+    if (ofrecer) return ofrecerRetencion(deps.retencion, datos, String((leido.data as { motivo?: unknown }).motivo ?? 'otro'));
+    state.cancelacion?.comprometer();
+    return aceptarRetencion(deps.retencion, datos);
+  }
+
   async function ejecutar(state: EstadoSoporteValue, { nombre, args }: OperacionPendiente): Promise<string> {
+    if (nombre === HERRAMIENTA_OFRECER_RETENCION || nombre === HERRAMIENTA_ACEPTAR_RETENCION) return retener(state, nombre, args);
     if (nombre === HERRAMIENTA_TICKET) return abrirTicket(state, args);
     if (nombre === HERRAMIENTA_DERIVAR) return derivar(state, args);
     if (nombre === HERRAMIENTA_BAJA) return cancelarSuscripcion(state, args);

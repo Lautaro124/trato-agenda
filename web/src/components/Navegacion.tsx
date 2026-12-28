@@ -20,6 +20,7 @@ export type Pantalla =
   | "ventas"
   | "envios"
   | "cobertura"
+  | "retencion"
   | "plan"
   | "cuenta"
   | "asistente"
@@ -238,6 +239,8 @@ function todasLasSecciones(user: Usuario): Seccion[] {
             destino("productos", "/productos", "Servicios"),
             // Dónde presta sus servicios, dónde va a llegar y dónde no: lo consulta el asistente.
             destino("cobertura", "/cobertura", "Cobertura"),
+            // Las rebajas que ofrece el asistente cuando un suscriptor pide la baja.
+            destino("retencion", "/retencion", "Retención"),
             preguntas,
             destino("recomendaciones", "/recomendaciones", "Recomendaciones"),
           ],
