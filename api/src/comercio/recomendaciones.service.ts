@@ -48,8 +48,11 @@ export class RecomendacionesService {
 
     const productos = productosUsados(configuracion);
     if (productos.length > 0) {
-      const propios = await this.prisma.producto.count({ where: { userId, activo: true, id: { in: productos } } });
-      if (propios !== productos.length) {
+      // Como en las preguntas: uno dado de baja que ya estaba no traba el guardado, pero no se puede agregar.
+      const fila = await this.prisma.configuracionRecomendaciones.findUnique({ where: { userId }, select: SELECCION });
+      const yaEstaban = new Set(productosUsados(leerConfiguracion(fila, preguntas)));
+      const propios = await this.prisma.producto.findMany({ where: { userId, id: { in: productos } }, select: { id: true, activo: true } });
+      if (propios.filter((producto) => producto.activo || yaEstaban.has(producto.id)).length !== productos.length) {
         throw new UnprocessableEntityException('Alguno de los productos elegidos ya no está en el catálogo. Revisá las recomendaciones.');
       }
     }

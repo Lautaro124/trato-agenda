@@ -514,6 +514,23 @@ export function productosUsados(preguntas: PreguntaPedido[]): string[] {
   return [...new Set(preguntas.flatMap((pregunta) => pregunta.productos))];
 }
 
+/**
+ * Las preguntas sin un producto que se dio de baja. Una pregunta por producto
+ * no puede quedar vacía (al leerla se descartarían todas): si era el único, lo
+ * conserva y queda sin efecto hasta que el dueño la borre o le elija otros.
+ * Las dependientes siguen con los productos de la anterior.
+ */
+export function sinProducto(preguntas: PreguntaPedido[], productoId: string): PreguntaPedido[] {
+  const nuevos = new Map<string, string[]>();
+  return preguntas.map((pregunta) => {
+    const delPadre = pregunta.dependeDe ? nuevos.get(pregunta.dependeDe.preguntaId) : undefined;
+    const restantes = pregunta.productos.filter((id) => id !== productoId);
+    const productos = delPadre ?? (restantes.length > 0 ? restantes : pregunta.productos);
+    nuevos.set(pregunta.id, productos);
+    return productos.length === pregunta.productos.length ? pregunta : { ...pregunta, productos };
+  });
+}
+
 /** Lo que nombran las reacciones y hay que verificar al guardar. */
 export function usadoEnReacciones(preguntas: PreguntaPedido[]): { etiquetas: string[]; categorias: string[] } {
   const acciones = preguntas.flatMap((pregunta) => reaccionesDe(pregunta).map(({ reaccion }) => reaccion.accion));
