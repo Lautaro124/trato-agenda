@@ -4,15 +4,17 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { EtiquetaTemperatura } from "@/components/chats/ListaChats";
 import { useAvisos } from "@/components/ui/Avisos";
-import type {
-  AnalisisVenta,
-  CambioDeTrato,
-  EstadoSuscripcionCliente,
-  EstadoTrato,
-  FichaChat,
-  PedidoLinkSuscripcion,
-  ProductoDeInteres,
-  SuscripcionDelChat,
+import {
+  MOTIVOS,
+  type AnalisisVenta,
+  type CambioDeTrato,
+  type EstadoSuscripcionCliente,
+  type EstadoTrato,
+  type FichaChat,
+  type MotivoChat,
+  type PedidoLinkSuscripcion,
+  type ProductoDeInteres,
+  type SuscripcionDelChat,
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { formatearMonto, listarProductos, type Producto } from "@/lib/productos";
@@ -62,6 +64,7 @@ function yaTieneLink(suscripciones: SuscripcionDelChat[], productoId: string): b
 export function PanelVenta({
   ficha,
   etapa = null,
+  motivo = null,
   error,
   trabajando,
   onTrato,
@@ -70,6 +73,8 @@ export function PanelVenta({
   ficha: FichaChat | null;
   /** La etapa de la venta, como la muestra la etiqueta del chat. */
   etapa?: string | null;
+  /** Para qué vino el chat: va primero en la tarjeta de arriba. */
+  motivo?: MotivoChat | null;
   error: boolean;
   trabajando: boolean;
   /** Devuelve true si se guardó. */
@@ -139,7 +144,7 @@ export function PanelVenta({
     <div className="flex h-full min-h-0 flex-col gap-4">
       {/* Todo comparte un único scroll; el estado del trato queda fijo abajo. */}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-      {analisis && <DeUnVistazo analisis={analisis} etapa={etapa} />}
+      {(analisis || motivo) && <DeUnVistazo analisis={analisis} etapa={etapa} motivo={motivo} />}
       {analisis && (analisis.proximoPaso || analisis.mensajeSugerido) && <ProximoPaso analisis={analisis} />}
 
       <section aria-labelledby="titulo-resumen" className="flex flex-none flex-col gap-1.5">
@@ -624,28 +629,23 @@ function Renglon({ etiqueta, children, ultimo = false }: Readonly<{ etiqueta: st
   );
 }
 
-/** Lo esencial para leer de un vistazo: qué tan cerca está, cómo viene el ánimo y en qué etapa. */
-function DeUnVistazo({ analisis, etapa }: Readonly<{ analisis: AnalisisVenta; etapa: string | null }>) {
-  const sentimiento = SENTIMIENTO[analisis.sentimiento];
-  const tendencia = TENDENCIA[analisis.tendencia];
+/** Lo esencial para leer de un vistazo: para qué vino, qué tan cerca está, cómo viene el ánimo y en qué etapa. */
+function DeUnVistazo({
+  analisis,
+  etapa,
+  motivo,
+}: Readonly<{ analisis: AnalisisVenta | null; etapa: string | null; motivo: MotivoChat | null }>) {
   return (
     <section aria-label="De un vistazo" className="flex-none rounded-md border border-line bg-page px-3">
       <dl>
-        <Renglon etiqueta="Probabilidad">
-          <span className="inline-flex items-center gap-1.5">
-            {analisis.probabilidad}%
-            <EtiquetaTemperatura temperatura={analisis.temperatura} />
-          </span>
-        </Renglon>
-        <Renglon etiqueta="Sentimiento" ultimo={!etapa}>
-          <span className={cn("inline-flex h-[22px] items-center gap-1 rounded-full px-2 text-xs font-bold", sentimiento.clase)}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <polyline points={tendencia.puntos} />
-            </svg>
-            {sentimiento.label}
-            <span className="sr-only">, {tendencia.label}</span>
-          </span>
-        </Renglon>
+        {motivo && (
+          <Renglon etiqueta="Vino por" ultimo={!analisis && !etapa}>
+            <span className={MOTIVOS[motivo].texto} title={MOTIVOS[motivo].descripcion}>
+              {MOTIVOS[motivo].label}
+            </span>
+          </Renglon>
+        )}
+        {analisis && <Estimaciones analisis={analisis} ultimo={!etapa} />}
         {etapa && (
           <Renglon etiqueta="Etapa" ultimo>
             {etapa}
@@ -653,6 +653,31 @@ function DeUnVistazo({ analisis, etapa }: Readonly<{ analisis: AnalisisVenta; et
         )}
       </dl>
     </section>
+  );
+}
+
+/** Probabilidad y sentimiento: estimaciones del asistente. */
+function Estimaciones({ analisis, ultimo }: Readonly<{ analisis: AnalisisVenta; ultimo: boolean }>) {
+  const sentimiento = SENTIMIENTO[analisis.sentimiento];
+  const tendencia = TENDENCIA[analisis.tendencia];
+  return (
+    <>
+      <Renglon etiqueta="Probabilidad">
+        <span className="inline-flex items-center gap-1.5">
+          {analisis.probabilidad}%
+          <EtiquetaTemperatura temperatura={analisis.temperatura} />
+        </span>
+      </Renglon>
+      <Renglon etiqueta="Sentimiento" ultimo={ultimo}>
+        <span className={cn("inline-flex h-[22px] items-center gap-1 rounded-full px-2 text-xs font-bold", sentimiento.clase)}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <polyline points={tendencia.puntos} />
+          </svg>
+          {sentimiento.label}
+          <span className="sr-only">, {tendencia.label}</span>
+        </span>
+      </Renglon>
+    </>
   );
 }
 

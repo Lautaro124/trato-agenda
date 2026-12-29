@@ -355,6 +355,7 @@ export function BandejaChats({
       key={seleccionado}
       ficha={ficha}
       etapa={detalle ? (etiquetaDeVenta(detalle.chat)?.label ?? null) : null}
+      motivo={detalle?.chat.motivo ?? null}
       error={errorFicha}
       trabajando={trabajando}
       onTrato={marcarTrato}

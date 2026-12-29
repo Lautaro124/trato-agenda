@@ -58,6 +58,39 @@ export type ChatResumen = {
   etiquetas: string[];
   /** Sólo en ventas: el mensaje para retomar que espera su hora, si hay uno. */
   seguimiento: { programadoPara: string } | null;
+  /** Para qué vino: un cliente para ganar, uno para cuidar o un problema de soporte. */
+  motivo: MotivoChat;
+};
+
+/** Copia de MotivoChat en api/src/chats/motivo.rules.ts. */
+export type MotivoChat = "nuevo" | "retener" | "soporte";
+
+/**
+ * Cómo se ve cada motivo: la palabra en color en la fila y el punto con ícono
+ * sobre la foto. `filtro` es el texto del chip de la lista.
+ */
+export const MOTIVOS: Record<MotivoChat, { label: string; filtro: string; descripcion: string; texto: string; fondo: string }> = {
+  nuevo: {
+    label: "Nuevo",
+    filtro: "Nuevos",
+    descripcion: "Un cliente para ganar: todavía no te compró.",
+    texto: "text-success-text",
+    fondo: "bg-success-text",
+  },
+  retener: {
+    label: "Retener",
+    filtro: "Retener",
+    descripcion: "Un cliente para cuidar: ya te compró o contrató antes.",
+    texto: "text-warning-text",
+    fondo: "bg-warning-text",
+  },
+  soporte: {
+    label: "Soporte",
+    filtro: "Soporte",
+    descripcion: "Un problema para resolver: lo atiende tu asistente de soporte.",
+    texto: "text-[var(--color-semantic-info-text)]",
+    fondo: "bg-[var(--color-semantic-info-text)]",
+  },
 };
 
 /** Copia de Temperatura y AccionChat en api/src/chats/analisis.rules.ts. */
