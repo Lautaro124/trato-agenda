@@ -268,6 +268,15 @@ export class MercadoPagoClient {
     return conId(await this.pedir<Preapproval>(ruta, { method: 'PUT', token, sinDetalle: true, body: { status: 'cancelled' } }), ruta);
   }
 
+  /** El monto de los próximos cobros (no el de uno ya generado). Mercado Pago no acepta cambiarlo con la suscripción pausada. */
+  async cambiarMontoSuscripcionDeCliente(token: string, id: string, monto: number): Promise<Preapproval> {
+    const ruta = `/preapproval/${encodeURIComponent(id)}`;
+    return conId(
+      await this.pedir<Preapproval>(ruta, { method: 'PUT', token, sinDetalle: true, body: { auto_recurring: { transaction_amount: monto } } }),
+      ruta,
+    );
+  }
+
   async obtenerCobro(token: string, id: string): Promise<CobroMp> {
     const ruta = `/authorized_payments/${encodeURIComponent(id)}`;
     const cobro = await this.pedir<Partial<CobroMp>>(ruta, { method: 'GET', token, sinDetalle: true });

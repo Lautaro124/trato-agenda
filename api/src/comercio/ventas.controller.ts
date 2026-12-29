@@ -20,7 +20,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { Env } from '../config/env.js';
 import type { User } from '../generated/prisma/client.js';
 import { MercadoPagoWebhookDto } from '../subscription/subscription.types.js';
-import { firmaDeWebhookValida } from '../subscription/webhook-signature.js';
+import { firmaDeWebhookValidaConAlguna } from '../subscription/webhook-signature.js';
 import { HistoricoVentasService, type ListadoVentas, type ResumenVentas } from './historico.service.js';
 import { RangoInvalidoError } from './historico.rules.js';
 import { AtencionPedidosService } from './atencion-pedidos.service.js';
@@ -131,8 +131,11 @@ export class VentasController {
     const dataId = dto.data?.id ?? query['data.id'] ?? query.id;
     const tipo = dto.type ?? query.type ?? query.topic;
 
-    const firmaOk = firmaDeWebhookValida({
-      secret: this.config.get('MERCADOPAGO_WEBHOOK_SECRET', { infer: true }),
+    const firmaOk = firmaDeWebhookValidaConAlguna({
+      secretos: [
+        this.config.get('MERCADOPAGO_WEBHOOK_SECRET', { infer: true }),
+        this.config.get('MERCADOPAGO_OAUTH_WEBHOOK_SECRET', { infer: true }),
+      ],
       xSignature,
       xRequestId,
       dataId,

@@ -126,8 +126,9 @@ está pendiente.
 | `DEV_LOGIN_PASSWORD` | Opcional, **sólo desarrollo**. Prende el login con contraseña y el calendario falso (ver arriba). Si está definida con `NODE_ENV=production`, la API no arranca, salvo en Railway develop. |
 | `MERCADOPAGO_ACCESS_TOKEN` | Access token de la aplicación de [Mercado Pago](https://www.mercadopago.com.ar/developers/panel) con la que se cobra la suscripción. Sin ella la API arranca igual; sólo falla el checkout. **Secreto real, nunca commitear.** |
 | `MERCADOPAGO_WEBHOOK_SECRET` | Clave secreta de las notificaciones de esa misma aplicación: con ella se verifica la firma `x-signature` de cada webhook. Sin ella, los webhooks se descartan. |
-| `MERCADOPAGO_CLIENT_ID` | Client ID de esa misma aplicación de Mercado Pago, con OAuth habilitado. Con esto cada comercio conecta **su** cuenta desde `/cuenta` y el asistente de ventas cobra con links a su nombre. Sin ella, "Conectar Mercado Pago" queda deshabilitado y los pedidos quedan para cobrar a mano. |
-| `MERCADOPAGO_CLIENT_SECRET` | Client secret de la aplicación, para canjear y renovar los tokens OAuth de los comercios. **Secreto real, nunca commitear.** En el panel de Mercado Pago, la Redirect URL tiene que ser `<API_PUBLIC_URL>/mercadopago/callback`. |
+| `MERCADOPAGO_CLIENT_ID` | Client ID de la aplicación de Mercado Pago del OAuth de los comercios. Con esto cada comercio conecta **su** cuenta desde `/cuenta` y el asistente de ventas cobra con links a su nombre. Puede ser otra aplicación que la de la suscripción (ver «Mercado Pago, OAuth de los comercios» más abajo). Sin ella, "Conectar Mercado Pago" queda deshabilitado y los pedidos quedan para cobrar a mano. |
+| `MERCADOPAGO_CLIENT_SECRET` | Client secret de esa aplicación, para canjear y renovar los tokens OAuth de los comercios. **Secreto real, nunca commitear.** En el panel de Mercado Pago, la Redirect URL tiene que ser `<API_PUBLIC_URL>/mercadopago/callback`. |
+| `MERCADOPAGO_OAUTH_WEBHOOK_SECRET` | Clave secreta de las notificaciones de la aplicación del OAuth, cuando es otra que la de la suscripción: los cobros y suscripciones creados con el token de un comercio llegan firmados por ella. Los webhooks aceptan la firma de esta clave o la de `MERCADOPAGO_WEBHOOK_SECRET`. Vacía = sólo vale la otra. **Secreto real, nunca commitear.** |
 | `API_PUBLIC_URL` | Opcional. URL pública de la API (redirect del OAuth y `notification_url` de los links de pago). Por defecto, el origen de `GOOGLE_CALLBACK_URL`. |
 | `MERCADOPAGO_BASE_URL` / `MERCADOPAGO_AUTH_URL` | Opcionales. `https://api.mercadopago.com` y `https://auth.mercadopago.com` por defecto; los E2E las apuntan al Mercado Pago falso (`e2e/mercadopago-stub`). |
 | `SUSCRIPCION_PRECIO_ARS` | Importe mensual del plan único (hasta 4.500 chats por mes) en pesos. Por defecto `75000`. |
@@ -453,11 +454,25 @@ Sin DSN el servicio no envía eventos. No guardar credenciales reales en
    suscripciones*: por ahí llegan la suscripción a Trato y las que los clientes
    le contratan a cada comercio, con sus cobros. (El de las ventas no se
    configura: cada link de pago lleva su propio `notification_url`.)
-3. **Mercado Pago, OAuth de los comercios**: en la misma aplicación, con OAuth
-   habilitado, registrar la Redirect URL
-   `https://api.tratoagenda.com/mercadopago/callback`, y cargar
-   `MERCADOPAGO_CLIENT_ID` y `MERCADOPAGO_CLIENT_SECRET` en el servicio `api`.
-   Sin ellas la API arranca igual y "Conectar Mercado Pago" aparece
+3. **Mercado Pago, OAuth de los comercios**: una aplicación **aparte**, de
+   Checkout Pro. La de Suscripciones («Integración para tu cuenta») no tiene
+   habilitado el flujo authorization code para cuentas reales: Mercado Pago
+   corta antes del login con «La aplicación no está preparada para conectarse»
+   (`invalid_allow_flow` en la página de error), aunque con usuarios de prueba
+   funcione. En esa aplicación:
+   - registrar las Redirect URL `https://api.tratoagenda.com/mercadopago/callback`
+     y `https://api.develop.tratoagenda.com/mercadopago/callback`, con PKCE en
+     «Sí» (la API siempre manda `code_challenge` S256);
+   - apuntar su webhook a `https://api.tratoagenda.com/suscripcion/webhook`
+     con *Planes y suscripciones*: las suscripciones que los clientes le
+     contratan a un comercio se crean con el token del comercio y avisan a esta
+     aplicación;
+   - cargar `MERCADOPAGO_CLIENT_ID`, `MERCADOPAGO_CLIENT_SECRET` y
+     `MERCADOPAGO_OAUTH_WEBHOOK_SECRET` en el servicio `api`.
+
+   Al cambiar de aplicación, los comercios ya conectados tienen que volver a
+   conectar: sus tokens son de la anterior y no se pueden renovar con otra.
+   Sin estas variables la API arranca igual y "Conectar Mercado Pago" aparece
    deshabilitado: los pedidos quedan para cobrar a mano.
 4. **Railway GitHub App**: darle acceso al repo si todavía no lo tiene.
 5. **Sentry**: los proyectos `trato-api` y `trato-web` ya existen en la

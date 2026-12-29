@@ -35,14 +35,23 @@ export type Env = {
   DEV_LOGIN_PASSWORD: string;
   /** Nombre del entorno de Railway (`develop` / `production`); vacío fuera de Railway. */
   RAILWAY_ENVIRONMENT_NAME: string;
+  /** Aplicación de las suscripciones a Trato (la cuenta propia). */
   MERCADOPAGO_ACCESS_TOKEN: string;
   MERCADOPAGO_WEBHOOK_SECRET: string;
   /**
-   * OAuth de la misma aplicación de Mercado Pago: con esto cada comercio
-   * conecta su cuenta y el asistente de ventas cobra a su nombre.
+   * OAuth de la aplicación de los comercios: con esto cada comercio conecta su
+   * cuenta y el asistente de ventas cobra a su nombre. Puede ser otra
+   * aplicación que la de las suscripciones: Mercado Pago sólo habilita el flujo
+   * authorization code a cuentas reales en algunos tipos de aplicación.
    */
   MERCADOPAGO_CLIENT_ID: string;
   MERCADOPAGO_CLIENT_SECRET: string;
+  /**
+   * Clave de los webhooks de esa aplicación de OAuth, si no es la misma que la
+   * de las suscripciones: los cobros creados con el token de un comercio llegan
+   * firmados por ella. Vacía = sólo se acepta MERCADOPAGO_WEBHOOK_SECRET.
+   */
+  MERCADOPAGO_OAUTH_WEBHOOK_SECRET: string;
   /** Base de la API de Mercado Pago. Los E2E la apuntan a un Mercado Pago falso. */
   MERCADOPAGO_BASE_URL: string;
   /** Dónde se autoriza el OAuth (la pantalla de Mercado Pago). Los E2E también la reemplazan. */
@@ -378,6 +387,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     MERCADOPAGO_WEBHOOK_SECRET: String(raw.MERCADOPAGO_WEBHOOK_SECRET ?? ''),
     MERCADOPAGO_CLIENT_ID: String(raw.MERCADOPAGO_CLIENT_ID ?? ''),
     MERCADOPAGO_CLIENT_SECRET: String(raw.MERCADOPAGO_CLIENT_SECRET ?? ''),
+    MERCADOPAGO_OAUTH_WEBHOOK_SECRET: String(raw.MERCADOPAGO_OAUTH_WEBHOOK_SECRET ?? ''),
     MERCADOPAGO_BASE_URL: sinBarrasFinales(String(raw.MERCADOPAGO_BASE_URL || MERCADOPAGO_BASE_URL_POR_DEFECTO)),
     MERCADOPAGO_AUTH_URL: sinBarrasFinales(String(raw.MERCADOPAGO_AUTH_URL || 'https://auth.mercadopago.com')),
     API_PUBLIC_URL: apiPublicUrl,

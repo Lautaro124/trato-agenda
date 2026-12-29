@@ -23,8 +23,9 @@ test('el dueño prende Soporte, lo enlaza desde Preguntas y configura un ticket 
   await expect(modal.getByLabel('La pregunta')).toHaveValue('¿En qué te ayudamos?');
   await modal.getByRole('button', { name: 'Ahora no' }).click();
   await expect(modal).toHaveCount(0);
-  await expect(page.getByText('Falta cargar los tipos de ticket')).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Tickets' })).toBeVisible();
+  await expect(page.getByText('Falta cargar los problemas comunes')).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Problemas comunes' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Tickets activos' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Ventas' })).toBeChecked();
 
   // La pregunta filtro, desde Preguntas.
@@ -40,16 +41,16 @@ test('el dueño prende Soporte, lo enlaza desde Preguntas y configura un ticket 
   await expect(page.getByText('Soporte todavía no puede atender')).toBeVisible();
   await page.getByRole('button', { name: 'Guardar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Preguntas', level: 1 })).toBeVisible();
-  await expect(page.getByText('Soporte no puede atender: le falta cargar los tipos de ticket')).toBeVisible();
+  await expect(page.getByText('Soporte no puede atender: le falta cargar los problemas comunes')).toBeVisible();
 
   await page.goto('/asistentes');
   await expect(page.getByText('Atiende cuando el cliente responde «Tengo un problema»')).toBeVisible();
 
   // Arranca vacío y no atiende hasta cargar uno. El ticket: un caso común y un dato propio, sin repetidos.
-  await page.getByRole('link', { name: 'Cargar tipos de ticket' }).click();
-  await expect(page.getByRole('heading', { name: 'Tickets', level: 1 })).toBeVisible();
+  await page.getByRole('link', { name: 'Cargar problemas comunes' }).click();
+  await expect(page.getByRole('heading', { name: 'Problemas comunes', level: 1 })).toBeVisible();
   await expect(page.getByText(/Hasta entonces, Soporte no atiende/)).toBeVisible();
-  await page.getByRole('button', { name: '+ Nuevo tipo de ticket' }).click();
+  await page.getByRole('button', { name: '+ Nuevo problema común' }).click();
   await page.getByLabel('Cómo se llama').fill('Llegó dañado');
   await page.getByRole('button', { name: '+ Agregar caso' }).click();
   await page.getByLabel('Si el cliente dice').fill('No enciende');
@@ -77,7 +78,8 @@ test('el dueño prende Soporte, lo enlaza desde Preguntas y configura un ticket 
     alCompletar: 'avisar',
   });
 
-  await page.getByRole('button', { name: 'De tus clientes' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Tickets activos' }).click();
+  await expect(page.getByRole('heading', { name: 'Tickets activos', level: 1 })).toBeVisible();
   await expect(page.getByText('No hay tickets abiertos.')).toBeVisible();
 
   await page.goto('/preguntas');
@@ -85,8 +87,8 @@ test('el dueño prende Soporte, lo enlaza desde Preguntas y configura un ticket 
   await expect(page.getByText('Soporte no puede atender')).toHaveCount(0);
 
   await page.goto('/asistentes');
-  await expect(page.getByRole('link', { name: 'Configurar tickets' })).toBeVisible();
-  await expect(page.getByText('Falta cargar los tipos de ticket')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Configurar problemas comunes' })).toBeVisible();
+  await expect(page.getByText('Falta cargar los problemas comunes')).toHaveCount(0);
 });
 
 test('una cuenta de ventas suma el Calendario y carga su horario', async ({ page, context, usuarioDev }) => {

@@ -9,6 +9,8 @@ import { agentePara } from '../../../agents/agente-para.js';
 import { bloqueEquipo } from '../../derivacion.rules.js';
 import { cobraConLink, leerCondiciones } from '../../../comercio/condiciones-pago.rules.js';
 import type { SuscripcionesClientesService } from '../../../comercio/suscripciones-clientes.service.js';
+import type { RetencionService } from '../../../comercio/retencion.service.js';
+import { puedeRetener } from '../../retencion-de-suscripcion.js';
 import { leerPreguntas, tieneImagenes, tieneReaccion } from '../../../comercio/preguntas-pedido.rules.js';
 import {
   activas,
@@ -59,6 +61,8 @@ export type DepsContextoVentas = {
   seguimientos?: Pick<SeguimientosService, 'activo' | 'delChat'>;
   /** Suscripciones de los clientes. Sin él (evals), no se cobran por el chat. */
   suscripciones?: Pick<SuscripcionesClientesService, 'vivasDeConversacion'>;
+  /** Retención de suscripciones. Sin él (evals), se dan de baja sin ofertas. */
+  retencion?: Pick<RetencionService, 'activa'>;
 };
 
 const logger = new Logger('CargarContextoVentasNode');
@@ -281,6 +285,9 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
     const mpConectado = cobraConLink(condicionesPago, cuentaMp !== null);
     // Una suscripción sólo la puede cobrar Mercado Pago: vale aunque los pedidos se cobren sin link.
     const cobraSuscripciones = deps.suscripciones !== undefined && cuentaMp !== null && totalSuscripciones > 0;
+    // Sólo se pregunta si el cliente tiene alguna activa: a las otras no se les puede cambiar el precio.
+    const retencionActiva =
+      puedeRetener(suscripcionesDelChat, true) && puedeRetener(suscripcionesDelChat, (await deps.retencion?.activa(state.ownerUserId)) === true);
     // El banco de pruebas del Home no cuenta para el módulo de performance.
     if (!state.esPropietario) await deps.registro?.tocarChat(state.ownerUserId, conversation.id, { etapaJev: etapa });
     const categorias = grupos.map((grupo) => ({ nombre: grupo.categoria as string, cantidad: grupo._count._all }));
@@ -301,6 +308,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
       seguimientoActivo: seguimiento.activo,
       cobraSuscripciones,
       suscripcionesDelChat,
+      retencionActiva,
       suscripciones,
       bloqueSistema:
         `${agent.systemPrompt}\n\n${contextoFijoVentas(agent, conversation, state.esPropietario, {
@@ -311,7 +319,7 @@ export function crearNodoCargarContextoVentas(deps: DepsContextoVentas) {
           enviosActivo,
         })}\n\n` +
         `${bloqueCatalogo(categorias, totalProductos, totalSuscripciones, cobraSuscripciones)}\n\n` +
-        (suscripcionesDelChat.length > 0 ? `${bloqueSuscripciones(suscripcionesDelChat)}\n\n` : '') +
+        (suscripcionesDelChat.length > 0 ? `${bloqueSuscripciones(suscripcionesDelChat, retencionActiva)}\n\n` : '') +
         (delAnuncio ? `${delAnuncio}\n\n` : '') +
         (delPedido ? `${delPedido}\n\n` : '') +
         (deRecomendaciones ? `${deRecomendaciones}\n\n` : '') +

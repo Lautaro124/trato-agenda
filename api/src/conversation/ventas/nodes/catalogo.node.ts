@@ -21,6 +21,7 @@ import {
 import type { PreguntasService } from '../../../comercio/preguntas.service.js';
 import type { ItemPedido, MedioDePago } from '../../../comercio/ventas.rules.js';
 import { telefonoDeJid } from '../../../comercio/ventas.rules.js';
+import type { RetencionService } from '../../../comercio/retencion.service.js';
 import { SuscripcionRechazadaError, type SuscripcionesClientesService } from '../../../comercio/suscripciones-clientes.service.js';
 import { PedidoRechazadoError, type VentasService } from '../../../comercio/ventas.service.js';
 import type { SugerenciasService } from '../../../comercio/sugerencias.service.js';
@@ -58,6 +59,7 @@ import {
 } from '../reglas-ventas.js';
 import { SIN_REACCIONES, type EstadoVentasUpdate, type EstadoVentasValue, type ReaccionesDeLaVuelta } from '../state.js';
 import { darDeBaja } from '../../baja-de-suscripcion.js';
+import { aceptarRetencion, HERRAMIENTA_ACEPTAR_RETENCION, HERRAMIENTA_OFRECER_RETENCION, ofrecerRetencion } from '../../retencion-de-suscripcion.js';
 import { HERRAMIENTA_BAJA, HERRAMIENTA_CONTRATAR, HERRAMIENTA_RESPUESTA } from '../ventas-tools.js';
 import type { EnviosService } from '../../../envios/envios.service.js';
 import type { CoberturaService } from '../../../cobertura/cobertura.service.js';
@@ -97,6 +99,8 @@ export type DepsCatalogo = {
   seguimientos?: Pick<SeguimientosService, 'programar' | 'cancelar'>;
   /** Contratar y dar de baja suscripciones. Sin él (evals), no se ofrecen. */
   suscripciones?: Pick<SuscripcionesClientesService, 'contratar' | 'cancelarDelCliente'>;
+  /** Retención de suscripciones: las ofertas antes de la baja. Sin él (evals), no hay ofertas. */
+  retencion?: Pick<RetencionService, 'ofrecer' | 'aceptar'>;
   /** Módulo de performance (LAU-30): qué productos vio o pidió el chat y si se derivó. Sin él (evals), nada. */
   registro?: Pick<
     RegistroPerformanceService,
@@ -179,6 +183,7 @@ const CON_EFECTO = new Set([
   'cancelar_seguimiento',
   HERRAMIENTA_CONTRATAR,
   HERRAMIENTA_BAJA,
+  HERRAMIENTA_ACEPTAR_RETENCION,
 ]);
 
 /** La reacción que corresponde a una llamada a registrar_respuesta (la validación ya vio que la pregunta existe). */
@@ -188,6 +193,11 @@ function reaccionDe(state: EstadoVentasValue, args: OperacionPendiente['args']) 
   if (!pregunta) return null;
   const segun = typeof args.segun === 'string' ? args.segun : undefined;
   return { pregunta, preguntas, resultado: resolverReaccion(pregunta, String(args.respuesta), segun, preguntas) };
+}
+
+/** Quién y qué suscripción, para la retención: la validación ya vio que la suscripción es de este chat. */
+function datosDeRetencion(state: EstadoVentasValue, args: OperacionPendiente['args']) {
+  return { userId: state.ownerUserId, conversationId: state.contexto.conversation.id, suscripcionId: String(args.suscripcionId) };
 }
 
 /** Si la llamada cambia algo afuera del hilo. Una respuesta sólo si pasa la charla o etiqueta el chat. */
@@ -753,6 +763,10 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
         return contratarSuscripcion(state, args);
       case HERRAMIENTA_BAJA:
         return darDeBaja(deps.suscripciones, state.contexto.conversation.id, String(args.suscripcionId));
+      case HERRAMIENTA_OFRECER_RETENCION:
+        return ofrecerRetencion(deps.retencion, datosDeRetencion(state, args), String(args.motivo));
+      case HERRAMIENTA_ACEPTAR_RETENCION:
+        return aceptarRetencion(deps.retencion, datosDeRetencion(state, args));
       case 'consultar_envio':
         return consultarEnvio(state, args);
       case 'consultar_cobertura':

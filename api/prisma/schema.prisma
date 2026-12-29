@@ -100,6 +100,8 @@ model User {
   imagenesProducto      ImagenProducto[]
   ventas                Venta[]
   suscripcionesClientes SuscripcionCliente[]
+  retencion             RetencionConfig?
+  intentosRetencion     IntentoRetencion[]
   cuentaMercadoPago     CuentaMercadoPago?
   notificaciones        Notificacion[]
   sugerencias           SugerenciaMejora[]
@@ -855,7 +857,8 @@ model SuscripcionCliente {
   /// Contratada desde el banco de pruebas del Home.
   dePrueba Boolean @default(false)
 
-  ventas Venta[]
+  ventas             Venta[]
+  intentosRetencion  IntentoRetencion[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -864,6 +867,65 @@ model SuscripcionCliente {
   @@index([conversationId])
   @@index([productoId])
   @@index([estado, revisadaAt])
+}
+
+/// Cómo negocia el asistente cuando un cliente pide la baja de su suscripción
+/// (retencion.rules.ts). Sin fila, la retención está apagada.
+model RetencionConfig {
+  userId String @id
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  activa                Boolean @default(false)
+  /// Ningún escalón pasa de esto, aunque esté guardado con más.
+  topePorcentaje        Int     @default(50)
+  /// Cuántos cobros dura la rebaja, como mucho.
+  topeCobros            Int     @default(6)
+  /// Un cliente con una rebaja aceptada no recibe otra hasta pasado este plazo.
+  mesesEntreRetenciones Int     @default(12)
+  /// Cobros aprobados que tiene que llevar la suscripción para recibir ofertas.
+  cobrosMinimos         Int     @default(2)
+  /// Por motivo (MOTIVOS_RETENCION): { activo, escalones: [{ porcentaje, cobros }] }.
+  motivos               Json    @default("{}")
+
+  updatedAt DateTime @updatedAt
+}
+
+/// Un pedido de baja de una suscripción y lo que se negoció: qué escalón se
+/// ofreció y si el cliente se quedó con la rebaja o se fue.
+model IntentoRetencion {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  suscripcionClienteId String
+  suscripcionCliente   SuscripcionCliente @relation(fields: [suscripcionClienteId], references: [id], onDelete: Cascade)
+
+  /// Uno de MOTIVOS_RETENCION, o "sin_motivo" si se dio de baja sin ofertas.
+  motivo   String
+  /// 0 si no se le ofreció nada; si no, el último escalón ofrecido (1 a 3).
+  escalon  Int    @default(0)
+  /// "abierto" | "aplicando" | "aceptado" | "baja" | "sin_rebaja" (se quedó sin aceptar ninguna)
+  estado   String @default("abierto")
+  /// Lo ofrecido en el último escalón.
+  porcentaje Int?
+  cobros     Int?
+  /// El precio de lista y el rebajado al aceptar, para volver al de lista y para el rendimiento.
+  precioListaCentavos    Int
+  precioRebajadoCentavos Int?
+  /// Cobros aprobados que llevaba al aceptar: la rebaja termina cuando lleva éstos más `cobros`.
+  cobrosAlAceptar        Int?
+  aceptadoAt             DateTime?
+  /// Cuándo Mercado Pago volvió a cobrar el precio de lista.
+  restauradoAt           DateTime?
+  /// Si después de una rebaja terminada se dio de baja igual.
+  bajaDespuesAt          DateTime?
+  dePrueba               Boolean   @default(false)
+
+  createdAt DateTime  @default(now())
+  cerradoAt DateTime?
+
+  @@index([userId, createdAt])
+  @@index([suscripcionClienteId, estado])
 }
 
 /// El historial de un pedido: cada derivación y devolución, con quién lo hizo

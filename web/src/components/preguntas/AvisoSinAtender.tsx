@@ -6,7 +6,7 @@ import type { PreguntaPedido } from "@/lib/preguntas";
 const POR_QUE = {
   productos: { texto: "necesita al menos un producto activo que no sea una suscripción", enlace: "Ir a Productos", href: "/productos" },
   reuniones: { texto: "le falta cargar las reuniones", enlace: "Cargar reuniones", href: "/reuniones" },
-  tickets: { texto: "le falta cargar los tipos de ticket", enlace: "Cargar tipos de ticket", href: "/soporte" },
+  tickets: { texto: "le falta cargar los problemas comunes", enlace: "Cargar problemas comunes", href: "/soporte" },
   apagado: { texto: "está apagado", enlace: "Ir a Tus asistentes", href: "/asistentes" },
 } as const;
 

@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { esAccionDeVentas, type AccionVentasId } from '../../agents/agent-catalog.js';
 import type { EsquemaHerramienta } from '../conversation-tools.js';
+import { ESQUEMA_ACEPTAR_RETENCION, ESQUEMA_OFRECER_RETENCION } from '../retencion-de-suscripcion.js';
 import { herramientaDelRubro } from '../../agents/rubro.rules.js';
 import {
   ESTADOS_REQUISITO,
@@ -541,7 +542,11 @@ export function herramientasDeVentas(
   const conReacciones = (contexto as { preguntasConReaccion?: unknown } | undefined)?.preguntasConReaccion === true;
   const conRecomendaciones = (contexto as { recomendacionesActivas?: unknown } | undefined)?.recomendacionesActivas === true;
   const conSeguimiento = (contexto as { seguimientoActivo?: unknown } | undefined)?.seguimientoActivo === true;
-  const { cobraSuscripciones, suscripcionesDelChat } = (contexto ?? {}) as { cobraSuscripciones?: unknown; suscripcionesDelChat?: unknown };
+  const { cobraSuscripciones, suscripcionesDelChat, retencionActiva } = (contexto ?? {}) as {
+    cobraSuscripciones?: unknown;
+    suscripcionesDelChat?: unknown;
+    retencionActiva?: unknown;
+  };
   const vende = accionesDeVentas(allowedActions).includes('crear_pedido');
   // Una cuenta de servicios no tiene descuentos, cuotas, envíos ni stock (rubro.rules.ts).
   const agent = (contexto as { agent?: { rubro?: string | null } } | undefined)?.agent;
@@ -555,6 +560,7 @@ export function herramientasDeVentas(
     ...(conSeguimiento ? [ESQUEMA_SEGUIMIENTO, ESQUEMA_CANCELAR_SEGUIMIENTO] : []),
     ...(cobraSuscripciones === true ? [ESQUEMA_CONTRATAR] : []),
     ...(Array.isArray(suscripcionesDelChat) && suscripcionesDelChat.length > 0 ? [ESQUEMA_BAJA] : []),
+    ...(retencionActiva === true ? [ESQUEMA_OFRECER_RETENCION, ESQUEMA_ACEPTAR_RETENCION] : []),
     ...(esPropietario ? Object.values(ESQUEMAS_PROPIETARIO_VENTAS) : []),
   ].filter((esquema) => herramientaDelRubro(agent, esquema.name));
 }

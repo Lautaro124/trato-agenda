@@ -1,10 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
+import Link from "next/link";
 import { EditorTipo } from "@/components/soporte/EditorTipo";
-import { ListaTickets } from "@/components/soporte/ListaTickets";
 import { useAvisos } from "@/components/ui/Avisos";
 import { Button } from "@/components/ui/Button";
 import { tiene } from "@/lib/asistentes";
@@ -34,25 +34,20 @@ export default function SoportePage() {
 function Cargando() {
   return (
     <main className="grid min-h-dvh place-items-center bg-page p-6">
-      <p className="text-sm text-muted">Cargando los tickets…</p>
+      <p className="text-sm text-muted">Cargando los problemas comunes…</p>
     </main>
   );
 }
-
-const PESTANA =
-  "min-h-11 cursor-pointer border-b-2 px-1 text-[15px] font-semibold aria-pressed:border-primary aria-pressed:text-ink";
 
 function Soporte() {
   const { avisar, confirmar } = useAvisos();
   const [guardados, setGuardados] = useState<TipoTicket[] | null>(null);
   const [tipos, setTipos] = useState<TipoTicket[]>([]);
   const [elegido, setElegido] = useState<string | null>(null);
-  const [vista, setVista] = useState<"tipos" | "tickets">("tipos");
   const [abiertos, setAbiertos] = useState(0);
   const [guardando, setGuardando] = useState(false);
   const [problema, setProblema] = useState<string | null>(null);
   const [error, setError] = useState(false);
-  const contarAbiertos = useCallback((cantidad: number) => setAbiertos(cantidad), []);
 
   useEffect(() => {
     let vigente = true;
@@ -64,7 +59,7 @@ function Soporte() {
         setElegido(lista[0]?.id ?? null);
       })
       .catch(() => vigente && setError(true));
-    // Sólo para el número de la pestaña: sin él se configura igual.
+    // Sólo para el enlace a los tickets activos: sin él se configura igual.
     obtenerTickets("abierto")
       .then((listado) => vigente && setAbiertos(listado.abiertos))
       .catch(() => undefined);
@@ -87,7 +82,7 @@ function Soporte() {
     return (
       <main className="w-full flex-1 px-4 py-8 md:px-6 xl:px-8">
         <p role="alert" className="rounded-md bg-danger-subtle px-4 py-3 text-danger-text">
-          No pudimos cargar los tickets. Probá de nuevo en un rato.
+          No pudimos cargar los problemas comunes. Probá de nuevo en un rato.
         </p>
       </main>
     );
@@ -104,10 +99,10 @@ function Soporte() {
 
   const eliminar = async (tipo: TipoTicket) => {
     const ok = await confirmar({
-      titulo: `¿Eliminar «${tipo.nombre.trim() || "este tipo de ticket"}»?`,
+      titulo: `¿Eliminar «${tipo.nombre.trim() || "este problema común"}»?`,
       texto:
         "Los tickets que ya se abrieron quedan como están. Se aplica cuando guardás." +
-        (tipos.length === 1 ? " Es el único que tenés: sin tipos de ticket, Soporte no atiende." : ""),
+        (tipos.length === 1 ? " Es el único que tenés: sin problemas comunes, Soporte no atiende." : ""),
       confirmar: "Eliminar",
       tono: "peligro",
     });
@@ -131,7 +126,7 @@ function Soporte() {
       setGuardados(lista);
       setTipos(lista);
       if (lista.length > 0) avisar("Guardado. Soporte ya lo usa.", "exito");
-      else avisar("Guardado. Soporte no atiende hasta que cargues un tipo de ticket.", "info");
+      else avisar("Guardado. Soporte no atiende hasta que cargues un problema común.", "info");
     } catch (err) {
       setProblema(err instanceof ErrorDeApi ? err.message : "No pudimos guardar los cambios. Probá de nuevo.");
     } finally {
@@ -144,29 +139,20 @@ function Soporte() {
       <div className="flex max-w-[1160px] flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex max-w-[600px] flex-[1_1_320px] flex-col gap-1">
-            <h1 className="font-display text-[30px] leading-tight font-extrabold text-ink">Tickets</h1>
-            <p className="text-ink-secondary">Qué problemas atiende Soporte y qué necesita para cada uno.</p>
+            <h1 className="font-display text-[30px] leading-tight font-extrabold text-ink">Problemas comunes</h1>
+            <p className="text-ink-secondary">
+              Qué problemas atiende Soporte y qué necesita para cada uno. Los tickets que abre están en{" "}
+              <Link href="/soporte/tickets" className="font-semibold text-link">
+                {abiertos > 0 ? `Tickets activos (${abiertos})` : "Tickets activos"}
+              </Link>
+              .
+            </p>
           </div>
-          {vista === "tipos" && (
-            <Button onClick={() => void guardar()} disabled={!hayCambios || guardando} className="min-h-11">
-              {guardando ? "Guardando…" : "Guardar"}
-            </Button>
-          )}
+          <Button onClick={() => void guardar()} disabled={!hayCambios || guardando} className="min-h-11">
+            {guardando ? "Guardando…" : "Guardar"}
+          </Button>
         </div>
 
-        <div role="group" aria-label="Qué ver" className="flex gap-6 border-b border-line">
-          <button type="button" aria-pressed={vista === "tipos"} onClick={() => setVista("tipos")} className={cn(PESTANA, "border-transparent text-ink-secondary")}>
-            Tipos de ticket
-          </button>
-          <button type="button" aria-pressed={vista === "tickets"} onClick={() => setVista("tickets")} className={cn(PESTANA, "border-transparent text-ink-secondary")}>
-            {abiertos > 0 ? `De tus clientes (${abiertos})` : "De tus clientes"}
-          </button>
-        </div>
-
-        {vista === "tickets" ? (
-          <ListaTickets onAbiertos={contarAbiertos} />
-        ) : (
-          <>
             {problema && (
               <p role="alert" className="rounded-md bg-danger-subtle px-4 py-3 text-[14px] font-semibold text-danger-text">
                 {problema}
@@ -174,7 +160,7 @@ function Soporte() {
             )}
             <div className="grid items-start gap-5 md:grid-cols-[260px_minmax(0,1fr)]">
               <div className="flex flex-col gap-1">
-                <ul aria-label="Tipos de ticket" className="flex flex-col gap-1">
+                <ul aria-label="Problemas comunes" className="flex flex-col gap-1">
                   {tipos.map((tipo) => (
                     <li key={tipo.id}>
                       <button
@@ -196,12 +182,12 @@ function Soporte() {
                 </ul>
                 {tipos.length < MAX_TIPOS_TICKET && (
                   <Button variant="ghost" onClick={agregar} className="min-h-11 self-start">
-                    + Nuevo tipo de ticket
+                    + Nuevo problema común
                   </Button>
                 )}
               </div>
               {actual ? (
-                <section aria-label={actual.nombre.trim() || "Tipo de ticket nuevo"} className="min-w-0 rounded-lg border border-line bg-card p-4 md:p-6">
+                <section aria-label={actual.nombre.trim() || "Problema común nuevo"} className="min-w-0 rounded-lg border border-line bg-card p-4 md:p-6">
                   <EditorTipo
                     key={actual.id}
                     tipo={actual}
@@ -214,12 +200,10 @@ function Soporte() {
                 </section>
               ) : (
                 <p className="text-ink-secondary">
-                  Cargá al menos un tipo de ticket, con los problemas que tienen tus clientes. Hasta entonces, Soporte no atiende.
+                  Cargá al menos un problema común de tus clientes. Hasta entonces, Soporte no atiende.
                 </p>
               )}
             </div>
-          </>
-        )}
       </div>
     </main>
   );

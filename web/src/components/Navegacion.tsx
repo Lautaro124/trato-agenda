@@ -20,11 +20,13 @@ export type Pantalla =
   | "ventas"
   | "envios"
   | "cobertura"
+  | "retencion"
   | "plan"
   | "cuenta"
   | "asistente"
   | "asistentes"
   | "soporte"
+  | "tickets"
   | "plantillas"
   | "rendimiento"
   | "anuncios"
@@ -237,6 +239,8 @@ function todasLasSecciones(user: Usuario): Seccion[] {
             destino("productos", "/productos", "Servicios"),
             // Dónde presta sus servicios, dónde va a llegar y dónde no: lo consulta el asistente.
             destino("cobertura", "/cobertura", "Cobertura"),
+            // Las rebajas que ofrece el asistente cuando un suscriptor pide la baja.
+            destino("retencion", "/retencion", "Retención"),
             preguntas,
             destino("recomendaciones", "/recomendaciones", "Recomendaciones"),
           ],
@@ -267,7 +271,13 @@ function todasLasSecciones(user: Usuario): Seccion[] {
     icono: ICONOS.soporte,
     fijo: true,
     // Quien vende lo tiene en Resultados.
-    destinos: [destino("soporte", "/soporte", "Tickets"), ...(vende ? [] : [rendimiento])],
+    destinos: [
+      // Los tipos de ticket: qué problemas atiende Soporte y qué pide para cada uno.
+      destino("soporte", "/soporte", "Problemas comunes"),
+      // Los tickets que abrió Soporte, con su estado y un enlace al chat.
+      destino("tickets", "/soporte/tickets", "Tickets activos"),
+      ...(vende ? [] : [rendimiento]),
+    ],
   };
   const trabajo: Seccion = [
     ...(tiene(user, "agenda") || user.asistentes.length === 0 ? agenda : []),

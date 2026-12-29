@@ -61,6 +61,8 @@ export type DepsGrafoVentas = {
   seguimientos?: DepsCatalogo['seguimientos'] & DepsContextoVentas['seguimientos'];
   /** Suscripciones de los clientes. Sin él (evals), el que quiere una pasa al equipo. */
   suscripciones?: DepsCatalogo['suscripciones'] & DepsContextoVentas['suscripciones'];
+  /** Retención de suscripciones. Sin él (evals), se dan de baja sin ofertas. */
+  retencion?: DepsCatalogo['retencion'] & DepsContextoVentas['retencion'];
 };
 
 /**

@@ -20,6 +20,8 @@ export type ContextoSoporte = {
   abiertos: Ticket[];
   /** Las de este cliente que todavía pueden cobrar. */
   suscripciones: SuscripcionConCobros[];
+  /** La cuenta negocia antes de dar de baja y el cliente tiene alguna activa: se ofrecen las de retención. */
+  retencionActiva?: boolean;
 };
 
 export const EstadoSoporte = new StateSchema({
