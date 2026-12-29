@@ -15,11 +15,13 @@ import { PLANTILLA_VERSION, construirConfiguracion } from './agent-template.js';
 import { PLANTILLA_VENTAS_VERSION, construirConfiguracionVentas } from './agent-template-ventas.js';
 import { construirDescripcion, construirDescripcionVentas } from './agents.service.js';
 import type { GenerateAgentDto, TipoEventoDto } from './agents.types.js';
+import { rubroDe } from './rubro.rules.js';
 import { leerGrupal } from './turnos-grupales.js';
 
 export type FilaAgente = Pick<
   Agent,
   | 'tipoAsistente'
+  | 'rubro'
   | 'tipoTitular'
   | 'nombreTitular'
   | 'tipoUso'
@@ -79,13 +81,14 @@ export function configuracionVigente(agent: FilaAgente): Regeneracion {
   if (!nombreTitular || !nombreBot) return { ok: false, motivo: 'sin nombre del titular o del asistente' };
 
   if (tipoAsistenteDe(agent) === 'ventas') {
-    const config = construirConfiguracionVentas({ nombreTitular, nombreBot });
+    const rubro = rubroDe(agent);
+    const config = construirConfiguracionVentas({ nombreTitular, nombreBot, rubro });
     return {
       ok: true,
       data: {
         systemPrompt: config.systemPrompt,
         allowedActions: config.allowedActions,
-        descripcion: construirDescripcionVentas(nombreTitular, nombreBot),
+        descripcion: construirDescripcionVentas(nombreTitular, nombreBot, rubro),
         model: null,
         templateVersion: PLANTILLA_VENTAS_VERSION,
       },

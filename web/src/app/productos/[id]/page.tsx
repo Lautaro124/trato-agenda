@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { EditorProducto } from "@/components/productos/EditorProducto";
 import { MarcoDeProducto } from "@/components/productos/MarcoDeProducto";
 import { ErrorDeApi, obtenerProducto, type Producto } from "@/lib/productos";
+import { vendeServicios } from "@/lib/rubro";
+import { useSession } from "@/lib/session";
 
 type Carga = { estado: "cargando" } | { estado: "listo"; producto: Producto } | { estado: "error"; mensaje: string };
 
@@ -21,6 +23,7 @@ export default function EditarProductoPage() {
 function Edicion() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const { user } = useSession();
   const [carga, setCarga] = useState<Carga>({ estado: "cargando" });
 
   useEffect(() => {
@@ -60,5 +63,7 @@ function Edicion() {
   }
 
   const volver = () => router.push("/productos");
-  return <EditorProducto producto={carga.producto} onCerrar={volver} onGuardado={volver} />;
+  return (
+    <EditorProducto producto={carga.producto} servicios={vendeServicios(user)} onCerrar={volver} onGuardado={volver} />
+  );
 }

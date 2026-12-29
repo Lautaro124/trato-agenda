@@ -24,6 +24,7 @@ function servicioConDatos(altasPendientes: { id: string }[] = []) {
       deleteMany: vi.fn().mockResolvedValue({ count: altasPendientes.length }),
     },
     venta: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    suscripcionCliente: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     notificacion: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     $executeRaw: vi.fn().mockResolvedValue(0),
   } as unknown as PrismaService;

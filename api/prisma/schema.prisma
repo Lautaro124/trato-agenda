@@ -68,6 +68,13 @@ model User {
   /// emails de la cuenta (códigos de acceso, avisos de seguridad).
   novedadesBajaAt DateTime?
 
+  /// Qué avisos de la campanita le llegan además por email (se elige en
+  /// Configuración). Qué entra en cada uno: AVISOS_POR_EMAIL, en
+  /// src/notificaciones/avisos.ts. "Negocio" es stock y cuenta.
+  emailVentas   Boolean @default(true)
+  emailClientes Boolean @default(true)
+  emailNegocio  Boolean @default(false)
+
   /// Plantillas de WhatsApp de Trato (ids de PLANTILLAS_DE_TRATO) que la cuenta
   /// decidió no usar, o que reemplazó por una versión propia. No se mandan ni
   /// se activan hasta que vuelva a elegirlas.
@@ -92,6 +99,9 @@ model User {
   cuotasPromociones     CuotasPromocion[]
   imagenesProducto      ImagenProducto[]
   ventas                Venta[]
+  suscripcionesClientes SuscripcionCliente[]
+  retencion             RetencionConfig?
+  intentosRetencion     IntentoRetencion[]
   cuentaMercadoPago     CuentaMercadoPago?
   notificaciones        Notificacion[]
   sugerencias           SugerenciaMejora[]
@@ -100,14 +110,20 @@ model User {
   etapasChat            EtapaChat[]
   interesProductos      InteresProducto[]
   preguntasChat         PreguntaChat[]
+  chatsSoporte          ChatSoporte[]
+  preguntasSoporte      PreguntaSoporte[]
   necesidadesChat       NecesidadChat[]
   gruposNecesidad       GrupoNecesidad[]
   configEnvios          ConfiguracionEnvios?
   zonasEnvio            ZonaEnvio[]
+  configCobertura       ConfiguracionCobertura?
+  lugaresCobertura      LugarCobertura[]
   consultasEnvio        ConsultaEnvioSinResolver[]
   anuncios              Anuncio[]
   mensajesRecibidos     MensajeRecibido[]
   configPreguntas       ConfiguracionPreguntas?
+  configSoporte         ConfiguracionSoporte?
+  tickets               Ticket[]
   imagenesPregunta      ImagenPregunta[]
   configRecomendaciones ConfiguracionRecomendaciones?
   etiquetasChat         EtiquetaChat[]
@@ -139,6 +155,21 @@ model Agent {
   /// atiende. Es el discriminador y no `tipoUso`: hay agentes guardados con
   /// `tipoUso: 'comercio'` que son bots de turnos y tienen que seguir siéndolo.
   tipoAsistente String @default("agenda")
+
+  /// Sólo ventas: "productos" | "servicios" — qué vende la cuenta. Es el mismo
+  /// asistente de ventas (catálogo, cobro y suscripciones); cambian los textos
+  /// del panel y del prompt, y servicios no tiene stock, envíos ni promociones.
+  /// Se elige en el onboarding y no cambia. Reglas en src/agents/rubro.rules.ts.
+  rubro String @default("productos")
+
+  /// Los asistentes prendidos en «Tus asistentes»: "agenda" | "ventas" | "soporte".
+  /// Atienden todos en el mismo número. Vacío = sólo el de `tipoAsistente`, que
+  /// es el principal (con el que se configuró la cuenta) y no cambia.
+  /// Reglas en src/agents/asistentes.rules.ts.
+  asistentes String[] @default([])
+
+  /// Cuál atiende cuando no queda claro qué necesita el cliente. Null = el principal.
+  asistentePorDefecto String?
 
   /// Ya no la escribe el usuario: la arma el backend con los campos de abajo
   /// (construirDescripcion en agents.service.ts) y es lo que ve el meta-agente.
@@ -245,10 +276,13 @@ model Conversation {
   enviosPlantilla  EnvioPlantilla[]
   seguimientos     SeguimientoVenta[]
   ventas           Venta[]
+  suscripciones    SuscripcionCliente[]
 
   etapaChat        EtapaChat?
+  chatSoporte      ChatSoporte?
   interesProductos InteresProducto[]
   etiquetas        EtiquetaDeChat[]
+  tickets          Ticket[]
 
   /// Cuándo se le avisó a este cliente que el vendedor no está disponible
   /// (LAU-37). Fuera del horario de atención se avisa una vez por cierre.
@@ -265,6 +299,13 @@ model Conversation {
   tomadaAt       DateTime?
   devueltaAt     DateTime?
   notaDevolucion String?
+
+  /// Con más de un asistente prendido: cuál sigue este chat y desde cuándo
+  /// (la última vez que atendió), y la respuesta de la pregunta filtro que lo
+  /// eligió ({ preguntaId, opcionId }). Reglas en src/conversation/derivacion.rules.ts.
+  asistente     String?
+  asistenteAt   DateTime?
+  filtroElegido Json?
 
   /// Cuándo el dueño marcó el trato de este chat como cancelado desde el
   /// panel. Vale mientras no haya un pedido más nuevo; reglas en
@@ -538,8 +579,10 @@ model Producto {
   embeddingHash String?
 
   itemsVenta ItemVenta[]
+  contratos  SuscripcionCliente[]
   intereses  InteresProducto[]
   preguntas  PreguntaChat[]
+  tickets     Ticket[]
   /// El descuento propio del producto (del formulario), si tiene.
   descuento  Descuento?
   /// Hasta MAX_IMAGENES_POR_PRODUCTO fotos; la de menor `orden` es la principal
@@ -550,6 +593,10 @@ model Producto {
   /// o { modo: "precios", planes: [{ cuotas, totalCentavos }] }; null = en un pago.
   /// Reglas en comercio/condiciones-pago.rules.ts.
   cuotas     Json?
+  /// Servicio por suscripción: { frecuencia: "mensual", cobros: 6 | null,
+  /// diasPrueba: 7 | null }, y `precioCentavos` es el de cada cobro. Null = pago
+  /// único. Reglas en comercio/suscripcion-producto.rules.ts.
+  suscripcion Json?
 
   /// Importación rápida (LAU-31): de dónde salió el producto, como clave
   /// estable ("ml:MLA123", "web:<hash>"). Con ella reimportar el mismo enlace
@@ -741,6 +788,10 @@ model Venta {
   /// producto, contexto }]. Misma retención que el nombre.
   notas      Json?
 
+  /// Un cobro de la suscripción de un cliente: la venta nace pagada, una por cobro aprobado.
+  suscripcionClienteId String?
+  suscripcionCliente   SuscripcionCliente? @relation(fields: [suscripcionClienteId], references: [id], onDelete: SetNull)
+
   items     ItemVenta[]
   eventos   EventoVenta[]
   avisoPago AvisoPago?
@@ -752,6 +803,129 @@ model Venta {
   @@index([estado, reservaVenceAt])
   @@index([conversationId])
   @@index([userId, atencion])
+  @@index([suscripcionClienteId])
+}
+
+/// La suscripción que un cliente contrató por el chat: un producto con
+/// `suscripcion` que Mercado Pago le cobra solo, con el token del comercio. No
+/// es `Subscription`, que es lo que el comercio le paga a Trato. Cada cobro
+/// aprobado es una `Venta`. Reglas en comercio/suscripciones-clientes.rules.ts.
+model SuscripcionCliente {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// El chat donde la contrató. Null si se borró.
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  /// El producto y sus condiciones, copiados al contratar: si el dueño los
+  /// cambia después, lo que Mercado Pago cobra sigue siendo esto.
+  productoId     String?
+  producto       Producto? @relation(fields: [productoId], references: [id], onDelete: SetNull)
+  codigo         String
+  nombreProducto String
+  precioCentavos Int
+  moneda         String    @default("ARS")
+  /// Una de FRECUENCIAS_SUSCRIPCION.
+  frecuencia     String
+  /// Cuántos cobros son en total; null = hasta que se cancele.
+  cobros         Int?
+  diasPrueba     Int?
+
+  /// Datos del cliente: se borran a los 12 meses de terminada (retention.rules.ts).
+  nombreCliente   String?
+  telefonoCliente String?
+  /// Mercado Pago lo exige para crear la suscripción: es el de la cuenta con la que paga.
+  emailCliente    String?
+
+  /// "pendiente" | "activa" | "pausada" | "cancelada" | "terminada" (se hicieron todos los cobros)
+  estado          String    @default("pendiente")
+  /// "cliente" | "dueno" | "mercadopago" | "sistema" (el link venció sin usarse)
+  canceladaPor    String?
+  mpPreapprovalId String?   @unique
+  /// La cuenta de Mercado Pago que la cobra: con otra conectada no se puede leer ni cancelar.
+  mpUserId        String
+  linkPago        String?
+  proximoCobroAt  DateTime?
+  activadaAt      DateTime?
+  /// Cuándo se canceló o terminó.
+  finalizadaAt    DateTime?
+  /// La última vez que se miró en Mercado Pago (conciliacion.service.ts).
+  revisadaAt      DateTime?
+
+  /// Contratada desde el banco de pruebas del Home.
+  dePrueba Boolean @default(false)
+
+  ventas             Venta[]
+  intentosRetencion  IntentoRetencion[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([conversationId])
+  @@index([productoId])
+  @@index([estado, revisadaAt])
+}
+
+/// Cómo negocia el asistente cuando un cliente pide la baja de su suscripción
+/// (retencion.rules.ts). Sin fila, la retención está apagada.
+model RetencionConfig {
+  userId String @id
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  activa                Boolean @default(false)
+  /// Ningún escalón pasa de esto, aunque esté guardado con más.
+  topePorcentaje        Int     @default(50)
+  /// Cuántos cobros dura la rebaja, como mucho.
+  topeCobros            Int     @default(6)
+  /// Un cliente con una rebaja aceptada no recibe otra hasta pasado este plazo.
+  mesesEntreRetenciones Int     @default(12)
+  /// Cobros aprobados que tiene que llevar la suscripción para recibir ofertas.
+  cobrosMinimos         Int     @default(2)
+  /// Por motivo (MOTIVOS_RETENCION): { activo, escalones: [{ porcentaje, cobros }] }.
+  motivos               Json    @default("{}")
+
+  updatedAt DateTime @updatedAt
+}
+
+/// Un pedido de baja de una suscripción y lo que se negoció: qué escalón se
+/// ofreció y si el cliente se quedó con la rebaja o se fue.
+model IntentoRetencion {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  suscripcionClienteId String
+  suscripcionCliente   SuscripcionCliente @relation(fields: [suscripcionClienteId], references: [id], onDelete: Cascade)
+
+  /// Uno de MOTIVOS_RETENCION, o "sin_motivo" si se dio de baja sin ofertas.
+  motivo   String
+  /// 0 si no se le ofreció nada; si no, el último escalón ofrecido (1 a 3).
+  escalon  Int    @default(0)
+  /// "abierto" | "aplicando" | "aceptado" | "baja" | "sin_rebaja" (se quedó sin aceptar ninguna)
+  estado   String @default("abierto")
+  /// Lo ofrecido en el último escalón.
+  porcentaje Int?
+  cobros     Int?
+  /// El precio de lista y el rebajado al aceptar, para volver al de lista y para el rendimiento.
+  precioListaCentavos    Int
+  precioRebajadoCentavos Int?
+  /// Cobros aprobados que llevaba al aceptar: la rebaja termina cuando lleva éstos más `cobros`.
+  cobrosAlAceptar        Int?
+  aceptadoAt             DateTime?
+  /// Cuándo Mercado Pago volvió a cobrar el precio de lista.
+  restauradoAt           DateTime?
+  /// Si después de una rebaja terminada se dio de baja igual.
+  bajaDespuesAt          DateTime?
+  dePrueba               Boolean   @default(false)
+
+  createdAt DateTime  @default(now())
+  cerradoAt DateTime?
+
+  @@index([userId, createdAt])
+  @@index([suscripcionClienteId, estado])
 }
 
 /// El historial de un pedido: cada derivación y devolución, con quién lo hizo
@@ -838,7 +1012,8 @@ model Notificacion {
   /// "venta_pagada" | "pedido_manual" | "stock_bajo" | "stock_agotado" |
   /// "consulta_derivada" | "mercadopago_desconectado" | "whatsapp_desconectado" |
   /// "cupo_chats" | "aviso_pago_no_enviado" | "plantilla_no_entregada" |
-  /// "configurar_plantillas" | "recomendacion_activada"
+  /// "configurar_plantillas" | "recomendacion_activada" | "ticket_abierto" |
+  /// "suscripcion_cliente"
   tipo   String
   titulo String
   cuerpo String
@@ -1072,6 +1247,50 @@ model PreguntaChat {
   @@index([etapaChatId])
 }
 
+/// Un chat que atendió Soporte, para saber qué le preguntan. Va aparte de
+/// EtapaChat para no contar en la conversión de ventas. Se desliga de la
+/// conversación a los 12 meses, como EtapaChat.
+model ChatSoporte {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  conversationId String?       @unique
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  /// Último mensaje del cliente que atendió Soporte.
+  ultimaActividadAt DateTime  @default(now())
+  /// Cuándo se clasificaron sus preguntas; se reserva antes de llamar al modelo.
+  clasificadaAt     DateTime?
+
+  preguntas PreguntaSoporte[]
+  createdAt DateTime          @default(now())
+
+  @@index([userId, createdAt])
+  @@index([clasificadaAt, ultimaActividadAt])
+}
+
+/// Pregunta de un cliente a Soporte, clasificada por el modelo cuando el chat
+/// queda quieto. Reglas en performance/preguntas.rules.ts.
+model PreguntaSoporte {
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatSoporteId String
+  chatSoporte   ChatSoporte @relation(fields: [chatSoporteId], references: [id], onDelete: Cascade)
+
+  /// Saneada en código. Null pasados 90 días.
+  texto     String?
+  /// Clave de TEMAS_SOPORTE.
+  tema      String
+  /// Si el asistente la contestó con información concreta (inferencia del modelo).
+  resuelta  Boolean
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([chatSoporteId])
+}
+
 /// La necesidad principal que contó el cliente de un chat de ventas, detectada
 /// por el modelo cuando el chat compra o se estanca (recomendaciones
 /// aprendidas, fase 1). Una por chat. Reglas en
@@ -1234,6 +1453,42 @@ model ConsultaEnvioSinResolver {
   @@index([createdAt])
 }
 
+/// Cobertura de una cuenta de servicios: qué hace el asistente con los
+/// lugares que el dueño no marcó y desde cuándo llega a los "próximamente".
+/// Reglas en src/cobertura/cobertura.rules.ts.
+model ConfiguracionCobertura {
+  userId String @id
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "derivar" | "no_llega"
+  sinMarcar         String  @default("derivar")
+  /// Texto libre que el asistente dice de los "próximamente" ("marzo").
+  proximamenteDesde String?
+
+  updatedAt DateTime @updatedAt
+}
+
+/// Un lugar donde una cuenta de servicios atiende, va a atender o no llega.
+/// Mismo catálogo Georef que envíos; `clave` es única por cuenta.
+model LugarCobertura {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// "provincia" | "localidad" | "cp"
+  nivel       String
+  provinciaId String
+  localidadId String?
+  cp          String?
+  clave       String
+  /// "atiende" | "proximamente" | "no_llega"
+  estado      String
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, clave])
+}
+
 /// Un anuncio de Meta (Click-to-WhatsApp) desde el que escribieron clientes
 /// (LAU-103). WhatsApp lo manda en `contextInfo.externalAdReply` del primer
 /// mensaje: se guarda el id, el texto y la miniatura (sin descargar URLs). El
@@ -1326,6 +1581,51 @@ model ConfiguracionPreguntas {
   preguntas Json @default("[]")
 
   updatedAt DateTime @updatedAt
+}
+
+/// Los tipos de ticket del asistente de soporte, en orden: qué problemas
+/// atiende, sus casos comunes, qué se le pide al cliente y qué pasa al
+/// completarlo. Forma y reglas en soporte/soporte.rules.ts.
+model ConfiguracionSoporte {
+  userId String @id
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tipos Json @default("[]")
+
+  updatedAt DateTime @updatedAt
+}
+
+/// Un problema de un cliente que tomó el asistente de soporte. Tiene datos del
+/// cliente: se borra a los DIAS_RETENCION_DATOS_CLIENTE (retention.rules.ts).
+model Ticket {
+  id             String       @id @default(cuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  /// El tipo de ConfiguracionSoporte y su nombre al abrirlo: el dueño puede cambiarlo o borrarlo después.
+  tipoId     String
+  tipoNombre String
+  /// El producto del problema, si se pudo reconocer entre lo que compró o el catálogo.
+  productoId String?
+  producto   Producto? @relation(fields: [productoId], references: [id], onDelete: SetNull)
+  /// Qué pasa, en una línea, escrito por el asistente.
+  resumen    String
+  /// Lo que se le pidió al cliente: [{ etiqueta, valor }], foto de la etiqueta al abrirlo.
+  datos      Json      @default("[]")
+  /// "abierto" | "resuelto"
+  estado     String    @default("abierto")
+  resueltoAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, estado, createdAt])
+  @@index([userId, createdAt])
+  @@index([conversationId, estado])
+  @@index([createdAt])
+  @@index([productoId])
 }
 
 /// Imagen de una pregunta o de una opción (LAU-100). Se procesa igual que

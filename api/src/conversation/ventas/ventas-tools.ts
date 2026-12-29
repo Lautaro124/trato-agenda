@@ -7,11 +7,14 @@
 import { z } from 'zod';
 import { esAccionDeVentas, type AccionVentasId } from '../../agents/agent-catalog.js';
 import type { EsquemaHerramienta } from '../conversation-tools.js';
+import { ESQUEMA_ACEPTAR_RETENCION, ESQUEMA_OFRECER_RETENCION } from '../retencion-de-suscripcion.js';
+import { herramientaDelRubro } from '../../agents/rubro.rules.js';
 import {
   ESTADOS_REQUISITO,
   LARGOS_RECOMENDACION,
   MAX_REGLAS_POR_CONSULTA,
 } from '../../comercio/recomendaciones.rules.js';
+import { LARGOS_PREGUNTA } from '../../comercio/preguntas-pedido.rules.js';
 import { LARGO_MAX_MENSAJE } from '../../seguimientos/seguimiento.rules.js';
 
 export const esquemaBuscarProductos = z.object({
@@ -178,10 +181,14 @@ export const ESQUEMAS_VENTAS: Record<AccionVentasId, EsquemaHerramienta> = {
     name: 'derivar_consulta',
     description:
       'Le pasa al equipo del negocio una consulta que vos no podés responder (un producto que no está en el ' +
-      'catálogo, envíos, formas de pago, un reclamo). Después decile al cliente que en un rato le escribimos por ' +
+      'catálogo, envíos, formas de pago, un reclamo) o la suscripción que quiere contratar, si no se la podés cobrar vos. Después decile al cliente que en un rato le escribimos por ' +
       'este chat. No la uses para cosas que no tienen que ver con el negocio: esas se rechazan.',
     schema: z.object({
       resumen: z.string().describe('Qué necesita el cliente, en una o dos frases, sin datos que no te dio.'),
+      suscripcionId: z
+        .string()
+        .optional()
+        .describe('Sólo si el cliente ya eligió contratar una suscripción: su id [producto …] de una búsqueda de esta charla.'),
     }),
   },
   cancelar_pedido: {
@@ -282,6 +289,40 @@ export const ESQUEMA_ENVIO: EsquemaHerramienta = {
 };
 
 /**
+ * Cobertura de las cuentas de servicios: si el negocio presta servicios en
+ * un lugar. La ve el modelo sólo si la cuenta marcó algún lugar
+ * (ContextoVentas.coberturaActiva); la respuesta sale del resolvedor
+ * (cobertura.rules.ts), nunca del modelo.
+ */
+export const HERRAMIENTA_COBERTURA = 'consultar_cobertura';
+
+export const esquemaConsultarCobertura = z.object({
+  provincia: esquemaConsultarEnvio.shape.provincia,
+  localidad: z
+    .string()
+    .max(LARGO_MAX_UBICACION)
+    .optional()
+    .describe('La localidad, ciudad o barrio que dijo el cliente, tal cual ("Palermo", "Villa María"). Sólo si lo dijo.'),
+  codigoPostal: esquemaConsultarEnvio.shape.codigoPostal,
+});
+
+export const ESQUEMA_COBERTURA: EsquemaHerramienta = {
+  name: HERRAMIENTA_COBERTURA,
+  description:
+    'Devuelve si el negocio presta sus servicios en un lugar, con la cobertura que cargó el dueño: atiende, ' +
+    'próximamente o no llega. Usala SIEMPRE que el cliente pregunte si llegan, trabajan o atienden en su zona, o ' +
+    'antes de agendar o vender un servicio a domicilio si dijo dónde, con lo que te dijo de la ubicación ' +
+    '(provincia, localidad o barrio y/o código postal). Si dice que falta un dato, preguntáselo y volvé a ' +
+    'llamarla. Nunca afirmes ni niegues la cobertura vos.',
+  schema: esquemaConsultarCobertura,
+};
+
+/** Lo que el prompt le dice al modelo cuando la cuenta cargó su cobertura. */
+export const BLOQUE_COBERTURA =
+  'Cobertura: el negocio cargó dónde presta sus servicios. Si el cliente pregunta si llegan a su zona, o dice ' +
+  'dónde necesita el servicio, respondé sólo con lo que devuelve consultar_cobertura en este mismo mensaje.';
+
+/**
  * Preguntas del pedido con imágenes (LAU-100): como la de envíos, no es una
  * acción del catálogo del agente; la ve el modelo sólo si alguna pregunta de
  * la cuenta tiene imágenes (ContextoVentas.preguntasConImagenes).
@@ -303,6 +344,37 @@ export const ESQUEMA_IMAGENES_PREGUNTA: EsquemaHerramienta = {
     'puede elegir (sólo las de lo que eligió antes, si depende de otra). Usala al hacer una pregunta que "tiene ' +
     'imágenes"; después hacé la pregunta con sus opciones en texto.',
   schema: esquemaEnviarImagenesPregunta,
+};
+
+/**
+ * Lo que el comercio definió para cada respuesta de una pregunta (qué se
+ * contesta y qué pasa después). La ve el modelo sólo si alguna lo tiene
+ * (ContextoVentas.preguntasConReaccion); el modelo dice qué contestó el
+ * cliente y el código resuelve el resto.
+ */
+export const HERRAMIENTA_RESPUESTA = 'registrar_respuesta';
+
+export const esquemaRegistrarRespuesta = z.object({
+  preguntaId: z.string().max(40).describe('El id [pregunta …] que contestó el cliente.'),
+  respuesta: z
+    .string()
+    .min(1)
+    .max(LARGOS_PREGUNTA.respuesta)
+    .describe('La opción que eligió, tal cual figura en la pregunta. En una de respuesta libre, lo que dijo.'),
+  segun: z
+    .string()
+    .max(LARGOS_PREGUNTA.opcion)
+    .optional()
+    .describe('Si la pregunta depende de otra: la opción que eligió el cliente en esa, tal cual. Si no, no la mandes.'),
+});
+
+export const ESQUEMA_RESPUESTA: EsquemaHerramienta = {
+  name: HERRAMIENTA_RESPUESTA,
+  description:
+    'Avisa que el cliente contestó una pregunta que dice "llamá registrar_respuesta" y devuelve qué definió el comercio ' +
+    'para esa respuesta: qué contestarle y qué hacer después. Usala apenas la conteste, antes de escribirle, y seguí lo ' +
+    'que te devuelva. No la uses si el cliente todavía no contestó ni para adivinar una respuesta.',
+  schema: esquemaRegistrarRespuesta,
 };
 
 /**
@@ -408,6 +480,33 @@ const ACCIONES_CON_LA_BUSQUEDA: AccionVentasId[] = [
   'enviar_imagen_producto',
 ];
 
+/** Contratar y dar de baja una suscripción: dependen de Mercado Pago y de lo que tenga el cliente, no de `allowedActions`. */
+export const HERRAMIENTA_CONTRATAR = 'contratar_suscripcion';
+export const HERRAMIENTA_BAJA = 'cancelar_suscripcion';
+
+export const ESQUEMA_CONTRATAR: EsquemaHerramienta = {
+  name: HERRAMIENTA_CONTRATAR,
+  description:
+    'Arma el link de Mercado Pago para que el cliente contrate una suscripción. Usala cuando ya eligió cuál quiere y ' +
+    'te dio su nombre y el email de su cuenta de Mercado Pago. No la uses para productos de pago único: esos van en crear_pedido.',
+  schema: z.object({
+    suscripcionId: z.string().describe('El id [producto …] de la suscripción, de una búsqueda de esta charla.'),
+    nombreCliente: z.string().describe('El nombre de quien la contrata, como te lo dijo.'),
+    email: z.string().describe('El email de su cuenta de Mercado Pago, tal cual lo escribió en el chat. Si no lo dio, pedíselo: no lo inventes.'),
+  }),
+};
+
+export const ESQUEMA_BAJA = {
+  name: HERRAMIENTA_BAJA,
+  description:
+    'Da de baja una suscripción de este cliente: Mercado Pago no le cobra más. No tiene vuelta atrás. Sólo si lo pide ' +
+    'él, y después de que te confirme cuál.',
+  schema: z.object({
+    suscripcionId: z.string().describe('El id [suscripcion …] que figura en las suscripciones de este cliente.'),
+    confirmada: z.boolean().describe('true sólo si le preguntaste si está seguro y te dijo que sí.'),
+  }),
+} satisfies EsquemaHerramienta;
+
 /**
  * Las acciones de ventas que tiene un agente. `ver_catalogo`, `ver_descuentos`,
  * `ver_formas_de_pago` y `enviar_imagen_producto` llegaron después de que se crearan los primeros
@@ -426,8 +525,9 @@ export function accionesDeVentas(allowedActions: string[]): AccionVentasId[] {
 /**
  * Herramientas visibles para un agente de ventas: las habilitadas, la de
  * envíos si el módulo está activo, la de imágenes de preguntas si hay, la de
+ * respuestas si alguna tiene algo definido, la de
  * recomendaciones si hay alguna activa, las de seguimiento si la cuenta lo
- * activó, y las
+ * activó, las de suscripciones si las puede cobrar o el cliente tiene alguna, y las
  * del dueño si corresponde.
  */
 export function herramientasDeVentas(
@@ -437,16 +537,30 @@ export function herramientasDeVentas(
 ): EsquemaHerramienta[] {
   // El contexto llega tipado como el común de los grafos; el de ventas trae `enviosActivo`.
   const enviosActivo = (contexto as { enviosActivo?: unknown } | undefined)?.enviosActivo === true;
+  const coberturaActiva = (contexto as { coberturaActiva?: unknown } | undefined)?.coberturaActiva === true;
   const conImagenes = (contexto as { preguntasConImagenes?: unknown } | undefined)?.preguntasConImagenes === true;
+  const conReacciones = (contexto as { preguntasConReaccion?: unknown } | undefined)?.preguntasConReaccion === true;
   const conRecomendaciones = (contexto as { recomendacionesActivas?: unknown } | undefined)?.recomendacionesActivas === true;
   const conSeguimiento = (contexto as { seguimientoActivo?: unknown } | undefined)?.seguimientoActivo === true;
+  const { cobraSuscripciones, suscripcionesDelChat, retencionActiva } = (contexto ?? {}) as {
+    cobraSuscripciones?: unknown;
+    suscripcionesDelChat?: unknown;
+    retencionActiva?: unknown;
+  };
   const vende = accionesDeVentas(allowedActions).includes('crear_pedido');
+  // Una cuenta de servicios no tiene descuentos, cuotas, envíos ni stock (rubro.rules.ts).
+  const agent = (contexto as { agent?: { rubro?: string | null } } | undefined)?.agent;
   return [
     ...accionesDeVentas(allowedActions).map((id) => ESQUEMAS_VENTAS[id]),
     ...(enviosActivo ? [ESQUEMA_ENVIO] : []),
+    ...(coberturaActiva ? [ESQUEMA_COBERTURA] : []),
     ...(conImagenes && vende ? [ESQUEMA_IMAGENES_PREGUNTA] : []),
+    ...(conReacciones ? [ESQUEMA_RESPUESTA] : []),
     ...(conRecomendaciones ? [ESQUEMA_RECOMENDACION] : []),
     ...(conSeguimiento ? [ESQUEMA_SEGUIMIENTO, ESQUEMA_CANCELAR_SEGUIMIENTO] : []),
+    ...(cobraSuscripciones === true ? [ESQUEMA_CONTRATAR] : []),
+    ...(Array.isArray(suscripcionesDelChat) && suscripcionesDelChat.length > 0 ? [ESQUEMA_BAJA] : []),
+    ...(retencionActiva === true ? [ESQUEMA_OFRECER_RETENCION, ESQUEMA_ACEPTAR_RETENCION] : []),
     ...(esPropietario ? Object.values(ESQUEMAS_PROPIETARIO_VENTAS) : []),
-  ];
+  ].filter((esquema) => herramientaDelRubro(agent, esquema.name));
 }

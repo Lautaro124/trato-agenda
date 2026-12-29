@@ -6,7 +6,7 @@ import { SetMetadata } from '@nestjs/common';
  * y el panel de admin) es sólo del dueño. La copia de la web vive en
  * web/src/lib/equipo.ts: mantenerlas sincronizadas.
  */
-export const SECCIONES = ['chats', 'agenda', 'ventas', 'rendimiento', 'catalogo', 'asistente'] as const;
+export const SECCIONES = ['chats', 'agenda', 'ventas', 'rendimiento', 'catalogo', 'soporte', 'asistente'] as const;
 export type SeccionEquipo = (typeof SECCIONES)[number];
 
 /** "ver" deja leer; "editar" además deja cambiar. Una sección ausente es sin acceso. */
@@ -28,16 +28,17 @@ export const ROLES = {
       ventas: 'editar',
       rendimiento: 'editar',
       catalogo: 'editar',
+      soporte: 'editar',
       asistente: 'editar',
     },
   },
   ventas: {
     nombre: 'Ventas',
-    permisos: { chats: 'editar', agenda: 'editar', ventas: 'editar', rendimiento: 'ver', catalogo: 'ver' },
+    permisos: { chats: 'editar', agenda: 'editar', ventas: 'editar', rendimiento: 'ver', catalogo: 'ver', soporte: 'ver' },
   },
   atencion: {
     nombre: 'Atención',
-    permisos: { chats: 'editar', agenda: 'editar', ventas: 'ver', catalogo: 'ver' },
+    permisos: { chats: 'editar', agenda: 'editar', ventas: 'ver', catalogo: 'ver', soporte: 'editar' },
   },
 } as const satisfies Record<string, { nombre: string; permisos: Permisos }>;
 

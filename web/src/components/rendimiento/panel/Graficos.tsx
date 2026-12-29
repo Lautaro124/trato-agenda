@@ -3,7 +3,7 @@
 import { useId } from "react";
 import { cn } from "@/lib/cn";
 import { ETIQUETA_ETAPA, type ProductoPerformance } from "@/lib/performance";
-import { formatear, type Cambio, type Formato, type Item, type Punto } from "@/lib/panel-rendimiento";
+import { formatear, type Cambio, type FilaTickets, type Formato, type Item, type Punto } from "@/lib/panel-rendimiento";
 
 /**
  * Los gráficos del panel de rendimiento. El período actual va en coral y la
@@ -29,8 +29,8 @@ const PALETA = [
 type Comunes = { formato: Formato; moneda: string };
 
 const TONO: Record<Cambio["tono"], string> = {
-  sube: "bg-success-subtle text-success-text",
-  baja: "bg-danger-subtle text-danger-text",
+  mejor: "bg-success-subtle text-success-text",
+  peor: "bg-danger-subtle text-danger-text",
   igual: "bg-sunken text-ink-secondary",
   nuevo: "bg-[var(--color-semantic-info-subtle)] text-[var(--color-semantic-info-text)]",
 };
@@ -460,6 +460,49 @@ export function BarrasProductos({ titulo, productos, moneda }: Readonly<{ titulo
       formato="monto"
       moneda={moneda}
     />
+  );
+}
+
+// --- Tickets de soporte --------------------------------------------------------------------
+
+export function TablaTickets({
+  titulo,
+  columnas,
+  filas,
+  antes,
+}: Readonly<{ titulo: string; columnas: [string, string, string, string]; filas: FilaTickets[]; antes: Map<string, number> | null }>) {
+  return (
+    <div className="relative overflow-x-auto">
+      <table className="w-full text-[13.5px] sm:min-w-[480px]">
+        <caption className="sr-only">{titulo}</caption>
+        <thead>
+          <tr className="border-b border-line bg-page text-left text-xs text-ink-secondary">
+            <th scope="col" className="px-2.5 py-2 font-semibold">{columnas[0]}</th>
+            <th scope="col" className="px-2.5 py-2 text-right font-semibold">{columnas[1]}</th>
+            {antes && <th scope="col" className="px-2.5 py-2 text-right font-semibold">Antes</th>}
+            <th scope="col" className="px-2.5 py-2 text-right font-semibold">{columnas[2]}</th>
+            <th scope="col" className="hidden px-2.5 py-2 font-semibold sm:table-cell">{columnas[3]}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {filas.map((f) => (
+            <tr key={f.clave} className="border-b border-line last:border-b-0">
+              <th scope="row" className="max-w-[16rem] px-2.5 py-2 text-left font-semibold text-ink" title={f.nombre}>
+                <span className="block sm:truncate">{f.nombre}</span>
+                {/* En el celular la última columna no entra: va debajo del nombre. */}
+                <span className="mt-0.5 block text-xs font-normal text-ink-secondary sm:hidden">
+                  {columnas[3]}: {f.detalle}
+                </span>
+              </th>
+              <td className="px-2.5 py-2 text-right font-bold tabular-nums">{f.cantidad}</td>
+              {antes && <td className="px-2.5 py-2 text-right text-ink-secondary tabular-nums">{antes.get(f.clave) ?? 0}</td>}
+              <td className="px-2.5 py-2 text-right tabular-nums">{f.sinResolver}</td>
+              <td className="hidden px-2.5 py-2 text-ink-secondary sm:table-cell">{f.detalle}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

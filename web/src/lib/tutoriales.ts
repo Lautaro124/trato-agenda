@@ -1,3 +1,4 @@
+import { tiene } from "./asistentes";
 import type { Usuario } from "./session";
 
 /** Copia de TUTORIALES en api/src/auth/tutoriales.ts: mantenerlas sincronizadas. */
@@ -37,7 +38,7 @@ const CHAT_DE_PRUEBA: Paso = {
 };
 
 function pasosInicio(user: Usuario): Paso[] {
-  const ventas = user.tipoAsistente === "ventas";
+  const ventas = tiene(user, "ventas");
   return [
     {
       titulo: "Te damos la bienvenida a Trato",
@@ -172,8 +173,8 @@ const PASOS: Record<Exclude<ClaveTutorial, "inicio">, Paso[]> = {
   ],
   rendimiento: [
     {
-      titulo: "Cómo les va a tus productos",
-      texto: "Cuántos chats llegan a pedir y a pagar, en qué etapa se quedan los que no compran y qué preguntan.",
+      titulo: "Cómo le va a tu negocio",
+      texto: "Cuántos chats llegan a pedir y a pagar, en qué etapa se quedan los que no compran y qué preguntan. Con Soporte, también qué problemas tienen y cuánto tardás en resolverlos.",
     },
     {
       objetivo: "filtros-rendimiento",

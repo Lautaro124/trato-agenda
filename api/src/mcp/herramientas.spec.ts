@@ -37,7 +37,7 @@ const PRODUCTO = {
 };
 
 const CONEXION = 'conexion-1';
-const ACCESO: AccesoMcp = { userId: USUARIO, conexionId: CONEXION, scopes: ['catalogo'] };
+const ACCESO: AccesoMcp = { userId: USUARIO, conexionId: CONEXION, scopes: ['catalogo'], asistentes: ['ventas', 'soporte'] };
 
 const PROMO = {
   id: 'd1',
@@ -110,6 +110,28 @@ const REGLA = {
   excepciones: [],
 };
 
+const TIPO = {
+  id: 'fallas',
+  nombre: 'Llegó dañado',
+  ambitos: ['productos'],
+  casos: [{ dice: 'No prende', responde: 'Probá otro enchufe.' }],
+  datos: ['pedido', 'foto'],
+  otros: ['Número de serie'],
+  alCompletar: 'pasar',
+};
+
+function panel(activos: string[], porDefecto = 'ventas', respuestas: string[] = []) {
+  return {
+    asistentes: ['ventas', 'soporte', 'agenda'].map((id) => ({
+      id,
+      activo: activos.includes(id),
+      falta: null,
+      respuestas: id === 'soporte' ? respuestas : [],
+    })),
+    porDefecto,
+  };
+}
+
 const ANUNCIO = {
   id: 'a1',
   sourceId: '120200000000',
@@ -122,6 +144,14 @@ const ANUNCIO = {
   producto: { id: 'p1', nombre: 'Taza de cerámica', activo: true },
   chats: 0,
   ultimoChatAt: null,
+};
+
+const AGENTE = {
+  tipoAsistente: 'ventas',
+  nombreTitular: 'Mates',
+  nombreBot: 'Nina',
+  mensajes: { saludo: { modo: 'propio', texto: 'Hola' } },
+  local: { tieneLocal: true, direccion: 'Mitre 100', horarios: [], retiroEnLocal: true, contacto: { instagram: 'mates', email: 'hola@mates.test' } },
 };
 
 function dependencias() {
@@ -171,6 +201,20 @@ function dependencias() {
   const preguntas = {
     obtener: vi.fn(async () => [TELA, COLOR]),
     guardar: vi.fn(async (_userId: string, lista: unknown) => lista),
+    etiquetas: vi.fn(async () => [{ id: 'e1', nombre: 'Mayorista', descripcion: null }]),
+  };
+  const soporte = {
+    tipos: vi.fn(async () => [TIPO]),
+    guardarTipos: vi.fn(async (_userId: string, tipos: unknown) => tipos),
+  };
+  const asistentes = {
+    panel: vi.fn(async () => panel(['ventas', 'soporte'])),
+    guardar: vi.fn(async (_userId: string, activos: string[], porDefecto: string | null) => panel(activos, porDefecto ?? 'ventas')),
+  };
+  const agentes = {
+    findByUserId: vi.fn(async (): Promise<unknown> => AGENTE),
+    actualizarPerfil: vi.fn(async () => AGENTE),
+    actualizarMensajes: vi.fn(async () => AGENTE),
   };
   const recomendaciones = {
     obtener: vi.fn(async () => ({ recomendaciones: [REGLA], propiedades: [], sinCoincidencia: 'catalogo' })),
@@ -194,6 +238,9 @@ function dependencias() {
     preguntas,
     recomendaciones,
     anuncios,
+    soporte,
+    asistentes,
+    agentes,
     descargarFoto,
   } as unknown as DependenciasHerramientas;
   return {
@@ -208,6 +255,9 @@ function dependencias() {
     preguntas,
     recomendaciones,
     anuncios,
+    soporte,
+    asistentes,
+    agentes,
     descargarFoto,
   };
 }
@@ -282,6 +332,29 @@ describe('herramientas del MCP', () => {
     expect(JSON.parse(respuesta.result!.content![0].text)).toMatchObject({ codigo: 'TZ-1', precio: 4500.5 });
     expect(productos.crear).toHaveBeenCalledTimes(1);
     expect(productos.crear).toHaveBeenCalledWith(USUARIO, expect.objectContaining({ precioCentavos: 450_050 }));
+  });
+
+  it('una suscripción se crea con su frecuencia, y pasar una de pago único le saca el stock pero no la moneda', async () => {
+    const { deps, productos } = dependencias();
+    const llamar = cliente(deps);
+    await llamar('tools/call', {
+      name: 'crear_producto',
+      arguments: { codigo: 'CLUB', nombre: 'Club del mate', precio: 9000, suscripcion: { frecuencia: 'mensual', dias_prueba: 7 } },
+    });
+    expect(productos.crear).toHaveBeenCalledWith(
+      USUARIO,
+      expect.objectContaining({ precioCentavos: 900_000, suscripcion: { frecuencia: 'mensual', cobros: null, diasPrueba: 7 } }),
+    );
+    productos.obtener.mockResolvedValue({ ...PRODUCTO, moneda: 'USD', stockMinimo: 1 as never });
+    await llamar('tools/call', { name: 'editar_producto', arguments: { id: 'p1', suscripcion: { frecuencia: 'anual' } } });
+    expect(productos.actualizar).toHaveBeenCalledWith(
+      USUARIO,
+      'p1',
+      expect.objectContaining({ stock: null, stockMinimo: null, moneda: 'USD', suscripcion: { frecuencia: 'anual', cobros: null, diasPrueba: null } }),
+    );
+    const invalida = await llamar('tools/call', { name: 'editar_producto', arguments: { id: 'p1', suscripcion: { frecuencia: 'diaria' } } });
+    expect(invalida.result?.isError ?? invalida.error).toBeTruthy();
+    expect(productos.actualizar).toHaveBeenCalledTimes(1);
   });
 
   it('un producto dado de baja no se edita', async () => {
@@ -384,6 +457,35 @@ describe('envíos, preguntas, recomendaciones y anuncios', () => {
     expect(lista[0].opciones[1].id).toEqual(expect.any(String));
   });
 
+  it('editar una pregunta conserva el momento y lo que pasa con cada opción, y puede cambiarlos', async () => {
+    const reaccion = { respuesta: null, accion: { tipo: 'etiqueta', etiquetaId: 'e1' } };
+    const { deps, preguntas } = dependencias();
+    preguntas.obtener.mockResolvedValue([
+      { ...TELA, momento: 'producto', opciones: [
+        { ...TELA.opciones[0], reaccion },
+        { ...TELA.opciones[1], reaccion: { respuesta: { tipo: 'asistente', intencion: 'Contarle', imagenId: 'img-r' }, accion: { tipo: 'seguir' } } },
+      ] },
+    ] as never);
+    await cliente(deps)('tools/call', {
+      name: 'editar_pregunta',
+      arguments: {
+        id: 'q1',
+        opciones: [
+          { id: 'lino', texto: 'Lino fino' },
+          { id: 'pana', texto: 'Pana', al_contestar: { texto_fijo: 'Es la más suave.', despues: { tipo: 'productos', categoria: 'Sillones' } } },
+        ],
+      },
+    });
+    const [, lista] = preguntas.guardar.mock.calls[0] as unknown as [string, Array<Record<string, unknown>>];
+    expect(lista[0]).toMatchObject({
+      momento: 'producto',
+      opciones: [
+        { texto: 'Lino fino', reaccion },
+        { reaccion: { respuesta: { tipo: 'fija', texto: 'Es la más suave.', imagenId: 'img-r' }, accion: { tipo: 'productos', categoria: 'Sillones' } } },
+      ],
+    });
+  });
+
   it('una pregunta nueva va en la posición pedida', async () => {
     const { deps, preguntas } = dependencias();
     await cliente(deps)('tools/call', { name: 'crear_pregunta', arguments: { texto: '¿Talle?', tipo: 'texto', posicion: 1 } });
@@ -449,6 +551,177 @@ describe('envíos, preguntas, recomendaciones y anuncios', () => {
       arguments: { anuncio: 'https://www.facebook.com/ads/library/?id=120200000001', producto_id: 'p1', nombre: 'Tazas' },
     });
     expect(anuncios.crear).toHaveBeenCalledWith(USUARIO, 'https://www.facebook.com/ads/library/?id=120200000001', 'p1', 'Tazas');
+  });
+});
+
+/** El JSON que devolvió una herramienta. */
+function datosDe(respuesta: Respuesta): Record<string, unknown> {
+  return JSON.parse(respuesta.result!.content![0].text) as Record<string, unknown>;
+}
+
+describe('soporte', () => {
+  it('ver_soporte muestra la configuración y avisa si ninguna respuesta lo elige', async () => {
+    const { deps, asistentes } = dependencias();
+    const llamar = cliente(deps);
+    const visto = datosDe(await llamar('tools/call', { name: 'ver_soporte', arguments: {} }));
+    expect(visto).toMatchObject({
+      prendido: true,
+      atiende_por_defecto: 'ventas',
+      tipos_de_ticket: [{ id: 'fallas', otros_datos: ['Número de serie'], al_completar: 'pasar' }],
+    });
+    expect(visto.avisos).toHaveLength(1);
+    asistentes.panel.mockResolvedValue(panel(['ventas', 'soporte'], 'ventas', ['Tengo un problema']));
+    expect(datosDe(await llamar('tools/call', { name: 'ver_soporte', arguments: {} })).avisos).toEqual([]);
+  });
+
+  it('prender y apagar Soporte no toca a los demás', async () => {
+    const { deps, asistentes } = dependencias();
+    const llamar = cliente(deps);
+    asistentes.panel.mockResolvedValue(panel(['ventas', 'agenda']));
+    await llamar('tools/call', { name: 'configurar_soporte', arguments: { prendido: true, por_defecto: true } });
+    expect(asistentes.guardar).toHaveBeenLastCalledWith(USUARIO, ['ventas', 'soporte', 'agenda'], 'soporte');
+    asistentes.panel.mockResolvedValue(panel(['ventas', 'soporte', 'agenda'], 'agenda'));
+    await llamar('tools/call', { name: 'configurar_soporte', arguments: { prendido: false } });
+    expect(asistentes.guardar).toHaveBeenLastCalledWith(USUARIO, ['ventas', 'agenda'], 'agenda');
+  });
+
+  it('apagado no puede atender por defecto', async () => {
+    const { deps, asistentes } = dependencias();
+    asistentes.panel.mockResolvedValue(panel(['ventas']));
+    const respuesta = await cliente(deps)('tools/call', { name: 'configurar_soporte', arguments: { por_defecto: true } });
+    expect(respuesta.result?.isError).toBe(true);
+    expect(asistentes.guardar).not.toHaveBeenCalled();
+  });
+
+  it('editar un tipo de ticket cambia sólo lo que se manda', async () => {
+    const { deps, soporte } = dependencias();
+    await cliente(deps)('tools/call', { name: 'editar_tipo_ticket', arguments: { id: 'fallas', datos: ['quePaso'] } });
+    expect(soporte.guardarTipos).toHaveBeenCalledWith(USUARIO, [{ ...TIPO, datos: ['quePaso'] }]);
+  });
+
+  it('el primer tipo se puede cargar antes de prender Soporte', async () => {
+    const { deps, soporte, asistentes } = dependencias();
+    soporte.tipos.mockResolvedValue([]);
+    asistentes.panel.mockResolvedValue(panel(['ventas']));
+    await cliente(deps)('tools/call', {
+      name: 'crear_tipo_ticket',
+      arguments: { nombre: 'No llegó', ambitos: ['productos'], datos: ['pedido'] },
+    });
+    expect(soporte.guardarTipos).toHaveBeenCalledWith(USUARIO, [expect.objectContaining({ nombre: 'No llegó' })]);
+  });
+
+  it('las herramientas dependen de los asistentes prendidos', async () => {
+    const { deps } = dependencias();
+    const nombres = async (asistentes: AccesoMcp['asistentes']) =>
+      ((await cliente(deps, { ...ACCESO, asistentes })('tools/list', {})).result?.tools ?? []).map((t) => t.name);
+    const solo = await nombres(['soporte']);
+    expect(solo).toEqual(expect.arrayContaining(['ver_soporte', 'editar_perfil_comercial', 'editar_saludo']));
+    expect(solo).not.toContain('ver_preguntas');
+    const conAgenda = await nombres(['soporte', 'agenda']);
+    expect(conAgenda).toContain('crear_pregunta');
+    expect(conAgenda).not.toContain('crear_producto');
+    expect(await nombres(['ventas'])).toEqual(expect.arrayContaining(['ver_soporte', 'crear_pregunta', 'crear_producto']));
+  });
+});
+
+describe('perfil comercial y saludo', () => {
+  const editar = (args: Record<string, unknown>) => ({ name: 'editar_perfil_comercial', arguments: args });
+
+  it('cambia sólo lo que se manda y conserva el resto del local y del contacto', async () => {
+    const { deps, agentes } = dependencias();
+    const respuesta = await cliente(deps)('tools/call', editar({ nombre_negocio: 'Mates del Sur', instagram: null, web: 'https://mates.example.com' }));
+    expect(respuesta.result?.isError, respuesta.result?.content?.[0].text).toBeFalsy();
+    expect(agentes.actualizarPerfil).toHaveBeenCalledWith(USUARIO, {
+      nombreTitular: 'Mates del Sur',
+      nombreBot: undefined,
+      local: expect.objectContaining({
+        tieneLocal: true,
+        direccion: 'Mitre 100',
+        retiroEnLocal: true,
+        contacto: { web: 'https://mates.example.com', email: 'hola@mates.test' },
+      }),
+    });
+  });
+
+  it('cambiar sólo el nombre no toca el local', async () => {
+    const { deps, agentes } = dependencias();
+    await cliente(deps)('tools/call', editar({ nombre_asistente: 'Tati' }));
+    expect(agentes.actualizarPerfil).toHaveBeenCalledWith(USUARIO, { nombreTitular: undefined, nombreBot: 'Tati', local: undefined });
+  });
+
+  it('sin saber si tiene local, o con datos del otro asistente, no guarda', async () => {
+    const { deps, agentes } = dependencias();
+    const llamar = cliente(deps);
+    const textoDe = async (args: Record<string, unknown>) => (await llamar('tools/call', editar(args))).result?.content?.[0].text;
+    expect(await textoDe({})).toMatch(/qué cambiar/);
+    expect(await textoDe({ lugar: 'casa' })).toMatch(/no se usa/);
+    agentes.findByUserId.mockResolvedValue({ ...AGENTE, local: null });
+    expect(await textoDe({ telefono: '11 5555 5555' })).toMatch(/tiene_local/);
+    agentes.findByUserId.mockResolvedValue({ ...AGENTE, tipoAsistente: 'agenda', local: null });
+    expect(await textoDe({ web: 'https://mates.example.com' })).toMatch(/Calendario/);
+    agentes.findByUserId.mockResolvedValue({ ...AGENTE, local: { tieneLocal: false } });
+    expect(await textoDe({ direccion: 'Mitre 200' })).toMatch(/tiene_local/);
+    expect(agentes.actualizarPerfil).not.toHaveBeenCalled();
+  });
+
+  it('el saludo se guarda propio, y null lo deja en automático sin perder el texto', async () => {
+    const { deps, agentes } = dependencias();
+    const llamar = cliente(deps);
+    await llamar('tools/call', { name: 'editar_saludo', arguments: { texto: 'Hola, soy {asistente}' } });
+    expect(agentes.actualizarMensajes).toHaveBeenLastCalledWith(USUARIO, { saludo: { modo: 'propio', texto: 'Hola, soy {asistente}' } });
+    await llamar('tools/call', { name: 'editar_saludo', arguments: { texto: null } });
+    expect(agentes.actualizarMensajes).toHaveBeenLastCalledWith(USUARIO, { saludo: { modo: 'auto', texto: 'Hola' } });
+  });
+});
+
+describe('preguntas que eligen asistente', () => {
+  const FILTRO = {
+    ...TELA,
+    momento: 'inicio',
+    opciones: [
+      {
+        ...TELA.opciones[0],
+        reaccion: { respuesta: { tipo: 'fija', texto: 'Contame.', imagenId: null }, accion: { tipo: 'asistente', asistente: 'soporte' } },
+      },
+    ],
+  };
+  const editar = (al_contestar: unknown) => ({
+    name: 'editar_pregunta',
+    arguments: { id: 'q1', opciones: [{ id: 'lino', texto: 'Tengo un problema', al_contestar }] },
+  });
+  type Guardada = Array<{ opciones: Array<{ reaccion: unknown }> }>;
+
+  it('cambiar sólo el texto o sólo lo que pasa después conserva lo otro', async () => {
+    const { deps, preguntas } = dependencias();
+    preguntas.obtener.mockResolvedValue([FILTRO] as never);
+    const llamar = cliente(deps);
+    const reaccion = () => (preguntas.guardar.mock.lastCall as unknown as [string, Guardada])[1][0].opciones[0].reaccion;
+    await llamar('tools/call', editar({ texto_fijo: 'Te ayudo.' }));
+    expect(reaccion()).toMatchObject({ respuesta: { texto: 'Te ayudo.' }, accion: { tipo: 'asistente', asistente: 'soporte' } });
+    await llamar('tools/call', editar({ despues: { tipo: 'derivar' } }));
+    expect(reaccion()).toMatchObject({ respuesta: { texto: 'Contame.' }, accion: { tipo: 'derivar' } });
+    await llamar('tools/call', editar({ texto_fijo: null }));
+    expect(reaccion()).toEqual({ respuesta: null, accion: { tipo: 'asistente', asistente: 'soporte' } });
+  });
+
+  it('sin decir qué asistente, o en una de texto, no se guarda', async () => {
+    const { deps, preguntas } = dependencias();
+    const llamar = cliente(deps);
+    const sinAsistente = await llamar('tools/call', editar({ despues: { tipo: 'asistente' } }));
+    expect(sinAsistente.result?.isError).toBe(true);
+    const deTexto = await llamar('tools/call', {
+      name: 'crear_pregunta',
+      arguments: { texto: '¿Qué pasó?', tipo: 'texto', al_contestar: { despues: { tipo: 'asistente', asistente: 'soporte' } } },
+    });
+    expect(deTexto.result?.isError).toBe(true);
+    expect(preguntas.guardar).not.toHaveBeenCalled();
+  });
+
+  it('avisa si el asistente elegido está apagado', async () => {
+    const { deps, asistentes } = dependencias();
+    asistentes.panel.mockResolvedValue(panel(['ventas']));
+    const respuesta = await cliente(deps)('tools/call', editar({ despues: { tipo: 'asistente', asistente: 'soporte' } }));
+    expect(datosDe(respuesta).avisos).toEqual([expect.stringContaining('Soporte está apagado')]);
   });
 });
 
@@ -520,6 +793,12 @@ function escrituras(d: ReturnType<typeof dependencias>) {
     { nombre: 'configurar_recomendaciones', args: { sin_coincidencia: 'derivar' }, efecto: d.recomendaciones.guardar },
     { nombre: 'crear_anuncio', args: { anuncio: '120200000001', producto_id: 'p1' }, efecto: d.anuncios.crear },
     { nombre: 'editar_anuncio', args: { id: 'a1', producto_id: null }, efecto: d.anuncios.asociar },
+    { nombre: 'editar_perfil_comercial', args: { nombre_asistente: 'Tati' }, efecto: d.agentes.actualizarPerfil },
+    { nombre: 'editar_saludo', args: { texto: 'Hola' }, efecto: d.agentes.actualizarMensajes },
+    { nombre: 'configurar_soporte', args: { prendido: true }, efecto: d.asistentes.guardar },
+    { nombre: 'crear_tipo_ticket', args: { nombre: 'No llegó', ambitos: ['productos'], datos: ['pedido'] }, efecto: d.soporte.guardarTipos },
+    { nombre: 'editar_tipo_ticket', args: { id: 'fallas', al_completar: 'avisar' }, efecto: d.soporte.guardarTipos },
+    { nombre: 'eliminar_tipo_ticket', args: { id: 'fallas' }, efecto: d.soporte.guardarTipos },
     { nombre: 'eliminar_anuncio', args: { id: 'a1' }, efecto: d.anuncios.eliminar },
   ];
 }

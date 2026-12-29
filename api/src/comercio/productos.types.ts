@@ -19,6 +19,7 @@ import type { Descuento, Producto } from '../generated/prisma/client.js';
 import { hashTexto, LARGOS, monedaDe, MONEDAS, type ErrorDeFila, type Moneda, MAX_FILAS_IMPORTACION, PLAZO_ENTREGA_MAX_DIAS, PRECIO_MAX_PESOS, STOCK_MAX } from './catalogo.rules.js';
 import { leerCuotasProducto, type CuotasProducto } from './condiciones-pago.rules.js';
 import { mejorDescuento, type DescuentoParaAplicar } from './descuentos.rules.js';
+import { leerSuscripcion, type SuscripcionProducto } from './suscripcion-producto.rules.js';
 import {
   aDescuentoDeProducto,
   aDescuentoPublico,
@@ -63,6 +64,15 @@ export class GuardarProductoDto {
   @ValidateIf((_, valor) => valor !== null)
   @IsObject()
   cuotas?: Record<string, unknown> | null;
+
+  /**
+   * Se cobra por suscripción (SuscripcionProducto; null = pago único; ausente
+   * no la toca). La valida normalizarSuscripcion.
+   */
+  @IsOptional()
+  @ValidateIf((_, valor) => valor !== null)
+  @IsObject()
+  suscripcion?: Record<string, unknown> | null;
 
   @IsInt()
   @Min(0)
@@ -158,12 +168,16 @@ export class ImportarProductosDto {
 export const ESTADOS_STOCK = ['bajo', 'sin'] as const;
 export type EstadoStock = (typeof ESTADOS_STOCK)[number];
 
+/** Cómo se cobra un producto, para filtrar el catálogo. */
+export const TIPOS_COBRO = ['unico', 'suscripcion'] as const;
+export type TipoCobro = (typeof TIPOS_COBRO)[number];
+
 /** Cómo se ordena el catálogo del panel; sin orden, por nombre. */
 export const ORDENES_PRODUCTOS = ['nombre', 'recientes', 'precio', 'stock'] as const;
 export type OrdenProductos = (typeof ORDENES_PRODUCTOS)[number];
 
 /** Los contadores del encabezado del catálogo. */
-export type ResumenCatalogo = { total: number; stockBajo: number; sinStock: number };
+export type ResumenCatalogo = { total: number; suscripciones: number; stockBajo: number; sinStock: number };
 
 export class ListarProductosQuery {
   @IsOptional()
@@ -187,6 +201,11 @@ export class ListarProductosQuery {
   @IsOptional()
   @IsIn(ESTADOS_STOCK)
   estado?: EstadoStock;
+
+  /** Sólo los de pago único (los que se venden en un pedido) o sólo las suscripciones. */
+  @IsOptional()
+  @IsIn(TIPOS_COBRO)
+  tipo?: TipoCobro;
 
   @IsOptional()
   @IsIn(ORDENES_PRODUCTOS)
@@ -223,6 +242,8 @@ export type ProductoPublico = Pick<
   imagenes: Array<{ id: string; actualizada: Date }>;
   /** Las cuotas vigentes (null = en un pago). */
   cuotas: CuotasProducto | null;
+  /** Cómo se cobra la suscripción (null = pago único). */
+  suscripcion: SuscripcionProducto | null;
 };
 
 /**
@@ -239,7 +260,9 @@ export function aProductoPublico(
     ...(producto.descuento ? [producto.descuento] : []),
     ...promociones.filter((promocion) => promocion.productoId === null),
   ];
-  const aplicado = mejorDescuento(candidatos, producto, producto.precioCentavos, ahora);
+  const suscripcion = leerSuscripcion(producto.suscripcion);
+  // Las suscripciones todavía no tienen descuentos: tampoco les toca una promo general.
+  const aplicado = suscripcion ? null : mejorDescuento(candidatos, producto, producto.precioCentavos, ahora);
   return {
     id: producto.id,
     codigo: producto.codigo,
@@ -261,6 +284,7 @@ export function aProductoPublico(
     imagenActualizada: producto.imagenes?.[0]?.updatedAt ?? null,
     imagenes: (producto.imagenes ?? []).map((foto) => ({ id: foto.id, actualizada: foto.updatedAt })),
     cuotas: leerCuotasProducto(producto.cuotas, producto.precioCentavos, producto.moneda),
+    suscripcion,
   };
 }
 

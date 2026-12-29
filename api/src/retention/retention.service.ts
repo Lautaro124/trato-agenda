@@ -55,6 +55,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       const mensajes = await this.purgarMensajes();
       const anonimizadas = await this.anonimizarConversaciones();
       const ventas = await this.anonimizarVentas();
+      const suscriptores = await this.anonimizarSuscripciones();
       const avisos = await this.purgarAvisos();
       const altas = await this.descartarAltasPendientes();
       const sugerencias = await this.purgarSugerencias();
@@ -66,10 +67,12 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       const enviados = await this.purgarMensajesEnviados();
       const verificaciones = await this.purgarVerificacionesDeEmail();
       const seguimientos = await this.purgarSeguimientos();
+      const tickets = await this.purgarTickets();
       if (
         mensajes > 0 ||
         anonimizadas > 0 ||
         ventas > 0 ||
+        suscriptores > 0 ||
         avisos > 0 ||
         altas > 0 ||
         sugerencias > 0 ||
@@ -80,17 +83,18 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         recibidos > 0 ||
         enviados > 0 ||
         verificaciones > 0 ||
-        seguimientos > 0
+        seguimientos > 0 ||
+        tickets > 0
       ) {
         this.logger.log(
           `Retención: ${mensajes} mensajes borrados, ${anonimizadas} conversaciones anonimizadas, ` +
-            `${ventas} ventas anonimizadas, ${avisos} avisos borrados, ${altas} altas sin terminar descartadas, ` +
+            `${ventas} ventas anonimizadas, ${suscriptores} suscripciones terminadas anonimizadas, ${avisos} avisos borrados, ${altas} altas sin terminar descartadas, ` +
             `${sugerencias} sugerencias ya enviadas borradas, ${performance} registros de performance desligados, ` +
             `${preguntas} preguntas de clientes sin texto, ${necesidades} necesidades de clientes purgadas, ${envios} consultas de envío sin resolver borradas, ` +
             `${recibidos} ids de mensajes recibidos borrados, ` +
             `${enviados} mensajes enviados para citas borrados, ` +
             `${verificaciones} verificaciones de email vencidas borradas, ` +
-            `${seguimientos} seguimientos cerrados borrados.`,
+            `${seguimientos} seguimientos cerrados borrados, ${tickets} tickets de soporte borrados.`,
         );
       }
     } catch (error) {
@@ -183,6 +187,25 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Una suscripción guarda el nombre, el teléfono y el email de quien la
+   * contrató mientras se le cobra: el plazo corre desde que se canceló o
+   * terminó, o desde que se armó el link si nunca se usó.
+   */
+  private async anonimizarSuscripciones(ahora: Date = new Date()): Promise<number> {
+    const limite = fechaLimite(DIAS_RETENCION_DATOS_CLIENTE, ahora);
+    const { count } = await this.prisma.suscripcionCliente.updateMany({
+      where: {
+        AND: [
+          { OR: [{ finalizadaAt: { lt: limite } }, { estado: 'pendiente', createdAt: { lt: limite } }] },
+          { OR: [{ nombreCliente: { not: null } }, { telefonoCliente: { not: null } }, { emailCliente: { not: null } }] },
+        ],
+      },
+      data: { nombreCliente: null, telefonoCliente: null, emailCliente: null },
+    });
+    return count;
+  }
+
+  /**
    * Los avisos del panel llevan nombres de clientes y el texto de sus
    * consultas: los leídos se borran a los `DIAS_RETENCION_AVISOS_LEIDOS`, los
    * que nadie leyó al mismo plazo que el resto de los datos del cliente.
@@ -235,7 +258,11 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       where: { createdAt: { lt: limite }, conversationId: { not: null } },
       data: { conversationId: null },
     });
-    return etapas.count + intereses.count;
+    const soporte = await this.prisma.chatSoporte.updateMany({
+      where: { ultimaActividadAt: { lt: limite }, conversationId: { not: null } },
+      data: { conversationId: null },
+    });
+    return etapas.count + intereses.count + soporte.count;
   }
 
   /**
@@ -252,7 +279,14 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       },
       data: { texto: null },
     });
-    return count;
+    const aSoporte = await this.prisma.preguntaSoporte.updateMany({
+      where: {
+        texto: { not: null },
+        OR: [{ createdAt: { lt: fechaLimite(DIAS_RETENCION_MENSAJES, ahora) } }, { chatSoporte: { conversationId: null } }],
+      },
+      data: { texto: null },
+    });
+    return count + aSoporte.count;
   }
 
   /**
@@ -298,6 +332,14 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   private async purgarSeguimientos(ahora: Date = new Date()): Promise<number> {
     const { count } = await this.prisma.seguimientoVenta.deleteMany({
       where: { estado: { not: 'programado' }, createdAt: { lt: fechaLimite(DIAS_RETENCION_MENSAJES, ahora) } },
+    });
+    return count;
+  }
+
+  /** Los tickets de soporte son datos del cliente (qué le pasó, su nombre): se borran enteros con el mismo plazo. */
+  private async purgarTickets(ahora: Date = new Date()): Promise<number> {
+    const { count } = await this.prisma.ticket.deleteMany({
+      where: { createdAt: { lt: fechaLimite(DIAS_RETENCION_DATOS_CLIENTE, ahora) } },
     });
     return count;
   }

@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
-import { SEGMENTO, type ProductoElegible } from "@/components/preguntas/EditorPregunta";
+import type { ProductoElegible } from "@/components/preguntas/EditorPregunta";
+import { SEGMENTO } from "@/components/preguntas/segmento";
 import { EditorRecomendacion } from "@/components/recomendaciones/EditorRecomendacion";
 import { ProbadorRecomendaciones } from "@/components/recomendaciones/ProbadorRecomendaciones";
 import { SugerenciasAprendidas } from "@/components/recomendaciones/SugerenciasAprendidas";
@@ -11,6 +12,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { PaginadoLista, usePaginado } from "@/components/ui/PaginadoLista";
 import { useAvisos } from "@/components/ui/Avisos";
+import { tiene } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import { useMediaQuery } from "@/lib/pantalla";
 import { obtenerPreguntas, type PreguntaPedido } from "@/lib/preguntas";
@@ -43,7 +45,7 @@ function Cargando() {
 export default function RecomendacionesPage() {
   const { user, status } = useRequireSession();
   const router = useRouter();
-  const esVentas = user?.tipoAsistente === "ventas";
+  const esVentas = tiene(user, "ventas");
 
   // Una cuenta de agenda no tiene catálogo.
   useEffect(() => {
@@ -64,7 +66,7 @@ export default function RecomendacionesPage() {
 async function todosLosProductos(): Promise<ProductoElegible[]> {
   const productos: ProductoElegible[] = [];
   for (let pagina = 1; pagina <= 50; pagina++) {
-    const listado = await listarProductos({ pagina });
+    const listado = await listarProductos({ pagina, tipo: "unico" });
     productos.push(...listado.productos.map((producto) => ({ id: producto.id, nombre: producto.nombre })));
     if (pagina * listado.porPagina >= listado.total || listado.productos.length === 0) break;
   }

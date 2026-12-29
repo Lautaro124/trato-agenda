@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { AgregarEvento, ListaEventos, PrecioParaTodos } from "@/components/onboarding/controles";
 import { Button } from "@/components/ui/Button";
+import { INPUT, LABEL } from "@/components/productos/EditorProducto";
 import { apiFetch } from "@/lib/api";
+import { tiene } from "@/lib/asistentes";
 import { useRequireSession } from "@/lib/session";
 import { useTutorial } from "@/lib/tutorial";
 import { ordenarHorarios } from "@/lib/turnos-grupales";
@@ -16,7 +18,7 @@ import {
   type TipoUsoId,
 } from "@/app/contanos/useOnboarding";
 
-type AgentGuardado = { tipoUso: string; tipoAsistente?: "agenda" | "ventas"; tiposEvento: TipoEvento[] };
+type AgentGuardado = { tipoUso: string; tipoAsistente?: "agenda" | "ventas"; tiposEvento: TipoEvento[]; horaDesde: string; horaHasta: string };
 
 /** Orden y forma estables, para saber si lo que hay en pantalla difiere de lo guardado. */
 function firma(tipos: TipoEvento[]): string {
@@ -52,17 +54,18 @@ export default function ReunionesPage() {
           router.replace("/contanos");
           return;
         }
-        // Un asistente de ventas no tiene reuniones: lo suyo es el catálogo.
-        if (guardado.tipoAsistente === "ventas") {
-          router.replace("/productos");
-          return;
-        }
         setAgent(guardado);
       })
       .catch(() => router.replace("/inicio"));
   }, [status, router]);
 
-  if (status !== "authenticated" || !user || !agent) {
+  // Sin el calendario prendido no hay reuniones: lo suyo es el catálogo.
+  const daTurnos = tiene(user, "agenda");
+  useEffect(() => {
+    if (agent && !daTurnos) router.replace(tiene(user, "ventas") ? "/productos" : "/inicio");
+  }, [agent, daTurnos, user, router]);
+
+  if (status !== "authenticated" || !user || !agent || !daTurnos) {
     return (
       <main className="grid min-h-dvh place-items-center bg-page p-6">
         <p className="text-sm text-muted">Cargando tus reuniones…</p>
@@ -92,8 +95,15 @@ function Editor({
   const [aviso, setAviso] = useState<{ texto: string; tono: "ok" | "error" } | null>(null);
   useTutorial("reuniones");
 
-  const hayCambios = firma(tipos.seleccionados) !== firma(agent.tiposEvento);
-  const puedeGuardar = hayCambios && tipos.seleccionados.length > 0 && tipos.gruposValidos && !guardando;
+  // Quien se configuró para vender nunca eligió en qué horario da turnos: se elige acá.
+  const conFranja = agent.tipoAsistente === "ventas";
+  const [horaDesde, setHoraDesde] = useState(agent.horaDesde);
+  const [horaHasta, setHoraHasta] = useState(agent.horaHasta);
+  const franjaValida = !!horaDesde && !!horaHasta && horaDesde < horaHasta;
+
+  const hayCambios =
+    firma(tipos.seleccionados) !== firma(agent.tiposEvento) || horaDesde !== agent.horaDesde || horaHasta !== agent.horaHasta;
+  const puedeGuardar = hayCambios && franjaValida && tipos.seleccionados.length > 0 && tipos.gruposValidos && !guardando;
 
   const guardar = () => {
     setGuardando(true);
@@ -101,7 +111,7 @@ function Editor({
     apiFetch("/agents/me/tipos-evento", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tiposEvento: tipos.seleccionados }),
+      body: JSON.stringify({ tiposEvento: tipos.seleccionados, ...(conFranja ? { horaDesde, horaHasta } : {}) }),
     })
       .then((res) => {
         if (!res.ok) throw new Error("no se pudo guardar");
@@ -136,6 +146,27 @@ function Editor({
             <AgregarEvento ob={tipos} />
           </div>
         </div>
+
+        {conFranja && (
+          <fieldset className="rounded-lg border border-line bg-card p-5">
+            <legend className="sr-only">En qué horario da turnos</legend>
+            <p aria-hidden="true" className="mb-3 font-display text-[15px] font-bold text-ink">
+              En qué horario da turnos, de lunes a viernes
+            </p>
+            <div className="flex flex-wrap gap-4">
+              {[
+                { etiqueta: "Desde", valor: horaDesde, poner: setHoraDesde },
+                { etiqueta: "Hasta", valor: horaHasta, poner: setHoraHasta },
+              ].map(({ etiqueta, valor, poner }) => (
+                <label key={etiqueta} className={LABEL}>
+                  {etiqueta}
+                  <input type="time" value={valor} onChange={(e) => poner(e.target.value)} className={`${INPUT} mt-1.5`} />
+                </label>
+              ))}
+            </div>
+            {!franjaValida && <p className="mt-2 text-[13px] text-danger-text">El horario de fin tiene que ser después del de inicio.</p>}
+          </fieldset>
+        )}
 
         <div className="flex items-center gap-3">
           <Button data-tutorial="guardar-reuniones" onClick={guardar} disabled={!puedeGuardar}>

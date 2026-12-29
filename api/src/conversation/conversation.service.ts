@@ -3,16 +3,20 @@ import { HumanMessage, type BaseMessage } from '@langchain/core/messages';
 import { GraphRecursionError } from '@langchain/langgraph';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { tipoAsistenteDe } from '../agents/agent-catalog.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { VueltaCancelada, type Cancelacion } from './cancelacion.js';
 import {
   GRAFO_CONVERSACION,
+  GRAFO_SOPORTE,
   GRAFO_VENTAS,
   type GrafoConversacion,
+  type GrafoSoporte,
   type GrafoVentas,
 } from './conversation.providers.js';
+import type { Asistente } from '../agents/asistentes.rules.js';
+import { fotosDeEquipo, type Equipo } from './derivacion.rules.js';
+import { candidatosDe, DerivadorService } from './derivador.service.js';
 import { LIMITE_RECURSION } from './graph/graph.factory.js';
 import { CLAVE_YA_GUARDADO } from './graph/nodes/persistir.node.js';
 import { VENTANA_HISTORIAL, mensajesDesdeFilas } from './graph/historial.js';
@@ -76,6 +80,7 @@ type GrafoInvocable = {
       ownerUserId: string;
       remoteJid: string;
       esPropietario: boolean;
+      equipo?: Equipo;
       cancelacion?: Cancelacion;
     },
     config: ConfigDeHilo & { recursionLimit: number; signal?: AbortSignal },
@@ -103,6 +108,8 @@ export type OpcionesDeVuelta = {
    * cliente vuelve desde otro anuncio, gana el último.
    */
   anuncioId?: string;
+  /** Quién tiene que contestar sí o sí (los probadores del panel). Sin esto lo decide la derivación. */
+  asistente?: Asistente;
 };
 
 /** Lo que se le contesta al cliente: el texto y, del asistente de ventas, las fotos a mandar antes. */
@@ -131,9 +138,9 @@ function yaLeHabiaEscrito(messages: BaseMessage[]): boolean {
 
 /**
  * Fachada del runtime conversacional. La lógica vive en los grafos de
- * LangGraph (graph/ para la agenda, ventas/ para el asistente de ventas): acá
+ * LangGraph (graph/ para la agenda, ventas/ y soporte/ para los otros dos): acá
  * sólo se resuelve a qué agente y a qué hilo pertenece el mensaje entrante,
- * qué grafo lo atiende (`Agent.tipoAsistente`), se lo invoca y se devuelve el
+ * qué grafo lo atiende (derivador.service.ts), se lo invoca y se devuelve el
  * texto para WhatsApp.
  */
 @Injectable()
@@ -153,7 +160,14 @@ export class ConversationService {
     @Inject(GRAFO_CONVERSACION) private readonly grafoAgenda: GrafoConversacion,
     @Inject(GRAFO_VENTAS) private readonly grafoVentas: GrafoVentas,
     private readonly config: ConfigService<Env, true>,
+    @Inject(GRAFO_SOPORTE) private readonly grafoSoporte: GrafoSoporte,
+    private readonly derivador: DerivadorService,
   ) {}
+
+  private grafoDe(asistente: Asistente): GrafoInvocable {
+    const grafos = { agenda: this.grafoAgenda, ventas: this.grafoVentas, soporte: this.grafoSoporte };
+    return grafos[asistente] as unknown as GrafoInvocable;
+  }
 
   /** Sólo el texto de la respuesta: para quien no manda fotos (los evals). */
   async handleIncoming(ownerUserId: string, remoteJid: string, texto: string): Promise<string> {
@@ -185,7 +199,6 @@ export class ConversationService {
       update: delAnuncio,
     });
 
-    const esVentas = tipoAsistenteDe(agent) === 'ventas';
     if (conversation.atencion === 'humana') {
       // La ráfaga ya estaba esperando cuando el chat pasó a una persona: se
       // guarda lo que escribió el cliente y el asistente no contesta.
@@ -196,21 +209,32 @@ export class ConversationService {
       });
       return { texto: '', imagenes: [], enAtencionHumana: true };
     }
-    const grafo = (esVentas ? this.grafoVentas : this.grafoAgenda) as unknown as GrafoInvocable;
-    const desde = await this.retomarDescartada(grafo, conversation.id);
-    const config = {
-      // El hilo del checkpointer es la conversación: único por (userId, remoteJid).
-      configurable: { thread_id: conversation.id, ...(desde ? { checkpoint_id: desde } : {}) },
-      recursionLimit: esVentas ? LIMITE_RECURSION_VENTAS : LIMITE_RECURSION,
-      ...(opciones.cancelacion ? { signal: opciones.cancelacion.signal } : {}),
-    };
-
-    const previo = await grafo.getState(config);
+    const candidatos = opciones.asistente ? [opciones.asistente] : await candidatosDe(this.prisma, ownerUserId, agent);
+    // El hilo es el mismo para todos los asistentes: cualquiera de los grafos lo lee.
+    const primero = this.grafoDe(candidatos[0]);
+    const desde = await this.retomarDescartada(primero, conversation.id);
+    // El hilo del checkpointer es la conversación: único por (userId, remoteJid).
+    const hilo = { configurable: { thread_id: conversation.id, ...(desde ? { checkpoint_id: desde } : {}) } };
+    const previo = await primero.getState(hilo);
     try {
+      const semilla = await this.historialSemilla(previo, conversation.id);
+      const equipo =
+        candidatos.length > 1
+          ? await this.derivador.derivar(agent, conversation, candidatos, [...(previo.values?.messages ?? []), ...semilla], texto)
+          : undefined;
+      const asistente = equipo?.actual ?? candidatos[0];
+      const esVentas = asistente === 'ventas';
+      const grafo = this.grafoDe(asistente);
+      const config = {
+        ...hilo,
+        recursionLimit: esVentas ? LIMITE_RECURSION_VENTAS : LIMITE_RECURSION,
+        ...(opciones.cancelacion ? { signal: opciones.cancelacion.signal } : {}),
+      };
+
       const resultado = await grafo.invoke(
         {
           messages: [
-            ...(await this.historialSemilla(previo, conversation.id)),
+            ...semilla,
             new HumanMessage(
               opciones.yaGuardado ? { content: texto, response_metadata: { [CLAVE_YA_GUARDADO]: true } } : texto,
             ),
@@ -218,10 +242,13 @@ export class ConversationService {
           ownerUserId,
           remoteJid,
           esPropietario: esConversacionDePrueba(remoteJid),
+          ...(equipo ? { equipo } : {}),
           ...(opciones.cancelacion ? { cancelacion: opciones.cancelacion } : {}),
         },
         config,
       );
+
+      if (equipo) await this.derivador.recordar(conversation, equipo);
 
       const resolucionesEnvio = esVentas ? resolucionesEnvioDeLaVuelta(resultado.messages) : [];
       const recomendaciones = esVentas ? recomendacionesDeLaVuelta(resultado.messages) : [];
@@ -229,7 +256,7 @@ export class ConversationService {
       const contenido = typeof ultimo?.content === 'string' ? ultimo.content.trim() : '';
       return {
         texto: contenido || MENSAJE_SIN_RESPUESTA,
-        imagenes: esVentas ? imagenesDeLaVuelta(resultado.messages) : [],
+        imagenes: [...fotosDeEquipo(equipo), ...(esVentas ? imagenesDeLaVuelta(resultado.messages) : [])],
         ...(resolucionesEnvio.length > 0 ? { resolucionesEnvio } : {}),
         ...(recomendaciones.length > 0 ? { recomendaciones } : {}),
         ...(yaLeHabiaEscrito(resultado.messages) ? {} : { primeraRespuesta: true }),

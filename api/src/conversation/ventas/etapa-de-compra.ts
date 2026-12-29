@@ -45,8 +45,20 @@ const NINGUNA = 'There is no purchase in this conversation yet.';
  * del asistente (primer mensaje) no hay nada que decidir y da vacío.
  */
 export function estadoDeLaCharla(mensajes: BaseMessage[], nombreCliente: string | null = null): string {
+  const lineas = lineasDeLaCharla(mensajes, nombreCliente);
+  return lineas.some((linea) => linea.startsWith('Shop: ')) ? juntarLineas(lineas) : '';
+}
+
+/** Con tope de largo, y si hay que cortar se va lo más viejo. */
+export function juntarLineas(lineas: string[]): string {
+  const texto = lineas.join('\n');
+  return texto.length > LARGO_MAX_ESTADO ? texto.slice(texto.length - LARGO_MAX_ESTADO) : texto;
+}
+
+/** Los últimos mensajes con texto, uno por línea ("Customer: …" / "Shop: …"), con los datos personales tapados. */
+export function lineasDeLaCharla(mensajes: BaseMessage[], nombreCliente: string | null = null): string[] {
   const taparNombre = tapadorDeNombre(nombreCliente);
-  const lineas = mensajes
+  return mensajes
     .filter((mensaje) => {
       const tipo = mensaje.getType();
       return tipo === 'human' || (tipo === 'ai' && typeof mensaje.content === 'string' && mensaje.content.trim());
@@ -60,9 +72,6 @@ export function estadoDeLaCharla(mensajes: BaseMessage[], nombreCliente: string 
       );
       return mensaje.getType() === 'human' ? `Customer: ${texto}` : `Shop: ${texto.slice(0, LARGO_MAX_RESPUESTA)}`;
     });
-  if (!lineas.some((linea) => linea.startsWith('Shop: '))) return '';
-  const texto = lineas.join('\n');
-  return texto.length > LARGO_MAX_ESTADO ? texto.slice(texto.length - LARGO_MAX_ESTADO) : texto;
 }
 
 export function pedidoDeEtapa(estado: string): PedidoDeEleccion {

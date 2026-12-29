@@ -43,6 +43,7 @@ import {
 import { MAX_RECOMENDACIONES, type ConfiguracionRecomendaciones, type Recomendacion } from './recomendaciones.rules.js';
 import { RecomendacionesService } from './recomendaciones.service.js';
 import { aMensajesPublicos } from './ventas.types.js';
+import { SOLO_PAGO_UNICO } from './suscripcion-producto.rules.js';
 
 /** Cada cuánto se buscan chats para leer. */
 const CADA_MS = 10 * 60 * 1000;
@@ -428,7 +429,7 @@ export class AprendizajeRecomendacionesService implements OnModuleInit, OnModule
   ): Promise<ProductoPropuesto[]> {
     const ids = Object.keys(pedidos);
     if (ids.length === 0) return [];
-    const activos = await db.producto.findMany({ where: { userId, activo: true, id: { in: ids } }, select: { id: true, nombre: true } });
+    const activos = await db.producto.findMany({ where: { userId, activo: true, id: { in: ids }, ...SOLO_PAGO_UNICO }, select: { id: true, nombre: true } });
     return productosPropuestos(pedidos, new Map(activos.map((p) => [p.id, p.nombre])));
   }
 

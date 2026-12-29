@@ -63,6 +63,46 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     await prisma.$disconnect();
   });
 
+  it('a los 12 meses se borran los tickets de soporte', async () => {
+    const chat = await prisma.conversation.create({ data: { userId: dueno.id, remoteJid: 'ticket@s.whatsapp.net' } });
+    const ticket = (createdAt: Date) =>
+      prisma.ticket.create({
+        data: { userId: dueno.id, conversationId: chat.id, tipoId: 't', tipoNombre: 'Fallas', resumen: 'Roto', datos: [], createdAt },
+      });
+    await ticket(pasado(DIAS_RETENCION_DATOS_CLIENTE));
+    const nuevo = await ticket(reciente(DIAS_RETENCION_DATOS_CLIENTE));
+
+    await servicio['purgarTickets'](AHORA);
+
+    expect((await prisma.ticket.findMany({ where: { userId: dueno.id } })).map(({ id }) => id)).toEqual([nuevo.id]);
+  });
+
+  it('una suscripción pierde los datos del cliente a los 12 meses de terminar, no mientras se cobra', async () => {
+    const vieja = pasado(DIAS_RETENCION_DATOS_CLIENTE);
+    const crear = (datos: { estado: string; finalizadaAt?: Date; createdAt?: Date }) =>
+      prisma.suscripcionCliente.create({
+        data: {
+          userId: dueno.id, codigo: 'PLAN', nombreProducto: 'Plan', precioCentavos: 100, frecuencia: 'mensual', mpUserId: '1',
+          nombreCliente: 'Ana', telefonoCliente: '5491122334455', emailCliente: 'ana@ejemplo.com', createdAt: vieja, ...datos,
+        },
+      });
+    const [cancelada, sinUsar, activa, recien] = await Promise.all([
+      crear({ estado: 'cancelada', finalizadaAt: vieja }),
+      crear({ estado: 'pendiente' }),
+      crear({ estado: 'activa' }),
+      crear({ estado: 'terminada', finalizadaAt: reciente(DIAS_RETENCION_DATOS_CLIENTE) }),
+    ]);
+
+    await servicio['anonimizarSuscripciones'](AHORA);
+
+    const datosDe = async ({ id }: { id: string }) => {
+      const { nombreCliente, telefonoCliente, emailCliente } = await prisma.suscripcionCliente.findUniqueOrThrow({ where: { id } });
+      return [nombreCliente, telefonoCliente, emailCliente];
+    };
+    for (const borrada of [cancelada, sinUsar]) expect(await datosDe(borrada)).toEqual([null, null, null]);
+    for (const vigente of [activa, recien]) expect(await datosDe(vigente)).toEqual(['Ana', '5491122334455', 'ana@ejemplo.com']);
+  });
+
   it('a los 12 meses una venta pierde nombre, teléfono y datos del cliente, pero conserva montos e ítems', async () => {
     const vieja = await venta(pasado(DIAS_RETENCION_DATOS_CLIENTE));
     const nueva = await venta(reciente(DIAS_RETENCION_DATOS_CLIENTE));
@@ -200,6 +240,7 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     await prisma.etapaChat.create({
       data: { userId: dueno.id, conversationId: conversation.id, etapa: 'pagado', ultimaActividadAt: viejo },
     });
+    const deSoporte = await prisma.chatSoporte.create({ data: { userId: dueno.id, conversationId: conversation.id, ultimaActividadAt: viejo } });
     await prisma.interesProducto.createMany({
       data: [
         { userId: dueno.id, conversationId: conversation.id, productoId: producto.id, tipo: 'vio', createdAt: viejo },
@@ -218,6 +259,7 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     expect(await prisma.etapaChat.findMany({ where: { userId: dueno.id } })).toEqual([
       expect.objectContaining({ conversationId: null, etapa: 'pagado' }),
     ]);
+    expect(await prisma.chatSoporte.findUniqueOrThrow({ where: { id: deSoporte.id } })).toMatchObject({ conversationId: null });
     const intereses = await prisma.interesProducto.findMany({ where: { userId: dueno.id }, orderBy: { tipo: 'asc' } });
     expect(intereses.map((interes) => [interes.tipo, interes.conversationId])).toEqual([
       ['pidio', conversation.id],
@@ -238,7 +280,18 @@ describe.skipIf(!hayBaseDePrueba)('retención de ventas y avisos (Postgres)', ()
     const nueva = await pregunta(ligada.id, reciente(DIAS_RETENCION_MENSAJES));
     const deDesligado = await pregunta(desligada.id, reciente(DIAS_RETENCION_MENSAJES));
 
+    const aSoporte = (conversationId: string | null, createdAt: Date) =>
+      prisma.chatSoporte.create({
+        data: { userId: dueno.id, conversationId, preguntas: { create: [{ userId: dueno.id, texto: '¿Me lo cambian?', tema: 'cambio', resuelta: true, createdAt }] } },
+      });
+    const otroChat = await prisma.conversation.create({ data: { userId: dueno.id, remoteJid: 'a-soporte@s.whatsapp.net' } });
+    const vigente = await aSoporte(otroChat.id, reciente(DIAS_RETENCION_MENSAJES));
+    await aSoporte(null, reciente(DIAS_RETENCION_MENSAJES));
+
     await servicio['purgarPreguntas'](AHORA);
+
+    const conTexto = await prisma.preguntaSoporte.findMany({ where: { userId: dueno.id, texto: { not: null } } });
+    expect(conTexto.map(({ chatSoporteId }) => chatSoporteId)).toEqual([vigente.id]);
 
     const trasPurga = await prisma.preguntaChat.findMany({
       where: { id: { in: [vieja.id, nueva.id, deDesligado.id] } },

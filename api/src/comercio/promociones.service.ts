@@ -115,9 +115,11 @@ export class PromocionesService {
     return this.prisma.$transaction(async (tx) => {
       const productos = await tx.producto.findMany({
         where: { userId, id: { in: ids } },
-        select: { id: true, nombre: true, precioCentavos: true, moneda: true },
+        select: { id: true, nombre: true, precioCentavos: true, moneda: true, suscripcion: true },
       });
       if (productos.length !== ids.length) throw new NotFoundException('Algún producto ya no existe.');
+      const suscripcion = productos.find((producto) => producto.suscripcion !== null);
+      if (suscripcion) throw new BadRequestException(`${suscripcion.nombre}: una suscripción no lleva cuotas ni descuento.`);
       for (const producto of productos) {
         if (dto.cuotas !== undefined) {
           const resultado = normalizarCuotasProducto(dto.cuotas, producto.precioCentavos, monedaDe(producto.moneda));

@@ -382,6 +382,57 @@ describe('AgentsService.generarVentas', () => {
     expect(upsert).not.toHaveBeenCalled();
   });
 
+  it('arma el asistente de servicios: otro prompt, sin envíos y el rubro guardado', async () => {
+    const { service, findUnique, upsert } = crearServicio();
+    findUnique.mockResolvedValue(null);
+
+    await service.generarVentas('user-1', {
+      nombreTitular: 'Gym Norte',
+      nombreBot: 'Nina',
+      rubro: 'servicios',
+      haceEnvios: true,
+    });
+
+    const [{ create }] = upsert.mock.calls[0] as [{ create: Record<string, unknown> }];
+    expect(create).toMatchObject({
+      tipoAsistente: 'ventas',
+      rubro: 'servicios',
+      haceEnvios: false,
+      allowedActions: ACCIONES_VENTAS_IDS,
+      templateVersion: PLANTILLA_VENTAS_VERSION,
+    });
+    expect(create.systemPrompt).toContain('contratar nuestros servicios');
+    expect(create.systemPrompt).toContain('suscribirse');
+    expect(create.systemPrompt).not.toContain('stock');
+    expect(create.descripcion).toContain('venta de servicios');
+  });
+
+  it('sin rubro vende productos, con el prompt de siempre', async () => {
+    const { service, findUnique, upsert } = crearServicio();
+    findUnique.mockResolvedValue(null);
+
+    await service.generarVentas('user-1', { nombreTitular: 'Tienda', nombreBot: 'Tati' });
+
+    const [{ create }] = upsert.mock.calls[0] as [{ create: Record<string, unknown> }];
+    expect(create.rubro).toBe('productos');
+    expect(create.systemPrompt).toContain('si hay stock');
+  });
+
+  it('no deja cambiar de productos a servicios ni al revés (409), pero sí regenerar el mismo', async () => {
+    const { service, findUnique, upsert } = crearServicio();
+
+    findUnique.mockResolvedValue({ tipoAsistente: 'ventas', rubro: 'productos' });
+    await expect(
+      service.generarVentas('user-1', { nombreTitular: 'Tienda', nombreBot: 'Tati', rubro: 'servicios' }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(upsert).not.toHaveBeenCalled();
+
+    findUnique.mockResolvedValue({ tipoAsistente: 'ventas', rubro: 'servicios' });
+    await service.generarVentas('user-1', { nombreTitular: 'Gym', nombreBot: 'Tati' });
+    const [{ update }] = upsert.mock.calls[0] as [{ update: Record<string, unknown> }];
+    expect(update.rubro).toBe('servicios');
+  });
+
   it('un asistente de ventas no tiene reuniones para editar (409)', async () => {
     const { service, findUnique, update } = crearServicio();
     findUnique.mockResolvedValue({ ...agenteGuardado, tipoAsistente: 'ventas' });
@@ -425,6 +476,41 @@ describe('AgentsService.actualizarDatosCliente', () => {
     await expect(service.actualizarDatosCliente('user-1', datos)).rejects.toMatchObject({ status: 404 });
     findUnique.mockResolvedValue({ tipoAsistente: 'agenda' });
     await expect(service.actualizarDatosCliente('user-1', datos)).rejects.toMatchObject({ status: 409 });
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('AgentsService.actualizarPerfil', () => {
+  const ventas = { ...agenteGuardado, tipoAsistente: 'ventas' };
+
+  it('cambiar un nombre regenera el prompt y la descripción', async () => {
+    const { service, findUnique, update } = crearServicio();
+    findUnique.mockResolvedValue(ventas);
+    await service.actualizarPerfil('user-1', { nombreTitular: ' Mates "del Sur" ' });
+    const [{ data }] = update.mock.calls[0] as [{ data: Record<string, unknown> }];
+    expect(data).toMatchObject({ nombreTitular: 'Mates "del Sur"', nombreBot: ventas.nombreBot, templateVersion: PLANTILLA_VENTAS_VERSION });
+    expect(data.systemPrompt).toContain(JSON.stringify('Mates "del Sur"'));
+    expect(data.descripcion).toContain('Mates "del Sur"');
+    expect(data).not.toHaveProperty('local');
+  });
+
+  it('en uno de turnos conserva las reuniones, y sólo el local no toca el prompt', async () => {
+    const { service, findUnique, update } = crearServicio();
+    findUnique.mockResolvedValue(agenteGuardado);
+    await service.actualizarPerfil('user-1', { nombreBot: 'Sofi' });
+    await service.actualizarPerfil('user-1', { local: { tieneLocal: false } });
+    const datos = update.mock.calls.map(([llamada]) => (llamada as { data: Record<string, unknown> }).data);
+    expect(datos[0]).toMatchObject({ nombreBot: 'Sofi', templateVersion: PLANTILLA_VERSION });
+    expect(datos[0]).not.toHaveProperty('tiposEvento');
+    expect(datos[1]).toEqual({ local: { tieneLocal: false, horarios: [], retiroEnLocal: false } });
+  });
+
+  it('con un local inválido no guarda nada, ni el nombre', async () => {
+    const { service, findUnique, update } = crearServicio();
+    findUnique.mockResolvedValue(ventas);
+    await expect(
+      service.actualizarPerfil('user-1', { nombreBot: 'Nina', local: { tieneLocal: true, enlaceUbicacion: 'http://mapa.test' } }),
+    ).rejects.toMatchObject({ status: 400 });
     expect(update).not.toHaveBeenCalled();
   });
 });

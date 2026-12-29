@@ -11,10 +11,13 @@ import { SeccionFormasDePago } from "@/components/cuenta/SeccionFormasDePago";
 import { SeccionHorarioAtencion } from "@/components/cuenta/SeccionHorarioAtencion";
 import { SeccionLocal } from "@/components/cuenta/SeccionLocal";
 import { AVISOS_MP, SeccionMercadoPago } from "@/components/cuenta/SeccionMercadoPago";
+import { SeccionNotificaciones } from "@/components/cuenta/SeccionNotificaciones";
 import { Button } from "@/components/ui/Button";
+import { puedeConectarIA, tiene, usaAgenda } from "@/lib/asistentes";
 import { API_URL, apiFetch } from "@/lib/api";
 import { EMAIL_SOPORTE } from "@/lib/contacto";
 import { PASSWORD_MIN, problemaDePassword } from "@/lib/password";
+import { vendeServicios } from "@/lib/rubro";
 import { telefonoVisible, useRequireSession, type Usuario } from "@/lib/session";
 
 /** Lo que hay que tipear para habilitar el borrado. Es irreversible. */
@@ -40,7 +43,7 @@ function describirCuenta(user: Usuario): string {
     Boolean,
   );
   const agenda =
-    user.tipoAsistente === "ventas"
+    !usaAgenda(user)
       ? ""
       : user.calendario === "google"
         ? "Tu agenda está en Google Calendar."
@@ -78,7 +81,8 @@ function CuentaContenido() {
   }
 
   const conGoogle = user.calendario === "google";
-  const esVentas = user.tipoAsistente === "ventas";
+  const esVentas = tiene(user, "ventas");
+  const conAgenda = usaAgenda(user);
 
   const eliminar = () => {
     setBorrando(true);
@@ -124,10 +128,10 @@ function CuentaContenido() {
             </p>
           )}
 
-          {esVentas && (
+          {puedeConectarIA(user) && (
             <Grupo titulo="Conexiones">
               <Fila>
-                <SeccionMercadoPago />
+                {esVentas && <SeccionMercadoPago />}
                 <SeccionConexionesIA />
               </Fila>
             </Grupo>
@@ -139,7 +143,7 @@ function CuentaContenido() {
               {/* null = todavía no armó su asistente: no hay lugar que editar. */}
               {user.tipoAsistente && <SeccionLocal tipoAsistente={user.tipoAsistente} />}
               {esVentas && <SeccionFormasDePago />}
-              {!conGoogle && !esVentas && (
+              {!conGoogle && conAgenda && (
                 <section className="rounded-lg border border-line bg-card p-5">
                   <h2 className="mb-2 font-display text-[15px] font-bold text-ink">Tu agenda</h2>
                   <p className="text-[13.5px] leading-[1.6] text-ink-secondary">
@@ -197,7 +201,17 @@ function CuentaContenido() {
 
           {esVentas && (
             <Grupo titulo="Pedidos">
-              <SeccionDatosCliente />
+              <SeccionDatosCliente sinEnvios={vendeServicios(user)} />
+            </Grupo>
+          )}
+
+          {esVentas && (
+            <Grupo titulo="Notificaciones">
+              {/* Al sumar un email se monta de nuevo y lo muestra. */}
+              <SeccionNotificaciones
+                key={user.emailRecuperacion ?? ""}
+                puedeSumarEmail={user.puedeSumarEmailRecuperacion}
+              />
             </Grupo>
           )}
 

@@ -11,6 +11,7 @@ import { CheckpointerService } from './checkpointer.provider.js';
 import { ConversationService, jidDePruebaRecomendaciones } from './conversation.service.js';
 import { MENSAJE_SUSCRIPCION_VENCIDA } from './mensajes.js';
 import { Seccion } from '../equipo/permisos.js';
+import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
 
 /** Cada prueba es una llamada real al modelo: un tope por cuenta para no quemar costo. */
 const PRUEBAS_POR_HORA = 60;
@@ -50,8 +51,8 @@ export class ProbadorRecomendacionesController {
   @Post('probar')
   @HttpCode(HttpStatus.OK)
   async probar(@CurrentUser() user: User, @Body() dto: ProbarRecomendacionDto): Promise<Prueba> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId: user.id }, select: { tipoAsistente: true } });
-    if (agent?.tipoAsistente !== 'ventas') throw new ConflictException('Las recomendaciones son para las cuentas que venden.');
+    const agent = await this.prisma.agent.findUnique({ where: { userId: user.id }, select: SELECT_ASISTENTES });
+    if (!tieneAsistente(agent, 'ventas')) throw new ConflictException('Las recomendaciones son para las cuentas que venden.');
     if (!(await this.subscriptionService.asistenteActivo(user.id))) {
       return { reply: MENSAJE_SUSCRIPCION_VENCIDA, recomendaciones: [] };
     }
@@ -76,7 +77,7 @@ export class ProbadorRecomendacionesController {
     for (const { id } of anteriores) await this.checkpointer.saver.deleteThread(id);
     await this.prisma.conversation.deleteMany({ where: { userId, remoteJid } });
 
-    const respuesta = await this.conversationService.responder(userId, remoteJid, mensaje);
+    const respuesta = await this.conversationService.responder(userId, remoteJid, mensaje, { asistente: 'ventas' });
     return { reply: respuesta.texto, recomendaciones: respuesta.recomendaciones ?? [] };
   }
 }

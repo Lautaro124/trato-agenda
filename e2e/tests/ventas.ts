@@ -9,6 +9,8 @@ export async function crearAgenteVentasPorApi(
     local?: Record<string, unknown>;
     haceEnvios?: boolean;
     datosCliente?: Array<{ tipo: string; etiqueta?: string; obligatorio: boolean }>;
+    /** Qué vende la cuenta. Sin esto, productos. */
+    rubro?: 'productos' | 'servicios';
   } = {},
 ): Promise<{ nombreTitular: string }> {
   const nombreTitular = `Mates E2E ${sufijo()}`;
@@ -20,11 +22,11 @@ export async function crearAgenteVentasPorApi(
   return { nombreTitular };
 }
 
-/** Desde /productos, "Nuevo producto": devuelve el formulario de alta (/productos/nuevo). */
-export async function nuevoProducto(page: Page) {
-  await page.getByRole('link', { name: 'Nuevo producto', exact: true }).click();
+/** Desde /productos, "Nuevo producto" (o "Nuevo servicio"): devuelve el formulario de alta (/productos/nuevo). */
+export async function nuevoProducto(page: Page, que: 'producto' | 'servicio' = 'producto') {
+  await page.getByRole('link', { name: `Nuevo ${que}`, exact: true }).click();
   await page.waitForURL('**/productos/nuevo');
-  return page.getByRole('form', { name: 'Nuevo producto' });
+  return page.getByRole('form', { name: `Nuevo ${que}` });
 }
 
 export type ProductoE2E = {

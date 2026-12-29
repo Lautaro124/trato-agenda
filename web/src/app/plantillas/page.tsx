@@ -12,6 +12,7 @@ import { VistaPreviaPlantilla } from "@/components/plantillas/VistaPreviaPlantil
 import { useAvisos } from "@/components/ui/Avisos";
 import { Button } from "@/components/ui/Button";
 import type { InsertarDato } from "@/components/ui/TextoConDatos";
+import { tiene } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import { useMediaQuery } from "@/lib/pantalla";
 import {
@@ -49,7 +50,7 @@ export default function PlantillasPage() {
   const { user, status } = useRequireSession();
   const router = useRouter();
   // Las plantillas son de la API oficial y hoy sólo tienen usos en ventas.
-  const disponible = user?.tipoAsistente === "ventas";
+  const disponible = tiene(user, "ventas");
 
   useEffect(() => {
     if (status === "authenticated" && user && !disponible) router.replace("/inicio");

@@ -44,6 +44,7 @@ import {
 import { leerSecciones, paginaParaIa, piezasDe } from './secciones.rules.js';
 import { revisarUrl } from './ssrf.rules.js';
 import { canonizarUrl, claveDeOrigen, codigoLibre, codigoSugerido, enlaceMercadoLibre, fuenteDe } from './url.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
 
 /** Una página: hasta 2 MB ya descomprimida, 10 segundos. */
 const MAX_BYTES_PAGINA = 2 * 1024 * 1024;
@@ -167,8 +168,8 @@ export class ImportacionService {
 
   /** Cuenta de ventas (409 si no). Va en todos los planes y en la prueba, como el resto. */
   async exigirAcceso(userId: string): Promise<void> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true } });
-    if (!agent || agent.tipoAsistente !== 'ventas') {
+    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: SELECT_ASISTENTES });
+    if (!tieneAsistente(agent, 'ventas')) {
       throw new ConflictException('La importación de productos es para las cuentas que venden.');
     }
   }

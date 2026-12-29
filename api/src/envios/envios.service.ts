@@ -27,6 +27,7 @@ import {
   type ResolucionEnvio,
   type ZonaRegla,
 } from './envios.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
 
 export class ZonaInvalidaError extends Error {}
 
@@ -333,9 +334,9 @@ export class EnviosService {
   private async exigirVentas(userId: string) {
     const agent = await this.prisma.agent.findUnique({
       where: { userId },
-      select: { tipoAsistente: true, haceEnvios: true, local: true },
+      select: { ...SELECT_ASISTENTES, haceEnvios: true, local: true },
     });
-    if (!agent || agent.tipoAsistente !== 'ventas') {
+    if (!agent || !tieneAsistente(agent, 'ventas')) {
       throw new ConflictException('Los envíos son para las cuentas que venden.');
     }
     return agent;

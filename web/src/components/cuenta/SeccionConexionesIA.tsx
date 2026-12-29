@@ -20,7 +20,7 @@ const APPS: Record<App, { nombre: string; url: string; pasos: Array<{ titulo: st
       { titulo: "Tocá «Agregar conector personalizado»", detalle: "De nombre poné Trato y pegá la dirección." },
       {
         titulo: "Tocá Conectar y aprobá el acceso",
-        detalle: "Se abre Trato: confirmás y volvés a Claude. Para probar, pedile «mostrame mis productos sin stock».",
+        detalle: "Se abre Trato: confirmás y volvés a Claude. Para probar, pedile «mostrame qué preguntas tengo y cómo está Soporte».",
       },
     ],
   },
@@ -32,7 +32,7 @@ const APPS: Record<App, { nombre: string; url: string; pasos: Array<{ titulo: st
       { titulo: "Pegá la dirección", detalle: "De nombre poné Trato y elegí OAuth para iniciar sesión." },
       {
         titulo: "Tocá Crear, después Conectar, y aprobá el acceso",
-        detalle: "Se abre Trato: confirmás y volvés a ChatGPT. Para probar, pedile «mostrame mis productos sin stock».",
+        detalle: "Se abre Trato: confirmás y volvés a ChatGPT. Para probar, pedile «mostrame qué preguntas tengo y cómo está Soporte».",
       },
     ],
     aviso: "Según tu plan, ChatGPT puede pedirte activar el modo desarrollador para agregar conectores propios.",
@@ -47,7 +47,7 @@ function hace(fecha: string): string {
 }
 
 /**
- * Conectar ChatGPT, Claude u otra app de IA al catálogo por MCP: las
+ * Conectar ChatGPT, Claude u otra app de IA a la cuenta por MCP: las
  * conexiones activas (con su botón para cortarlas) y el modal con los pasos.
  */
 export function SeccionConexionesIA() {
@@ -69,7 +69,7 @@ export function SeccionConexionesIA() {
   const desconectar = async (conexion: Conexion) => {
     const ok = await confirmar({
       titulo: `¿Desconectar ${conexion.app}?`,
-      texto: "Deja de poder ver y cambiar tu catálogo. Si la querés usar de nuevo, la volvés a conectar.",
+      texto: "Deja de poder ver y cambiar tu configuración. Si la querés usar de nuevo, la volvés a conectar.",
       confirmar: "Desconectar",
       cancelar: "Mantener",
       tono: "cuidado",
@@ -93,9 +93,9 @@ export function SeccionConexionesIA() {
         <Badge tone="primary">Nuevo</Badge>
       </div>
       <p className="text-[13.5px] leading-[1.6] text-ink-secondary">
-        Conectá tu cuenta y pedile a la IA que cargue, edite o borre productos, fotos, promociones, descuentos, envíos, preguntas del
-        pedido, recomendaciones y anuncios. Los
-        permisos para cada cambio los pide tu app de IA. No ve tus chats, tus clientes, tus pedidos ni tus cobros.
+        Conectá tu cuenta y pedile a la IA que configure tu perfil comercial y el saludo, Soporte y sus tipos de ticket, tus
+        preguntas y, si vendés, tu catálogo: productos, fotos, promociones, descuentos, envíos, recomendaciones y anuncios. Los permisos para cada cambio los pide
+        tu app de IA. No ve tus chats, tus clientes, sus tickets, tus pedidos ni tus cobros.
       </p>
 
       {error && (
@@ -272,9 +272,9 @@ function ModalConectarIA({ urlMcp, onCerrar }: Readonly<{ urlMcp: string; onCerr
           </ol>
 
           <p className="rounded-md bg-page px-3.5 py-3 text-[13px] leading-[1.5] text-ink-secondary">
-            La IA puede ver y cambiar tu catálogo: productos, fotos, promociones, descuentos, cuotas, envíos, preguntas del
-            pedido, recomendaciones y anuncios. No ve chats,
-            clientes, pedidos ni cobros. Los cambios se hacen en el momento: si querés aprobarlos antes, configuralo en
+            La IA puede ver y cambiar tu perfil comercial (nombres, local y datos de contacto), el saludo, la configuración de
+            Soporte, tus preguntas y, si vendés, tu catálogo: productos, fotos, promociones, descuentos, cuotas, envíos, recomendaciones y anuncios. No ve chats, clientes, tickets, pedidos ni
+            cobros. Los cambios se hacen en el momento: si querés aprobarlos antes, configuralo en
             los permisos de tu app de IA.
             {elegida.aviso ? ` ${elegida.aviso}` : ""}
           </p>

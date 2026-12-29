@@ -2,6 +2,7 @@ import type { CuotasProducto } from "./condiciones-pago";
 
 import { apiFetch } from "./api";
 import type { Descuento, DescuentoAGuardar, DescuentoDeProducto } from "./descuentos";
+import type { SuscripcionProducto } from "./suscripcion-producto";
 
 /** Espejo de `ProductoPublico` en la API. */
 export type Producto = {
@@ -36,6 +37,8 @@ export type Producto = {
   imagenes: FotoDeProducto[];
   /** Las cuotas del producto; null = en un pago. */
   cuotas: CuotasProducto | null;
+  /** Cómo se cobra la suscripción (el precio es el de cada cobro); null = pago único. */
+  suscripcion: SuscripcionProducto | null;
 };
 
 /** Una foto del producto (sin los bytes): `actualizada` evita mostrar una cacheada vieja. */
@@ -89,6 +92,8 @@ export type ProductoAGuardar = {
   descuento: DescuentoAGuardar | null;
   /** null = en un pago. */
   cuotas: CuotasProducto | null;
+  /** null = pago único. Con suscripción: en pesos y sin stock, cuotas ni descuento. */
+  suscripcion: SuscripcionProducto | null;
 };
 
 /** Error de la API con el mensaje que ya viene en español (409, 400). */
@@ -107,17 +112,20 @@ const JSON_HEADERS = { "Content-Type": "application/json" };
 
 /** Filtros de stock del catálogo (los mismos que acepta la API). */
 export type EstadoStock = "bajo" | "sin";
+/** Sólo los de pago único (los que se pueden vender en un pedido) o sólo las suscripciones. */
+export type TipoCobro = "unico" | "suscripcion";
 /** Orden del catálogo; sin orden, por nombre. */
 export type OrdenProductos = "nombre" | "recientes" | "precio" | "stock";
 
 /** Los contadores del encabezado del catálogo. */
-export type ResumenCatalogo = { total: number; stockBajo: number; sinStock: number };
+export type ResumenCatalogo = { total: number; suscripciones: number; stockBajo: number; sinStock: number };
 
 export function listarProductos(filtros: {
   q?: string;
   categoria?: string;
   pagina?: number;
   estado?: EstadoStock | null;
+  tipo?: TipoCobro;
   orden?: OrdenProductos;
 }) {
   const params = new URLSearchParams();
@@ -125,6 +133,7 @@ export function listarProductos(filtros: {
   if (filtros.categoria) params.set("categoria", filtros.categoria);
   if (filtros.pagina && filtros.pagina > 1) params.set("pagina", String(filtros.pagina));
   if (filtros.estado) params.set("estado", filtros.estado);
+  if (filtros.tipo) params.set("tipo", filtros.tipo);
   if (filtros.orden && filtros.orden !== "nombre") params.set("orden", filtros.orden);
   const query = params.toString();
   return apiFetch(`/productos${query ? `?${query}` : ""}`).then((res) => json<ListadoProductos>(res));

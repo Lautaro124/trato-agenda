@@ -45,9 +45,10 @@ const TURNO = {
   fin: new Date(hora('10:30')),
 };
 
-function crearPrisma(opciones: { turnoActivo?: typeof TURNO | null; local?: unknown } = {}) {
+function crearPrisma(opciones: { turnoActivo?: typeof TURNO | null; local?: unknown; asistentes?: string[]; preguntas?: unknown[] } = {}) {
   return {
-    agent: { findUnique: vi.fn().mockResolvedValue({ ...AGENT, local: opciones.local ?? null }) },
+    agent: { findUnique: vi.fn().mockResolvedValue({ ...AGENT, local: opciones.local ?? null, asistentes: opciones.asistentes ?? [] }) },
+    configuracionPreguntas: { findUnique: vi.fn().mockResolvedValue({ preguntas: opciones.preguntas ?? [] }) },
     conversation: {
       findUniqueOrThrow: vi.fn().mockResolvedValue(CONVERSATION),
       update: vi.fn().mockResolvedValue({ ...CONVERSATION, nombreCliente: 'Juan' }),
@@ -134,6 +135,19 @@ describe('grafo conversacional', () => {
     expect(llm.invoke).toHaveBeenCalledTimes(1);
     // El humano y la respuesta del agente.
     expect(prisma.message.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('hace la pregunta de «Al empezar» si la cuenta tiene varios asistentes, salvo que ya tenga un turno', async () => {
+    const preguntas = [{ id: 'p1', texto: '¿Cómo nos conociste?', tipo: 'texto', momento: 'inicio', alcance: 'global' }];
+    const asistentes = ['ventas', 'agenda'];
+    const llm = crearModelo([new AIMessage('¿Qué día te queda bien?'), new AIMessage('Dale. ¿Cómo nos conociste?')]);
+    const resultado = await correr({ prisma: crearPrisma({ asistentes, preguntas }), calendarService: crearCalendar(), llm });
+    expect(resultado.messages.at(-1)?.content).toBe('Dale. ¿Cómo nos conociste?');
+    expect(llm.invoke).toHaveBeenCalledTimes(2);
+
+    const conTurno = crearModelo([new AIMessage('¿Lo cambiamos?')]);
+    await correr({ prisma: crearPrisma({ asistentes, preguntas, turnoActivo: TURNO }), calendarService: crearCalendar(), llm: conTurno });
+    expect(conTurno.invoke).toHaveBeenCalledTimes(1);
   });
 
   it('le pasa al modelo el system prompt con las reglas de agenda y el alcance', async () => {

@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { ElegirProductos, SEGMENTO, type ProductoElegible } from "@/components/preguntas/EditorPregunta";
+import { ElegirProductos, type ProductoElegible } from "@/components/preguntas/EditorPregunta";
+import { SEGMENTO } from "@/components/preguntas/segmento";
 import { INPUT, LABEL } from "@/components/productos/EditorProducto";
 import { Button } from "@/components/ui/Button";
 import { FilaInterruptor } from "@/components/ui/FilaInterruptor";

@@ -19,6 +19,7 @@ import { mejorDescuento, type DescuentoAplicado } from './descuentos.rules.js';
 import { descuentosActivos } from './descuentos.types.js';
 import { EmbeddingsClient, literalVector } from './embeddings.client.js';
 import { reservadasPorProducto } from './reservas.js';
+import { leerSuscripcion, type SuscripcionProducto } from './suscripcion-producto.rules.js';
 
 /** Productos que devuelve una búsqueda del asistente: los que entran en un mensaje de WhatsApp. */
 export const RESULTADOS_POR_BUSQUEDA = 8;
@@ -63,6 +64,8 @@ export type ProductoEncontrado = {
   /** Lo que paga hoy el cliente: el de lista menos el mejor descuento vigente (descuentos.rules.ts). */
   precioFinalCentavos: number;
   descuento: DescuentoAplicado | null;
+  /** Si se cobra por suscripción, cada cuánto: el precio es el de cada cobro. null o ausente = pago único. */
+  suscripcion?: SuscripcionProducto | null;
   /** En cuántas cuotas se vende; null o ausente = en un pago. */
   cuotas?: CuotasProducto | null;
   /**
@@ -300,7 +303,9 @@ export class BusquedaService {
       const producto = porId.get(id);
       if (!producto) return [];
       const reservadasProducto = reservadas.get(producto.id) ?? 0;
-      const descuento = mejorDescuento(descuentos, producto, producto.precioCentavos, ahora);
+      // A una suscripción no le tocan ni las promos ni las cuotas de todo el catálogo.
+      const suscripcion = producto.suscripcion === null ? null : leerSuscripcion(producto.suscripcion);
+      const descuento = suscripcion ? null : mejorDescuento(descuentos, producto, producto.precioCentavos, ahora);
       return [
         {
           productoId: producto.id,
@@ -314,7 +319,8 @@ export class BusquedaService {
           precioCentavos: producto.precioCentavos,
           precioFinalCentavos: descuento?.precioFinalCentavos ?? producto.precioCentavos,
           descuento,
-          cuotas: cuotasEfectivas(producto, promocionesCuotas),
+          suscripcion,
+          cuotas: suscripcion ? null : cuotasEfectivas(producto, promocionesCuotas),
           preguntas: describirPreguntas(preguntasDe(todasLasPreguntas, producto.id), todasLasPreguntas) || null,
           hayStock: hayStock(producto, 1, reservadasProducto),
           stock: describirStock(producto, reservadasProducto),

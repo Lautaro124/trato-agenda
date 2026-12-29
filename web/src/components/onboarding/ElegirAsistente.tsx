@@ -19,6 +19,15 @@ export const ICONO_BOLSA = (
   </svg>
 );
 
+/** Un maletín: lo que se contrata (servicios, planes, membresías). */
+export const ICONO_SERVICIO = (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <rect x="3" y="7" width="18" height="13" rx="2.5" />
+    <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" />
+    <path d="M3 12.5h18" />
+  </svg>
+);
+
 const OPCIONES: Array<{ id: TipoAsistente; label: string; descripcion: string; ideal: string; icono: ReactNode }> = [
   {
     id: "agenda",
@@ -33,6 +42,14 @@ const OPCIONES: Array<{ id: TipoAsistente; label: string; descripcion: string; i
     descripcion: "Responde precios y stock de tu catálogo, toma pedidos y manda el link de pago.",
     ideal: "Comercios · tiendas · emprendimientos",
     icono: ICONO_BOLSA,
+  },
+  {
+    id: "servicios",
+    label: "Vender servicios",
+    descripcion:
+      "Explica tus servicios y planes, recomienda el que le sirve a cada cliente y manda el link para contratarlo o suscribirse.",
+    ideal: "Gimnasios · cursos · agencias · membresías",
+    icono: ICONO_SERVICIO,
   },
 ];
 

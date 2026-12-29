@@ -25,6 +25,7 @@ import {
   obtenerChat,
   obtenerFicha,
   obtenerIndicadores,
+  pedirLinkSuscripcion,
   tomarControl,
   type AdjuntoBorrador,
   type CambioDeTrato,
@@ -34,6 +35,8 @@ import {
   type IndicadoresChats,
   type ListaChats as Lista,
   type MensajeChat,
+  type PedidoLinkSuscripcion,
+  type SuscripcionDelChat,
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { usePreferenciasNavegacion } from "@/lib/navegacion";
@@ -61,7 +64,8 @@ const TEXTO_TRATO: Record<CambioDeTrato["estado"], string> = {
 /**
  * Los chats de WhatsApp en Inicio (LAU-81): indicadores rápidos (sólo sin
  * chat abierto), la lista con la etapa de cada venta, el chat abierto y, en
- * cuentas de ventas, los datos para cerrar el trato. Ningún chat se abre solo:
+ * cuentas de ventas, los datos para cerrar el trato. Ningún chat se abre solo
+ * (salvo el que pide un enlace, como el de un ticket):
  * así se ven los indicadores al entrar. En el celular se ve la lista o el
  * chat, uno por vez y a pantalla completa.
  */
@@ -69,8 +73,11 @@ export function BandejaChats({
   ventas,
   sinChats,
   onAbierto,
+  inicial,
 }: Readonly<{
   ventas: boolean;
+  /** El chat que se abre al entrar, por ejemplo desde un ticket (`/inicio?chat=<id>`). */
+  inicial?: string | null;
   /** Avisa si hay un chat abierto: en el celular ocupa toda la pantalla. */
   onAbierto?: (abierto: boolean) => void;
   /** Lo que se muestra mientras la cuenta no tiene ningún chat (por ejemplo, lo que falta para vender). */
@@ -176,6 +183,14 @@ export function BandejaChats({
     void cargarLista();
     void cargarIndicadores();
   }, [cargarLista, cargarIndicadores]);
+
+  // Se pidió un chat puntual (un enlace desde Tickets activos): se abre una vez al entrar.
+  const abrioInicial = useRef(false);
+  useEffect(() => {
+    if (!inicial || abrioInicial.current) return;
+    abrioInicial.current = true;
+    elegir(inicial);
+  }, [inicial, elegir]);
 
   // Tiempo real: la API avisa cuando cambia algo y se vuelve a pedir lo que se ve.
   useEffect(() => {
@@ -307,6 +322,22 @@ export function BandejaChats({
     }
   };
 
+  const generarLink = async (pedido: PedidoLinkSuscripcion): Promise<SuscripcionDelChat | null> => {
+    const id = seleccionadoRef.current;
+    if (!id) return null;
+    setTrabajando(true);
+    try {
+      const suscripcion = await pedirLinkSuscripcion(id, pedido);
+      void cargarFicha(id);
+      return suscripcion;
+    } catch (err) {
+      avisar(mensajeDe(err, "No pudimos generar el link. Probá de nuevo."), "error");
+      return null;
+    } finally {
+      setTrabajando(false);
+    }
+  };
+
   // Como en WhatsApp: se ve al toque y, si no se guarda, vuelve a lo que había.
   const etiquetar = async (ids: string[]) => {
     if (!detalle) return;
@@ -339,6 +370,7 @@ export function BandejaChats({
       error={errorFicha}
       trabajando={trabajando}
       onTrato={marcarTrato}
+      onLinkSuscripcion={generarLink}
     />
   ) : null;
   // Con lugar van en la tercera columna, salvo que los haya escondido; si no, se abren en una hoja.

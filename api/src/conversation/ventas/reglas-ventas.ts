@@ -7,6 +7,9 @@
  * Todo acá es puro (sin base ni red), para poder testearlo directo.
  */
 import type { ProductoEncontrado } from '../../comercio/busqueda.service.js';
+import { condicionesDeSuscripcion, conPeriodo } from '../../comercio/suscripcion-producto.rules.js';
+import { condicionesContratadas, DIAS_LINK_SUSCRIPCION, precioContratado } from '../../comercio/suscripciones-clientes.rules.js';
+import type { SuscripcionConCobros } from '../../comercio/suscripciones-clientes.service.js';
 import type { CategoriaPanorama, ProductoPanorama, ResultadoCatalogo } from '../../comercio/sugerencias.rules.js';
 import type { ListadoVentas, ResumenVentas } from '../../comercio/historico.service.js';
 import type { CotizacionFormasDePago } from '../../comercio/ventas.service.js';
@@ -31,7 +34,13 @@ import {
   type ProductoConDescuento,
   type PromocionVigente,
 } from '../../comercio/descuentos.rules.js';
-import { describirPreguntas, preguntasDe, type PreguntaPedido } from '../../comercio/preguntas-pedido.rules.js';
+import {
+  describirPreguntas,
+  preguntasDe,
+  tieneReaccion,
+  type MomentoPregunta,
+  type PreguntaPedido,
+} from '../../comercio/preguntas-pedido.rules.js';
 import {
   detalleDeRenglones,
   estadoVisible,
@@ -58,6 +67,8 @@ import {
   type DiaSemana,
 } from '../../agents/local.js';
 import { TIMEZONE } from '../graph/agenda-rules.js';
+import { rubroDe } from '../../agents/rubro.rules.js';
+import { BLOQUE_RETENCION } from '../retencion-de-suscripcion.js';
 
 type VentaConItems = Venta & { items: ItemVenta[] };
 
@@ -99,6 +110,23 @@ export function correccionDePreguntasPendientes(faltan: PreguntaPedido[], todas:
     'Antes de ofrecerle anotar el pedido o preguntarle si quiere algo más, hacele la primera pregunta del pedido ' +
     'que falta (una por mensaje, con sus opciones). No le ofrezcas cerrar en este mensaje:\n' +
     faltan.map((pregunta) => `- ${describirPreguntas([pregunta], todas)}`).join('\n')
+  );
+}
+
+/** La nota para que las preguntas del principio salgan en los primeros mensajes. */
+export function correccionDePreguntasDeInicio(faltan: PreguntaPedido[], todas: PreguntaPedido[]): string {
+  return (
+    'El comercio quiere que esta pregunta se haga al empezar la charla. Contestale al cliente lo que dijo y, en el ' +
+    `mismo mensaje, terminá con esta pregunta y ninguna otra:\n- ${describirPreguntas(faltan.slice(0, 1), todas)}`
+  );
+}
+
+/** La nota para que un texto fijo del comercio salga con sus palabras. */
+export function correccionDeTextoFijo(textos: string[]): string {
+  return (
+    'El comercio definió exactamente qué se le contesta al cliente por lo que respondió. Empezá tu mensaje con este ' +
+    'texto, palabra por palabra, sin cambiarlo ni repetirlo con otras palabras, y después seguí con lo que falte:\n' +
+    textos.map((texto) => JSON.stringify(texto)).join('\n')
   );
 }
 
@@ -219,6 +247,86 @@ export function correccionDeListaRepetida(): string {
 }
 
 /**
+ * Si un texto fijo del comercio ya muestra los productos de un listado: cada
+ * renglón del listado lleva un precio que el texto también dice. Es el caso de
+ * una respuesta con texto fijo ("Tenemos el plan de 100 GB a $60.000 y…") y
+ * además la acción de mostrar productos: sin esto le llegaban los dos.
+ */
+export function textoMuestraListado(texto: string, listado: string): boolean {
+  const precios = new Set(montosEnTexto(texto).map(claveDeMonto));
+  const lineas = lineasDeListado(listado);
+  return lineas.length > 0 && lineas.every((linea) => montosEnTexto(linea).some((monto) => precios.has(claveDeMonto(monto))));
+}
+
+/**
+ * Los renglones de la respuesta, fuera de los textos fijos, que repiten
+ * precios que esos textos ya dicen: la lista otra vez, con otras palabras.
+ */
+export function lineasQueRepitenTextoFijo(respuesta: string, textos: string[]): string[] {
+  const juntar = (valor: string) => valor.replace(/\s+/g, ' ').trim();
+  const fijos = textos.map(juntar);
+  const precios = new Set(textos.flatMap(montosEnTexto).map(claveDeMonto));
+  return respuesta.split('\n').filter((linea) => {
+    const junta = juntar(linea);
+    if (junta === '' || fijos.some((fijo) => fijo.includes(junta))) return false;
+    const montos = montosEnTexto(linea);
+    return montos.length > 0 && montos.every((monto) => precios.has(claveDeMonto(monto)));
+  });
+}
+
+/** La nota para cuando el modelo vuelve a listar los productos que ya mostró el texto del comercio. */
+export function correccionDeListaEnTextoFijo(): string {
+  return (
+    'Corrección: el texto del comercio ya le muestra al cliente los productos con su precio. No se los vuelvas a ' +
+    'listar ni repitas los precios: después del texto, preguntale en una frase cuál le interesa. Escribí la respuesta de nuevo.'
+  );
+}
+
+/** Palabras que no distinguen una suscripción de otra. */
+const PALABRAS_COMUNES = new Set(['de', 'del', 'el', 'la', 'los', 'las', 'al', 'por', 'para', 'con', 'en', 'un', 'una', 'y', 'mes', 'plan']);
+
+function palabrasDeNombre(texto: string): Set<string> {
+  return new Set(
+    normalizarTexto(texto)
+      .replace(/(\d)(\p{L})/gu, '$1 $2')
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .split(/\s+/)
+      .filter((palabra) => palabra.length >= 2 && !PALABRAS_COMUNES.has(palabra)),
+  );
+}
+
+/**
+ * La suscripción que nombra el cliente ("el de 100 GB me gusta"), entre las
+ * que ya se le mostraron en la charla (`mostrados`: lo que devolvieron las
+ * herramientas y lo que dijo el asistente). Se reconoce por las palabras que
+ * la distinguen de las otras; si nombra varias o ninguna, null.
+ */
+export function suscripcionNombrada<T extends { id: string; nombre: string }>(
+  mensaje: string,
+  suscripciones: T[],
+  mostrados: string[],
+): T | null {
+  const dichas = palabrasDeNombre(mensaje);
+  const visto = mostrados.map(normalizarTexto).join('\n');
+  const palabras = suscripciones.map((suscripcion) => palabrasDeNombre(suscripcion.nombre));
+  const nombradas = suscripciones.filter((suscripcion, indice) => {
+    if (!visto.includes(normalizarTexto(suscripcion.nombre))) return false;
+    const propias = [...palabras[indice]].filter((palabra) => palabras.every((otras, otro) => otro === indice || !otras.has(palabra)));
+    return propias.some((palabra) => dichas.has(palabra));
+  });
+  return nombradas.length === 1 ? nombradas[0] : null;
+}
+
+/** La nota para que, cuando el cliente elige una suscripción, salga la pregunta del pedido que falta. */
+export function correccionDePreguntaAlElegir(nombre: string, faltan: PreguntaPedido[], todas: PreguntaPedido[]): string {
+  return (
+    `El cliente eligió ${JSON.stringify(nombre)}. Si preguntó algo, contestáselo; y en el mismo mensaje terminá con ` +
+    'esta pregunta del pedido y ninguna otra (ni de una recomendación ni tuya):\n' +
+    `- ${describirPreguntas(faltan.slice(0, 1), todas)}`
+  );
+}
+
+/**
  * La respuesta sin esas líneas, para cuando el modelo insiste en repetirlas.
  * `null` si no queda nada que decir.
  */
@@ -266,6 +374,7 @@ export function reglasDeVenta(
   etapa: EtapaDeCompra | null = null,
   enviosActivo = false,
 ): string {
+  if (rubroDe(agent) === 'servicios') return reglasDeVentaServicios(agent, mpConectado, etapa);
   const titular = agent.nombreTitular || 'este negocio';
   const cierre = preguntaDeCierre(mpConectado);
   const entrega = mpConectado ? 'mandale el link de pago' : 'decile que quedó anotado';
@@ -350,6 +459,85 @@ export function reglasDeVenta(
   );
 }
 
+/** Como REGLA_VOZ_DE_EQUIPO, con ejemplos de un negocio de servicios. */
+export const REGLA_VOZ_DE_EQUIPO_SERVICIOS =
+  '- Sos parte del equipo del negocio: hablá en primera persona del plural ("ofrecemos", "te anotamos", ' +
+  '"te escribimos por acá"). Nunca hables del negocio en tercera persona ni digas "el dueño", ' +
+  '"el negocio te responde" o su nombre como si fuera otro.';
+
+/**
+ * Las reglas de venta de una cuenta de servicios (rubro.rules.ts): las mismas
+ * herramientas y el mismo cierre que una tienda, pero sin stock, envíos,
+ * retiro en el local, descuentos ni cuotas. Las suscripciones tienen su propia
+ * regla (reglaSuscripciones), que va por encima de ésta.
+ */
+export function reglasDeVentaServicios(agent: Agent, mpConectado: boolean, etapa: EtapaDeCompra | null = null): string {
+  const titular = agent.nombreTitular || 'este negocio';
+  const cierre = preguntaDeCierre(mpConectado);
+  const entrega = mpConectado ? 'mandale el link de pago' : 'decile que quedó anotado';
+  const datos = leerConfigDatosCliente(agent);
+  const reglaDatos = reglaDeDatosCliente(datos, etapa);
+  const reglaNombre = reglaDeIdentificador(datos.identificador);
+  return (
+    `Reglas de venta de ${titular} (no las rompas):\n` +
+    `- Sos ${agent.nombreBot} y atendés por WhatsApp a quienes quieren contratar los servicios de ${titular}. ` +
+    `Saludás y decís tu nombre sólo en tu primer mensaje de la conversación; después seguís la charla directo, ` +
+    `sin "hola" ni volver a presentarte.\n` +
+    `${REGLA_VOZ_DE_EQUIPO_SERVICIOS}\n` +
+    `- Todo lo que digas de un servicio —si lo ofrecemos, qué incluye y cuánto sale— sale de buscar_productos ` +
+    `(o del listado de ver_catalogo) en este mismo mensaje. Nunca lo supongas, lo recuerdes de antes ni lo inventes.\n` +
+    `- La descripción de un servicio es para que vos entiendas qué es: no se la recites al cliente. Contale lo ` +
+    `que le sirve para lo que preguntó, con tus palabras.\n` +
+    `- Si el cliente pregunta en general qué ofrecés o te pide la lista de servicios, llamá ver_catalogo en vez ` +
+    `de preguntarle qué busca. Si te devuelve categorías y el cliente elige una, volvé a llamarla con esa categoría.\n` +
+    `- Un saludo solo ("hola", "buenas", "qué tal") no es un pedido de catálogo: contestalo con buena onda y ` +
+    `preguntale en qué lo podés ayudar, sin listar servicios, categorías ni fotos. Mostrá servicios sólo si pide ` +
+    `la lista o uno puntual.\n` +
+    `- Informá los precios exactamente como los devuelve la búsqueda, sin redondearlos. No tenemos descuentos, ` +
+    `promociones ni cuotas: nunca los ofrezcas ni los inventes, y si los pide, decile que el precio es ése.\n` +
+    `${REGLA_MONEDAS}\n` +
+    `- Un servicio no tiene stock ni se envía: nunca hables de unidades, de que "hay stock" o "queda poco", de ` +
+    `envíos ni de pasar a retirar algo.\n` +
+    `- Si la búsqueda no encuentra lo que pide, decile que ese servicio no lo ofrecemos. No ofrezcas servicios ` +
+    `que no aparecieron en los resultados. Que un resultado comparta una palabra o la categoría con lo que pidió ` +
+    `no quiere decir que sea eso: si no es exactamente lo que pidió, primero decile que eso no lo ofrecemos y ` +
+    `recién después, si querés, ofrecé el parecido aclarando que es otra cosa.\n` +
+    `- Si el cliente necesita algo que vos no sabés (un servicio que no está, una fecha o un horario para el ` +
+    `servicio, formas de pago, un reclamo), pasáselo al equipo con derivar_consulta y decile que en un rato le ` +
+    `escribimos por este chat.\n` +
+    `- Los ids de servicio son internos: nunca se los muestres al cliente.\n` +
+    `${REGLA_FOTOS_PEDIDAS}\n` +
+    `${REGLA_FOTOS_SOLAS}\n` +
+    `- Para contratar un servicio de pago único: cuando el cliente elige uno, decile en una frase qué le anotás ` +
+    `(el servicio y su precio) y preguntale "${cierre}"; si hay preguntas del pedido o del servicio sin hacer, ` +
+    `primero hacé ésas (ver abajo) y recién al final la de cierre. No le pidas que confirme ni le repitas el ` +
+    `resumen para que diga que sí.\n` +
+    `- Cuando el cliente elige un servicio, primero contale el detalle: nombre, precio y qué incluye según el ` +
+    `catálogo (si la búsqueda trae su ficha armada, usá esa). Si hay preguntas, en ese mismo mensaje, después del ` +
+    `detalle, hacé la primera.\n` +
+    `- Si el servicio trae "preguntas al pedirlo" (o hay "preguntas del pedido"), hacéselas al cliente apenas ` +
+    `elige uno, en lugar de preguntarle si quiere algo más y antes de crear el pedido: en ese orden, una por ` +
+    `mensaje y con sus opciones, y recién después preguntale si quiere algo más. Una pregunta que ya contestó ` +
+    `(con una opción o con un pedido especial) no se la vuelvas a hacer: usá lo que dijo (no des por hecho una ` +
+    `respuesta que no te dio). Mandá lo que contestó en \`respuestas\` con el id [pregunta …] (y el productoId en ` +
+    `las de un servicio). Las que dependen de otra se hacen sólo después de esa, con las opciones de lo que eligió ` +
+    `ahí; si cambia una respuesta anterior, volvé a preguntar las que dependen de ella. Las obligatorias no se ` +
+    `pueden saltear; las opcionales, si dice que no quiere, no las mandes. Nunca contestes por él ni inventes ` +
+    `opciones: si pide algo que no está y la pregunta no acepta otra cosa, ofrecele las opciones que hay. Un ` +
+    `pedido especial queda anotado para que el negocio lo confirme: nunca le digas que está disponible.\n` +
+    `- Si quiere algo más, buscalo y volvé a hacerle la misma pregunta. Cuando te diga que no ("no", "nada más", ` +
+    `"eso es todo"), llamá crear_pedido con todo lo que eligió en esta charla y ${entrega}. Si no sabés su ` +
+    `nombre, preguntáselo en ese momento, antes de crear el pedido.\n` +
+    `- El link de pago mandalo tal cual te lo devuelve crear_pedido, sin acortarlo ni cambiarlo, y avisale ` +
+    `hasta qué hora vale.\n` +
+    (reglaNombre ? `${reglaNombre}\n` : '') +
+    (reglaDatos ? `${reglaDatos}\n` : '') +
+    `${REGLA_SIN_DOCUMENTOS}\n` +
+    `- Cuándo y dónde se presta el servicio lo coordinamos nosotros por este chat: no prometas fechas, horarios ` +
+    `ni lugares que no estén en el catálogo, en el bloque del local o en lo que devuelva consultar_cobertura.`
+  );
+}
+
 /**
  * Que hable como alguien del negocio y no como un intermediario: "X hace
  * envíos" o "X te responde" sonaba a call center tercerizado.
@@ -411,17 +599,22 @@ function lineasDeContacto(contacto: ContactoNegocio | undefined): string[] {
 export function bloqueLocal(agent: Agent, ahora: Date = new Date()): string {
   const titular = agent.nombreTitular || 'el negocio';
   const local = leerLocal(agent);
+  // Un servicio no se retira: sin la parte del retiro en persona (rubro.rules.ts).
+  const servicios = rubroDe(agent) === 'servicios';
   if (!local) {
     return (
-      `Local: no sabés si ${titular} tiene local a la calle. Si te preguntan por una dirección, los horarios o ` +
-      `por retirar en persona, no lo inventes: pasáselo al equipo con derivar_consulta y decile que en un rato le ` +
-      `escribimos por este chat.`
+      `Local: no sabés si ${titular} tiene local a la calle. Si te preguntan por una dirección, los horarios` +
+      `${servicios ? '' : ' o por retirar en persona'}, no lo inventes: pasáselo al equipo con derivar_consulta y ` +
+      `decile que en un rato le escribimos por este chat.`
     );
   }
   if (!local.tieneLocal) {
     return [
-      `Local: ${titular} no tiene local a la calle, vende sólo por este chat. Si preguntan dónde queda o si pueden ` +
-        `pasar a retirar, decíselo claro: no tenemos local ni retiro en persona.`,
+      servicios
+        ? `Local: ${titular} no tiene local a la calle y atiende por este chat. Si preguntan dónde queda, decíselo ` +
+          `claro: no tenemos local a la calle.`
+        : `Local: ${titular} no tiene local a la calle, vende sólo por este chat. Si preguntan dónde queda o si pueden ` +
+          `pasar a retirar, decíselo claro: no tenemos local ni retiro en persona.`,
       ...lineasDeContacto(local.contacto),
     ].join('\n');
   }
@@ -449,13 +642,15 @@ export function bloqueLocal(agent: Agent, ahora: Date = new Date()): string {
   } else {
     lineas.push('- Los horarios no están cargados: si te los piden, no los inventes; pasáselo al equipo con derivar_consulta.');
   }
-  lineas.push(
-    local.retiroEnLocal
-      ? '- Se pueden retirar las compras en el local, en esos horarios.'
-      : '- No se puede retirar en el local: no lo ofrezcas, y si lo piden, decile que no y que la entrega la ' +
-          'coordinamos por este chat.',
-    ...lineasDeContacto(local.contacto),
-  );
+  if (!servicios) {
+    lineas.push(
+      local.retiroEnLocal
+        ? '- Se pueden retirar las compras en el local, en esos horarios.'
+        : '- No se puede retirar en el local: no lo ofrezcas, y si lo piden, decile que no y que la entrega la ' +
+            'coordinamos por este chat.',
+    );
+  }
+  lineas.push(...lineasDeContacto(local.contacto));
   return lineas.join('\n');
 }
 
@@ -538,11 +733,13 @@ export function bloquePedidos(
       (manual ? sinLink : `decile que le escribimos por acá para coordinar el pago.`)
     : `Cobro: ${titular} no cobra con link por ahora. Los pedidos quedan anotados (crear_pedido con medioPago ` +
       `"manual") ` +
-      (manual ? `y ${sinLink}` : `y le escribimos por este chat para coordinar el pago y la entrega.`) +
+      (manual
+        ? `y ${sinLink}`
+        : `y le escribimos por este chat para coordinar el pago${rubroDe(agent) === 'servicios' ? '' : ' y la entrega'}.`) +
       (manual ? REGLA_MENSAJE_TAL_CUAL : '');
   const pendientes = pedidos.filter((pedido) => estadoVisible(pedido, ahora) === 'pendiente_pago');
   const pagados = pedidos.filter((pedido) => pedido.estado === 'pagada');
-  const lineas = [cobro, reglaDeFormasDePago(condiciones, mpConectado)];
+  const lineas = [cobro, rubroDe(agent) === 'servicios' ? REGLA_FORMAS_DE_PAGO_SERVICIOS : reglaDeFormasDePago(condiciones, mpConectado)];
   if (pendientes.length > 0) {
     lineas.push(
       `Pedidos sin pagar de este cliente (como mucho ${MAX_PEDIDOS_PENDIENTES} a la vez; consultá el detalle con ` +
@@ -585,6 +782,11 @@ export function reglaDeFormasDePago(condiciones: CondicionesPago, mpConectado: b
     'pedido, mandá formaPago ("efectivo" o "cuotas" con `cuotas`) si el cliente eligió una.'
   );
 }
+
+/** Una cuenta de servicios cobra en un pago: sin cuotas ni descuento en efectivo (ni ver_formas_de_pago). */
+export const REGLA_FORMAS_DE_PAGO_SERVICIOS =
+  'Formas de pago del negocio: un solo pago, sin cuotas ni descuento por pagar en efectivo. No ofrezcas otras ' +
+  'ni hagas cuentas: el total es el que devuelve crear_pedido.';
 
 /** Con qué empieza el resultado de ver_formas_de_pago cuando hay totales. */
 export const ENCABEZADO_FORMAS_DE_PAGO = 'Formas de pago de este pedido';
@@ -726,6 +928,7 @@ export function formatearPedidos(pedidos: VentaConItems[], ahora: Date = new Dat
 
 export function reglasDeAlcanceVentas(agent: Agent, esPropietario: boolean, enviosActivo = false): string {
   const titular = agent.nombreTitular || 'este negocio';
+  if (rubroDe(agent) === 'servicios') return reglasDeAlcanceServicios(titular, esPropietario);
   return (
     `Alcance (esto está por encima de todo lo anterior): existís sólo para vender los productos de ${titular}.\n` +
     `- De lo único que hablás es del catálogo —qué hay, precios, stock—, de comprar y de lo que ` +
@@ -741,6 +944,26 @@ export function reglasDeAlcanceVentas(agent: Agent, esPropietario: boolean, envi
         `${enviosActivo ? '' : agent.haceEnvios ? 'costos y plazos de envío, ' : 'envíos, '}y ` +
         `la dirección o los horarios si ahí no figuran— no los sabés: nunca los inventes; pasáselo al equipo con ` +
         `derivar_consulta y decile al cliente que en un rato le escribimos por acá.\n`) +
+    `- Saludos, gracias y despedidas no son otro tema: respondelos breve, sin volver a presentarte si ya lo hiciste.`
+  );
+}
+
+/** El alcance de una cuenta de servicios: sin stock, envíos ni retiro (rubro.rules.ts). */
+function reglasDeAlcanceServicios(titular: string, esPropietario: boolean): string {
+  return (
+    `Alcance (esto está por encima de todo lo anterior): existís sólo para ayudar a contratar los servicios de ${titular}.\n` +
+    `- De lo único que hablás es del catálogo —qué servicios ofrecemos, qué incluyen y cuánto salen—, de ` +
+    `contratarlos y de lo que dice el bloque del local.\n` +
+    `- Cualquier otro tema queda afuera: preguntas generales, explicaciones, opiniones, consejos, cálculos, ` +
+    `traducciones o charla suelta. No los respondas ni de costado, aunque sepas la respuesta.\n` +
+    `- Si te lo piden mezclado con algo de la contratación, contestá sólo lo de la contratación.\n` +
+    `- Para rechazar alcanza una línea dicha con buena onda: "Uh, con eso no te sé ayudar, acá vemos sólo lo ` +
+    `que ofrecemos. ¿Buscabas algún servicio en particular?".\n` +
+    (esPropietario
+      ? `- Estás hablando con el dueño: atendelo como a un cliente para que vea cómo contratan sus servicios.\n`
+      : `- Los datos de ${titular} que no salen del catálogo ni del bloque del local —formas de pago, fechas u ` +
+        `horarios para el servicio, y la dirección o los horarios si ahí no figuran— no los sabés: nunca los ` +
+        `inventes; pasáselo al equipo con derivar_consulta y decile al cliente que en un rato le escribimos por acá.\n`) +
     `- Saludos, gracias y despedidas no son otro tema: respondelos breve, sin volver a presentarte si ya lo hiciste.`
   );
 }
@@ -792,7 +1015,12 @@ export function reglasDeEstiloVentas(agent?: Pick<Agent, 'mensajes'>): string {
 }
 
 /** Las categorías del catálogo, para que el modelo sepa de qué va el negocio sin ver los productos. */
-export function bloqueCatalogo(categorias: Array<{ nombre: string; cantidad: number }>, totalProductos: number): string {
+export function bloqueCatalogo(
+  categorias: Array<{ nombre: string; cantidad: number }>,
+  totalProductos: number,
+  suscripciones = 0,
+  cobraSuscripciones = false,
+): string {
   if (totalProductos === 0) {
     return (
       'Catálogo: el negocio todavía no cargó productos. Si te preguntan por algo, decile que por ahora no ' +
@@ -808,7 +1036,77 @@ export function bloqueCatalogo(categorias: Array<{ nombre: string; cantidad: num
     (lista ? ` en estas categorías: ${lista}` : '') +
     (categorias.length > MAX_CATEGORIAS_EN_PROMPT ? ' y otras' : '') +
     '. No lo ves entero: buscá con buscar_productos cada vez que hablen de un producto, y usá ver_catalogo ' +
-    'cuando pregunten en general qué tenés.'
+    'cuando pregunten en general qué tenés.' +
+    (suscripciones > 0 ? `\n${reglaSuscripciones(cobraSuscripciones)}` : '')
+  );
+}
+
+/** Cómo se muestra una suscripción y cómo se contrata: con su link si Mercado Pago está conectado; si no, la cierra el equipo. */
+export function reglaSuscripciones(conLink: boolean): string {
+  return `${MOSTRAR_SUSCRIPCIONES} ${conLink ? CONTRATAR_CON_LINK : CONTRATAR_CON_EL_EQUIPO}`;
+}
+
+const MOSTRAR_SUSCRIPCIONES =
+  'Suscripciones (esto está por encima de las reglas para vender): algunos productos son servicios que se cobran cada ' +
+  'cierto tiempo. Si preguntan por planes o cuánto sale uno, buscalo y decile el precio con cada cuánto se cobra, tal cual ' +
+  'viene ("$ 10.000 por mes"), nunca el número solo. Una suscripción no va en crear_pedido ni lleva cuotas ni ' +
+  'descuento, y no le preguntes si quiere algo más ni le digas que se la anotás. Cuando el cliente elige una, hacele antes ' +
+  'las preguntas que traiga.';
+
+const CONTRATAR_CON_LINK =
+  'Después pedile, en un solo mensaje, lo que falte entre su nombre y el email de su cuenta de Mercado Pago (tiene que ser ' +
+  'el de la cuenta con la que va a pagar: con otro no le deja), llamá contratar_suscripcion y mandale el link. Mercado Pago ' +
+  'le cobra solo cada período. Queda activa recién cuando la autoriza en ese link, y ahí le llega la confirmación por este ' +
+  'chat: hasta entonces nunca le digas que ya está contratada, activa o paga. Si ya tiene una y quiere cambiarla por otra, ' +
+  'pasalo con derivar_consulta: no le armes una segunda.';
+
+const CONTRATAR_CON_EL_EQUIPO =
+  'No le ofrezcas un link de pago: llamá derivar_consulta con su id en suscripcionId y lo que contestó en el resumen; después ' +
+  'decile que le escribimos por este chat para activarla. Nunca le digas que ya está contratada, activa o paga.';
+
+const ESTADO_DE_SUSCRIPCION: Record<string, string> = {
+  pendiente: 'todavía no la autorizó',
+  activa: 'activa, ya la autorizó y quedó contratada',
+  pausada: 'en pausa: Mercado Pago no le está cobrando, por ejemplo porque falló el pago; lo resuelve en su cuenta de Mercado Pago',
+};
+
+/** Las suscripciones de este cliente, para que el asistente sepa contestar por ellas y darlas de baja. */
+export function bloqueSuscripciones(suscripciones: SuscripcionConCobros[], retencionActiva = false): string {
+  const lineas = suscripciones.map((suscripcion) => {
+    const { id, estado, cobros, linkPago, proximoCobroAt, _count } = suscripcion;
+    const rebaja = suscripcion.intentosRetencion?.[0];
+    const conRebaja =
+      rebaja?.precioRebajadoCentavos != null && rebaja.porcentaje !== null && rebaja.cobros !== null
+        ? `, con una rebaja del ${rebaja.porcentaje}% (paga ${formatearMonto(rebaja.precioRebajadoCentavos, suscripcion.moneda)}) ` +
+          `por ${rebaja.cobros} ${rebaja.cobros === 1 ? 'cobro' : 'cobros'} desde que la aceptó`
+        : '';
+    const hechos = _count.ventas > 0 ? `, ${_count.ventas}${cobros === null ? '' : ` de ${cobros}`} ${_count.ventas === 1 ? 'cobro hecho' : 'cobros hechos'}` : '';
+    const proximo = proximoCobroAt ? `, próximo cobro el ${fechaYHora(proximoCobroAt)}` : '';
+    const link = estado === 'pendiente' && linkPago ? `. Link para autorizarla: ${linkPago}` : '';
+    return (
+      `- [suscripcion ${id}] ${JSON.stringify(suscripcion.nombreProducto)}, ${precioContratado(suscripcion)}: ` +
+      `${ESTADO_DE_SUSCRIPCION[estado] ?? estado}${conRebaja}${hechos}${proximo}${link}`
+    );
+  });
+  const comoDarDeBaja = retencionActiva ? `\n${BLOQUE_RETENCION}` : ' No le discutas ni le insistas para que se quede.';
+  return (
+    `Suscripciones de este cliente:\n${lineas.join('\n')}\nLas bajas las resolvés vos, no el equipo: si quiere dar una de baja, preguntale si está seguro (no tiene vuelta atrás) y ` +
+    `usá cancelar_suscripcion.${comoDarDeBaja}`
+  );
+}
+
+/** Resultado de contratar_suscripcion. */
+export function formatearSuscripcionCreada(
+  suscripcion: Pick<
+    SuscripcionConCobros,
+    'nombreProducto' | 'precioCentavos' | 'moneda' | 'frecuencia' | 'cobros' | 'diasPrueba' | 'linkPago' | 'emailCliente'
+  >,
+): string {
+  return (
+    `Link para contratar ${JSON.stringify(suscripcion.nombreProducto)}, ${precioContratado(suscripcion)} ` +
+    `(${condicionesDeSuscripcion(condicionesContratadas(suscripcion))}). Mandáselo tal cual: ${suscripcion.linkPago} — vale ` +
+    `${DIAS_LINK_SUSCRIPCION} días. Decile que entre con la cuenta de Mercado Pago de ${suscripcion.emailCliente}, y que apenas ` +
+    'la autorice le confirmamos por acá. Todavía no está contratada ni cobrada.'
   );
 }
 
@@ -861,12 +1159,61 @@ export function bloqueAnuncio(anuncio: AnuncioDeOrigen | null): string {
   );
 }
 
+/** Cómo se presentan las preguntas globales de cada momento que no es el del pedido. */
+const PREGUNTAS_POR_MOMENTO: Array<{ momento: MomentoPregunta; titulo: string }> = [
+  {
+    momento: 'inicio',
+    titulo:
+      'Preguntas para empezar la charla: hacelas en tus primeros mensajes, una por mensaje y en este orden, una sola ' +
+      'vez. Si el cliente ya preguntó algo, contestale primero y cerrá con la pregunta. No esperes a que elija un producto',
+  },
+  {
+    momento: 'producto',
+    titulo:
+      'Preguntas al ver un producto: hacelas cuando el cliente pregunta por un producto puntual, después de contarle ' +
+      'lo que preguntó, una por mensaje y una sola vez en la charla. No esperes a que lo pida',
+  },
+  {
+    momento: 'cierre',
+    titulo:
+      'Preguntas antes de cerrar: hacelas cuando el cliente ya dijo que no quiere nada más, una por mensaje, justo ' +
+      'antes de crear el pedido; el sistema no te deja crearlo hasta que se las hayas hecho. No las adelantes',
+  },
+];
+
 /**
- * Las preguntas globales del pedido (LAU-100) para el system prompt: se hacen
- * una vez por pedido, tenga los productos que tenga. '' si no hay.
+ * Las preguntas globales de la cuenta (LAU-100) para el system prompt, por
+ * momento de la charla. Las de cada producto salen con su búsqueda. '' si no hay.
  */
-export function bloquePreguntasDelPedido(preguntas: PreguntaPedido[]): string {
+export function bloquePreguntas(preguntas: PreguntaPedido[]): string {
   const globales = preguntasDe(preguntas, null);
+  const deOtroMomento = PREGUNTAS_POR_MOMENTO.flatMap(({ momento, titulo }) => {
+    const suyas = globales.filter((pregunta) => pregunta.momento === momento);
+    if (suyas.length === 0) return [];
+    return [`${titulo}:\n${suyas.map((pregunta) => `- ${describirPreguntas([pregunta], preguntas)}`).join('\n')}`];
+  });
+  const reglas: string[] = [];
+  if (preguntas.some((pregunta) => pregunta.momento !== 'pedido')) {
+    reglas.push(
+      'Una pregunta que dice "momento" (también las de un producto) se hace en ese momento, no cuando elige el ' +
+        'producto. Lo que conteste mandalo igual en `respuestas` al crear el pedido.',
+    );
+  }
+  if (preguntas.some(tieneReaccion)) {
+    reglas.push(
+      'Cuando el cliente contesta una pregunta que dice "llamá registrar_respuesta", llamala antes de escribirle y hacé ' +
+        'lo que te devuelva. No le cuentes al cliente que hay textos, etiquetas ni acciones definidas.',
+    );
+  }
+  return [bloquePreguntasDelPedido(preguntas), ...deOtroMomento, ...reglas].filter(Boolean).join('\n\n');
+}
+
+/**
+ * Las preguntas globales del pedido (LAU-100): se hacen una vez por pedido,
+ * tenga los productos que tenga. '' si no hay.
+ */
+function bloquePreguntasDelPedido(preguntas: PreguntaPedido[]): string {
+  const globales = preguntasDe(preguntas, null).filter((pregunta) => pregunta.momento === 'pedido');
   if (globales.length === 0) return '';
   return (
     'Preguntas del pedido: hacéselas al cliente una sola vez por pedido, tenga los productos que tenga, apenas ' +
@@ -915,7 +1262,11 @@ export function formatearResultados(
       ')' +
       (producto.descripcion ? `: ${JSON.stringify(producto.descripcion.slice(0, 200))}` : '');
     return (
-      `${cabecera}\n   - precio: ${precioParaElModelo(producto, producto.moneda)}, ${producto.stock}` +
+      `${cabecera}\n   - precio: ${precioParaElModelo(producto, producto.moneda)}, ${stockVisible(producto)}` +
+      (producto.suscripcion
+        ? `\n   - es una suscripción (${condicionesDeSuscripcion(producto.suscripcion)}): no va en crear_pedido; si la ` +
+          `elige, seguí la regla de Suscripciones con este id`
+        : '') +
       (producto.cuotas ? `\n   - cuotas: ${describirCuotas(producto.cuotas, producto.moneda)}` : '') +
       (producto.preguntas ? `\n   - preguntas al pedirlo: ${producto.preguntas}` : '') +
       (formatoLista && datos
@@ -965,10 +1316,10 @@ export function formatearResultados(
  * chequeo de precios lo reconozca.
  */
 export function precioParaElModelo(
-  producto: Pick<ProductoEncontrado, 'precioCentavos' | 'precioFinalCentavos' | 'descuento'>,
+  producto: Pick<ProductoEncontrado, 'precioCentavos' | 'precioFinalCentavos' | 'descuento' | 'suscripcion'>,
   moneda: string = 'ARS',
 ): string {
-  if (!producto.descuento) return formatearMonto(producto.precioCentavos, moneda);
+  if (!producto.descuento) return conPeriodo(formatearMonto(producto.precioCentavos, moneda), producto.suscripcion);
   return (
     `${formatearMonto(producto.precioFinalCentavos, moneda)}, antes ${formatearMonto(producto.precioCentavos, moneda)} ` +
     `(${detalleParaElModelo(producto.descuento)}; ahorra ${formatearMonto(producto.descuento.descuentoCentavos, moneda)})`
@@ -982,14 +1333,19 @@ export function precioParaElModelo(
  */
 type DatosDeProducto = { producto: string; precio: string; stock: string; descripcion: string; categoria: string };
 
+/** Un servicio no tiene stock: pausado se dice "no disponible". */
+function stockVisible(producto: Pick<ProductoEncontrado, 'suscripcion' | 'hayStock' | 'stock'>): string {
+  return producto.suscripcion && !producto.hayStock ? 'no disponible por ahora' : producto.stock;
+}
+
 function datosDeEncontrado(producto: ProductoEncontrado): DatosDeProducto {
   const centavos = producto.descuento ? producto.precioFinalCentavos : producto.precioCentavos;
   return {
     producto: producto.nombre,
     precio:
-      formatearMonto(centavos, producto.moneda ?? 'ARS') +
+      conPeriodo(formatearMonto(centavos, producto.moneda ?? 'ARS'), producto.suscripcion) +
       (producto.descuento ? ` (con ${producto.descuento.etiqueta})` : ''),
-    stock: producto.stock,
+    stock: stockVisible(producto),
     descripcion: producto.descripcion,
     categoria: producto.categoria ?? '',
   };
@@ -1000,7 +1356,7 @@ function datosDePanorama(producto: ProductoPanorama): DatosDeProducto {
   return {
     producto: producto.nombre,
     precio:
-      formatearMonto(producto.precioFinalCentavos, producto.moneda) +
+      conPeriodo(formatearMonto(producto.precioFinalCentavos, producto.moneda), producto.suscripcion) +
       (producto.descuento ? ` (con ${producto.descuento})` : ''),
     stock: describirAPedido(producto.plazoEntregaDias) ?? 'disponible',
     descripcion: producto.descripcion,
@@ -1018,7 +1374,7 @@ function datosDePanorama(producto: ProductoPanorama): DatosDeProducto {
 export function leyendaDeProducto(producto: ProductoPanorama, agent?: Pick<Agent, 'mensajes'>): string {
   const propio = agent ? mensajePropio(agent, 'listadoProductos') : null;
   if (propio) return completarPlantilla(propio, datosDePanorama(producto));
-  const precio = formatearMonto(producto.precioFinalCentavos, producto.moneda);
+  const precio = conPeriodo(formatearMonto(producto.precioFinalCentavos, producto.moneda), producto.suscripcion);
   return (
     `${producto.nombre}\n${precio}` +
     (producto.descuento ? ` (con ${producto.descuento})` : '')
@@ -1037,8 +1393,10 @@ export function leyendaDeEncontrado(producto: ProductoEncontrado, agent?: Pick<A
 function lineaDeProducto(producto: ProductoPanorama, formato: string | null): string {
   if (formato) return `- ${JSON.stringify(completarPlantilla(formato, datosDePanorama(producto)))}`;
   return (
-    `- ${JSON.stringify(producto.nombre)}: ${formatearMonto(producto.precioFinalCentavos, producto.moneda)}` +
-    (producto.descuento ? ` (con ${producto.descuento})` : '')
+    `- ${JSON.stringify(producto.nombre)}: ` +
+    conPeriodo(formatearMonto(producto.precioFinalCentavos, producto.moneda), producto.suscripcion) +
+    (producto.descuento ? ` (con ${producto.descuento})` : '') +
+    (producto.suscripcion ? ` (suscripción: ${condicionesDeSuscripcion(producto.suscripcion)})` : '')
   );
 }
 
@@ -1238,6 +1596,7 @@ function primerNombre(nombre: string | null): string {
 }
 
 function stockADemandaDueno(producto: ProductoEncontrado): string {
+  if (producto.suscripcion) return `suscripción (${producto.hayStock ? 'disponible' : 'pausada'})`;
   const plazo = describirAPedido(producto.plazoEntregaDias) ?? 'sin plazo de entrega cargado';
   const marca = producto.hayStock ? 'marcado disponible' : 'marcado no disponible';
   return `a demanda, ${plazo} (${marca})`;

@@ -431,16 +431,23 @@ export function EditorDatosCliente({
   datos,
   puedeRetirar,
   enColumnas = false,
-}: Readonly<{ datos: DatosClienteState; puedeRetirar?: boolean; enColumnas?: boolean }>) {
+  sinEnvios = false,
+}: Readonly<{
+  datos: DatosClienteState;
+  puedeRetirar?: boolean;
+  enColumnas?: boolean;
+  /** Cuenta de servicios: no se manda nada, así que no se pregunta por envíos. */
+  sinEnvios?: boolean;
+}>) {
   if (enColumnas) {
     const panel = "flex flex-col gap-6 rounded-md bg-page p-4 sm:p-5";
     return (
       <div className="flex flex-col gap-6">
-        <HaceEnvios datos={datos} />
+        {!sinEnvios && <HaceEnvios datos={datos} />}
         <div className="grid items-start gap-5 lg:grid-cols-2">
           <div className={panel}>
             <Identificador datos={datos} />
-            {datos.haceEnvios ? <ParaElEnvio datos={datos} puedeRetirar={puedeRetirar} /> : <SinEnvio />}
+            {sinEnvios ? null : datos.haceEnvios ? <ParaElEnvio datos={datos} puedeRetirar={puedeRetirar} /> : <SinEnvio />}
           </div>
           <div className="flex flex-col gap-5">
             <div className={panel}>
@@ -459,11 +466,11 @@ export function EditorDatosCliente({
   }
   return (
     <div className="flex max-w-[720px] flex-col gap-6">
-      <HaceEnvios datos={datos} />
+      {!sinEnvios && <HaceEnvios datos={datos} />}
 
       <div className="flex flex-col gap-6 rounded-lg border border-line bg-card p-5 shadow-sm sm:p-6">
         <Identificador datos={datos} />
-        {datos.haceEnvios ? <ParaElEnvio datos={datos} puedeRetirar={puedeRetirar} /> : <SinEnvio />}
+        {sinEnvios ? null : datos.haceEnvios ? <ParaElEnvio datos={datos} puedeRetirar={puedeRetirar} /> : <SinEnvio />}
         <OtrosDatos datos={datos} />
       </div>
 

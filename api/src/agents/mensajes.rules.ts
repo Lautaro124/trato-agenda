@@ -89,10 +89,11 @@ function esObjeto(valor: unknown): valor is Record<string, unknown> {
  * en castellano, listo para mostrarle al dueño, o los mensajes a guardar.
  */
 export function normalizarMensajes(
-  tipo: TipoAsistente,
+  tipos: TipoAsistente | readonly TipoAsistente[],
   entrada: Record<string, { modo: string; texto: string; fotos?: boolean }>,
 ): { mensajes: MensajesAgente } | { error: string } {
-  const catalogo = MENSAJES_POR_TIPO[tipo];
+  // Con varios asistentes, un mensaje que tienen los dos (el saludo) sigue las reglas del primero.
+  const catalogo: Partial<Record<ClaveMensaje, Definicion>> = Object.assign({}, ...[tipos].flat().reverse().map((tipo) => MENSAJES_POR_TIPO[tipo]));
   const mensajes: MensajesAgente = {};
   for (const [clave, valor] of Object.entries(entrada)) {
     const definicion = (CLAVES_MENSAJE as readonly string[]).includes(clave) ? catalogo[clave as ClaveMensaje] : undefined;

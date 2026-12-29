@@ -5,6 +5,7 @@ import { DecisionesClient } from './decisiones.client.js';
 import { descuentosParaElCliente, mejorDescuento, type DescuentosVigentes } from './descuentos.rules.js';
 import { descuentosActivos } from './descuentos.types.js';
 import { reservadasPorProducto } from './reservas.js';
+import { leerSuscripcion } from './suscripcion-producto.rules.js';
 import {
   agruparPorCategoria,
   categoriaVisible,
@@ -100,7 +101,8 @@ export class SugerenciasService {
     const { productos, descuentos, ahora } = await this.conStock(userId);
     return productos.flatMap((producto): ProductoPanorama[] => {
       if (!producto.conStock) return [];
-      const descuento = mejorDescuento(descuentos, producto, producto.precioCentavos, ahora);
+      const suscripcion = producto.suscripcion ? leerSuscripcion(producto.suscripcion) : null;
+      const descuento = suscripcion ? null : mejorDescuento(descuentos, producto, producto.precioCentavos, ahora);
       return [
         {
           productoId: producto.id,
@@ -112,6 +114,7 @@ export class SugerenciasService {
           descuento: descuento?.etiqueta ?? null,
           tieneImagen: producto.tieneImagen,
           plazoEntregaDias: producto.stock === null ? producto.plazoEntregaDias : null,
+          suscripcion,
         },
       ];
     });
@@ -128,7 +131,8 @@ export class SugerenciasService {
       return { promociones: [], productos: [], restantes: 0 };
     }
     const { productos, descuentos, ahora } = await this.conStock(userId);
-    return descuentosParaElCliente(descuentos, productos, ahora);
+    // A una suscripción no le tocan los descuentos.
+    return descuentosParaElCliente(descuentos, productos.filter((producto) => !producto.suscripcion), ahora);
   }
 
   /** Los productos activos con su precio de lista y si hay stock, y los descuentos que pueden tocarles. */
@@ -146,6 +150,7 @@ export class SugerenciasService {
         stock: true,
         disponible: true,
         plazoEntregaDias: true,
+        suscripcion: true,
         activo: true,
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],

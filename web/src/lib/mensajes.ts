@@ -305,3 +305,16 @@ export function insertarVariable(texto: string, cursor: number | null, variable:
     (antes && !/\s$/.test(antes) ? " " : "") + `{${variable}}` + (despues && !/^[\s.,;:!?)]/.test(despues) ? " " : "");
   return { texto: antes + token + despues, cursor: posicion + token.length };
 }
+
+/**
+ * Los mensajes del principal y los del otro si también está prendido. El que
+ * tienen los dos (el saludo) va una vez, como lo define el principal. Soporte
+ * usa el saludo y no tiene mensajes propios.
+ */
+export function mensajesDeVarios(principal: TipoAsistente, asistentes: readonly string[]): DefinicionMensaje[] {
+  const otro: TipoAsistente = principal === "ventas" ? "agenda" : "ventas";
+  const propios = mensajesDe(principal);
+  if (!asistentes.includes(otro)) return propios;
+  const claves = new Set(propios.map(({ clave }) => clave));
+  return [...propios, ...mensajesDe(otro).filter(({ clave }) => !claves.has(clave))];
+}

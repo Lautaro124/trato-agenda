@@ -36,7 +36,7 @@ export type DepsGrafoVentas = {
   prisma: PrismaService;
   busqueda: Pick<BusquedaService, 'buscar'>;
   sugerencias: Pick<SugerenciasService, 'verCatalogo' | 'descuentosVigentes'>;
-  ventas: Pick<VentasService, 'crearPedido' | 'pedidosDeConversacion' | 'cancelarUltimoPendiente' | 'cotizarFormasDePago'>;
+  ventas: Pick<VentasService, 'crearPedido' | 'pedidosDeConversacion' | 'cancelarUltimoPendiente' | 'cotizarFormasDePago' | 'suscripcionParaContratar'>;
   notificaciones: Pick<NotificacionesService, 'avisar' | 'consultaRecienteDe'>;
   historico: Pick<HistoricoVentasService, 'listar' | 'resumen'>;
   imagenes: Pick<ImagenesService, 'estadoDeFoto'>;
@@ -51,20 +51,25 @@ export type DepsGrafoVentas = {
   registro?: NonNullable<DepsCatalogo['registro']> & NonNullable<DepsContextoVentas['registro']>;
   /** Módulo de envíos (LAU-102). Sin él (evals), consultar_envio contesta que no está disponible. */
   envios?: DepsCatalogo['envios'];
+  /** Cobertura de las cuentas de servicios. Sin él (evals), consultar_cobertura deriva. */
+  cobertura?: DepsCatalogo['cobertura'];
   /** Preguntas del pedido (LAU-100): sus imágenes. Sin él (evals), no se mandan. */
   preguntas?: DepsCatalogo['preguntas'];
   /** Recomendaciones del comercio (LAU-105). Sin él (evals), consultar_recomendacion no encuentra reglas. */
   recomendaciones?: DepsCatalogo['recomendaciones'];
   /** Seguimiento de compras postergadas. Sin él (evals), no se ofrece ni se programa. */
   seguimientos?: DepsCatalogo['seguimientos'] & DepsContextoVentas['seguimientos'];
+  /** Suscripciones de los clientes. Sin él (evals), el que quiere una pasa al equipo. */
+  suscripciones?: DepsCatalogo['suscripciones'] & DepsContextoVentas['suscripciones'];
+  /** Retención de suscripciones. Sin él (evals), se dan de baja sin ofertas. */
+  retencion?: DepsCatalogo['retencion'] & DepsContextoVentas['retencion'];
 };
 
 /**
- * Tope de supersteps del grafo de ventas: el de la agenda más lo que suma
- * `verificar_respuesta` (pasar por él al final, y una vuelta de corrección
- * cuando rechaza un precio).
+ * Tope de supersteps del grafo de ventas: el de la agenda, que ya cuenta la
+ * verificación final y su vuelta de corrección, y uno más de margen.
  */
-export const LIMITE_RECURSION_VENTAS = LIMITE_RECURSION + 4;
+export const LIMITE_RECURSION_VENTAS = LIMITE_RECURSION + 1;
 
 function hayToolCalls(state: EstadoVentasValue): boolean {
   const ultimo = state.messages.at(-1);

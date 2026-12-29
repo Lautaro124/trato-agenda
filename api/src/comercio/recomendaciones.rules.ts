@@ -643,7 +643,9 @@ export function bloqueRecomendaciones(
     'con otras palabras), llamá a consultar_recomendacion con los ids de todas las que coinciden antes de responder: ' +
     'te dice cuál aplica, qué hacer y con qué datos explicarlo. No recomiendes ni expliques por tu cuenta lo que cubre una ' +
     'recomendación. Si no estás seguro de que sea esa situación, hacele al cliente una pregunta breve para distinguir. Si ' +
-    'no queda claro de qué producto habla, preguntale cuál antes. Si al hacerle una pregunta del pedido el cliente te ' +
+    'no queda claro de qué producto habla, preguntale cuál antes. Si el cliente sólo elige un producto que ya le ' +
+    'mostraste ("me gusta el de…", "quiero ése"), no es una consulta: no llames a consultar_recomendacion y seguí con ' +
+    'las preguntas del pedido; si pregunta algo para decidir ("¿cuál es más rápido?"), sí. Si al hacerle una pregunta del pedido el cliente te ' +
     'cuenta su situación en vez de elegir (o te pide ayuda para elegir), fijate si coincide con alguna de estas antes de ' +
     'repetirle las opciones. Si pregunta algo a mitad del pedido, respondé y retomá ' +
     `el paso pendiente. ${sinNinguna}\n${lineas.join('\n')}`
@@ -844,6 +846,10 @@ function lineaDePropiedades(propiedades: Propiedad[]): string {
   return propiedades.map((p) => `${JSON.stringify(p.nombre)}: ${JSON.stringify(p.valor)}`).join('; ');
 }
 
+const RETOMAR_PEDIDO =
+  'Si el cliente estaba armando un pedido, después de responder retomá el paso pendiente: si le falta una pregunta ' +
+  'del pedido, hacésela en cuanto conteste.';
+
 /** Lo que vuelve al modelo después de consultar_recomendacion. */
 export function textoParaElModelo(
   resultado: ResultadoRecomendacion,
@@ -862,6 +868,8 @@ export function textoParaElModelo(
   if (!regla) return 'No aplica ninguna recomendación. Seguí como siempre.';
   const partes: string[] = [`Aplica la recomendación ${JSON.stringify(regla.nombre)}.`];
   if (resultado.nota) partes.push(`Para este producto el negocio aclara: ${JSON.stringify(resultado.nota)}.`);
+  // También cuando falta el dato o no lo cumple: sin esto, la pregunta pendiente del pedido quedaba olvidada.
+  const retomar = regla.retomarPedido ? RETOMAR_PEDIDO : null;
 
   if (resultado.estado === 'falta_dato' && regla.requisito) {
     partes.push(
@@ -869,6 +877,7 @@ export function textoParaElModelo(
         `${JSON.stringify(regla.requisito.pregunta)} No le recomiendes nada todavía. Cuando conteste, volvé a llamar a ` +
         'consultar_recomendacion con requisito "cumple" o "no_cumple".',
     );
+    if (retomar) partes.push(retomar);
     return partes.join(' ');
   }
   if (resultado.estado === 'no_cumple' && regla.requisito) {
@@ -877,6 +886,7 @@ export function textoParaElModelo(
         ? `El cliente no cumple ${JSON.stringify(regla.requisito.dato)}: no le recomiendes nada de esta regla y usá derivar_consulta para que le responda el negocio.`
         : `El cliente no cumple ${JSON.stringify(regla.requisito.dato)}: explicale con amabilidad que lo que tenés para esto lo necesita y no se lo recomiendes.`,
     );
+    if (retomar && regla.requisito.siNoCumple !== 'derivar') partes.push(retomar);
     return partes.join(' ');
   }
 
@@ -937,9 +947,7 @@ export function textoParaElModelo(
   if (resultado.propiedadesDelProducto.length > 0) {
     partes.push(`Del producto del que habla el cliente: ${lineaDePropiedades(resultado.propiedadesDelProducto)}.`);
   }
-  if (regla.retomarPedido) {
-    partes.push('Si el cliente estaba armando un pedido, después de responder retomá el paso pendiente.');
-  }
+  if (retomar) partes.push(retomar);
   if (regla.disparador.tipo === 'paso') {
     partes.push('Si el cliente cambia esa respuesta, volvé a consultar con la nueva.');
   }

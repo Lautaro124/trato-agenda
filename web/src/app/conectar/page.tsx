@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { MarcoAcceso } from "@/components/MarcoAcceso";
 import { Button } from "@/components/ui/Button";
+import { puedeConectarIA, tiene } from "@/lib/asistentes";
 import { apiFetch } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
@@ -16,16 +17,22 @@ const ERRORES: Record<string, string> = {
   limite: "Hubo demasiados intentos seguidos. Esperá un minuto y volvé a tocar Conectar en la app.",
 };
 
-const QUE_PUEDE = [
+const QUE_PUEDE_EN_VENTAS = [
   "Ver los productos de tu catálogo, sus fotos y tus promociones",
   "Cargar, editar y dar de baja productos, y cambiar precios y stock",
   "Subir, cambiar y quitar fotos de productos",
   "Crear y cambiar promociones, descuentos y cuotas",
-  "Configurar envíos, preguntas del pedido, recomendaciones y anuncios",
+  "Configurar envíos, recomendaciones y anuncios",
+];
+
+const QUE_PUEDE_SIEMPRE = [
+  "Ver y cambiar tu perfil comercial (nombres, local y datos de contacto) y el saludo",
+  "Prender o apagar Soporte y configurar sus tipos de ticket",
+  "Configurar las preguntas que hacen tus asistentes y ver tus etiquetas de chats",
   "Los permisos para cada cambio los maneja tu app de IA",
 ];
 
-const QUE_NO = ["Tus chats y tus clientes", "Tus pedidos y tus cobros", "Tu contraseña y los datos de tu cuenta"];
+const QUE_NO = ["Tus chats, tus clientes y los tickets que abrieron", "Tus pedidos y tus cobros", "Tu contraseña y los datos de tu cuenta"];
 
 export default function ConectarPage() {
   // useSearchParams necesita un límite de Suspense para prerenderizar la ruta.
@@ -45,8 +52,8 @@ function Cargando() {
 }
 
 /**
- * Aprobación de una app de IA (ChatGPT, Claude…) que pide acceso al catálogo
- * por OAuth. El nombre de la app lo manda ella misma: por eso también se
+ * Aprobación de una app de IA (ChatGPT, Claude…) que pide acceso a la
+ * cuenta por OAuth. El nombre de la app lo manda ella misma: por eso también se
  * muestra el dominio al que vuelve, que es lo que no puede falsear.
  */
 function Conectar() {
@@ -58,7 +65,8 @@ function Conectar() {
   const [fallo, setFallo] = useState<string | null>(null);
   const [enviando, setEnviando] = useState<"aprobar" | "rechazar" | null>(null);
 
-  const puedeAprobar = !!user && !user.miembro && user.tipoAsistente === "ventas";
+  const puedeAprobar = !!user && !user.miembro && puedeConectarIA(user);
+  const quePuede = tiene(user, "ventas") ? [...QUE_PUEDE_EN_VENTAS, ...QUE_PUEDE_SIEMPRE] : QUE_PUEDE_SIEMPRE;
 
   useEffect(() => {
     if (status !== "authenticated" || !solicitud || !puedeAprobar) return;
@@ -124,7 +132,7 @@ function Conectar() {
         <p className="text-[14px] leading-[1.6] text-ink-secondary">
           {user.miembro
             ? "Sólo el dueño de la cuenta puede conectar apps de IA. Pedile que lo haga desde su usuario."
-            : "Por ahora las apps de IA se conectan al catálogo de productos, que es de las cuentas de ventas."}
+            : "Por ahora las apps de IA se conectan sólo en cuentas con Ventas o Soporte prendido."}
         </p>
         <VolverAConfiguracion />
       </MarcoAcceso>
@@ -132,7 +140,7 @@ function Conectar() {
   }
 
   return (
-    <MarcoAcceso titulo={detalle ? `${detalle.app} quiere acceder a tu catálogo` : "Conectar app de IA"}>
+    <MarcoAcceso titulo={detalle ? `${detalle.app} quiere acceder a tu cuenta` : "Conectar app de IA"}>
       {fallo && (
         <p role="alert" className="mb-3 rounded-md bg-danger-subtle p-3 text-[13.5px] text-danger-text">
           {fallo}
@@ -152,7 +160,7 @@ function Conectar() {
 
           <h2 className="mt-4 mb-1.5 text-[13px] font-semibold text-ink">Va a poder</h2>
           <ul className="flex flex-col gap-1 text-[13.5px] text-ink-secondary">
-            {QUE_PUEDE.map((t) => (
+            {quePuede.map((t) => (
               <li key={t} className="flex gap-2">
                 <span aria-hidden className="text-success-text">
                   ✓

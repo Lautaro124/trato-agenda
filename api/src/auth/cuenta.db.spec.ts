@@ -7,6 +7,7 @@
 import { randomInt } from 'node:crypto';
 import type { ConfigService } from '@nestjs/config';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { SuscripcionesClientesService } from '../comercio/suscripciones-clientes.service.js';
 import type { Env } from '../config/env.js';
 import type { CheckpointerService } from '../conversation/checkpointer.provider.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -108,16 +109,24 @@ describe.skipIf(!hayBaseDePrueba)('baja de una cuenta de ventas (Postgres)', () 
     });
 
     const deleteThread = vi.fn().mockResolvedValue(undefined);
+    // Se cancelan en Mercado Pago mientras todavía están la fila y el token.
+    const cancelarTodas = vi.fn(async () => prisma.suscripcionCliente.count({ where: { userId: dueno.id } }));
+    await prisma.suscripcionCliente.create({
+      data: { userId: dueno.id, codigo: 'PLAN', nombreProducto: 'Plan', precioCentavos: 100, frecuencia: 'mensual', emailCliente: 'ana@ejemplo.com', mpUserId: '123' },
+    });
     const cuentas = new CuentaService(
       prisma,
       { get: () => 'x'.repeat(64) } as unknown as ConfigService<Env, true>,
       { unlink: vi.fn().mockResolvedValue(undefined) } as unknown as WhatsappService,
       { cancelar: vi.fn() } as unknown as SubscriptionService,
       { saver: { deleteThread } } as unknown as CheckpointerService,
+      { cancelarTodas } as unknown as SuscripcionesClientesService,
     );
 
     await cuentas.eliminar(dueno);
 
+    expect(await cancelarTodas.mock.results[0].value).toBe(1);
+    expect(await prisma.suscripcionCliente.count({ where: { userId: dueno.id } })).toBe(0);
     expect(deleteThread).toHaveBeenCalledWith(conversacion.id);
     const donde = { userId: dueno.id };
     const restos = await Promise.all([
@@ -150,6 +159,7 @@ describe.skipIf(!hayBaseDePrueba)('baja de una cuenta de ventas (Postgres)', () 
       { unlink: vi.fn().mockResolvedValue(undefined) } as unknown as WhatsappService,
       { cancelar: vi.fn() } as unknown as SubscriptionService,
       { saver: { deleteThread: vi.fn() } } as unknown as CheckpointerService,
+      { cancelarTodas: vi.fn().mockResolvedValue(0) } as unknown as SuscripcionesClientesService,
     );
     await cuentas.eliminar(original);
 

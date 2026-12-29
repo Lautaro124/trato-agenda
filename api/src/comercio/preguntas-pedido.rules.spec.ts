@@ -3,14 +3,126 @@ import {
   describirPregunta,
   evaluarRespuestas,
   imagenesDePregunta,
+  imagenesUsadas,
   leerPreguntas,
   MAX_PREGUNTAS,
   normalizarPreguntas,
   preguntasSinHacer,
+  resolverReaccion,
   textoDeNota,
   type PreguntaPedido,
   type RespuestasEvaluadas,
 } from './preguntas-pedido.rules.js';
+
+describe('momento y reacción de cada respuesta', () => {
+  const zona = (cambios: Record<string, unknown> = {}) => ({
+    id: 'zona',
+    texto: '¿De qué zona sos?',
+    tipo: 'opciones',
+    alcance: 'global',
+    momento: 'inicio',
+    opciones: [
+      { id: 'caba', texto: 'CABA' },
+      { id: 'interior', texto: 'Interior' },
+    ],
+    ...cambios,
+  });
+  const conReaccion = (reaccion: unknown) =>
+    zona({ opciones: [{ id: 'caba', texto: 'CABA', reaccion }, { id: 'interior', texto: 'Interior' }] });
+  const libre = (id: string, momento?: string) => ({ id, texto: `¿Pregunta ${id}?`, tipo: 'texto', alcance: 'global', ...(momento ? { momento } : {}) });
+  const guardar = (...entrada: unknown[]) => {
+    const resultado = normalizarPreguntas(entrada);
+    if ('error' in resultado) throw new Error(resultado.error);
+    return resultado.preguntas;
+  };
+
+  it('lo guardado sin momento ni reacciones es del pedido y sigue la charla', () => {
+    for (const pregunta of preguntas()) {
+      expect(pregunta.momento).toBe('pedido');
+      expect(pregunta.reaccion).toBeNull();
+      expect(pregunta.opciones.every((opcion) => opcion.reaccion === null)).toBe(true);
+      expect(describirPregunta(pregunta, preguntas())).not.toMatch(/momento|registrar_respuesta/);
+    }
+  });
+
+  it('quedan en el orden de la charla, sin mover las del mismo momento', () => {
+    const orden = guardar(libre('a', 'cierre'), libre('b'), libre('c', 'inicio'), libre('d')).map((pregunta) => pregunta.id);
+    expect(orden).toEqual(['c', 'b', 'd', 'a']);
+  });
+
+  it('rechaza un momento inválido, al empezar por producto y una dependiente antes que la suya', () => {
+    expect(normalizarPreguntas([zona({ momento: 'nunca' })])).toHaveProperty('error');
+    expect(normalizarPreguntas([zona({ alcance: 'producto', productos: ['p1'] })])).toEqual({ error: expect.stringContaining('todos los productos') });
+    const dependiente = { ...libre('barrio', 'inicio'), dependeDe: { preguntaId: 'zona', siRespuestas: [] } };
+    expect(normalizarPreguntas([zona({ momento: 'producto' }), dependiente])).toEqual({ error: expect.stringContaining('momento anterior') });
+  });
+
+  it('un texto fijo conserva los renglones; una reacción vacía es ninguna', () => {
+    const [pregunta] = guardar(conReaccion({ respuesta: { tipo: 'fija', texto: '  ¡Genial!  \r\n\n\n\n Llegamos hoy. ' }, accion: { tipo: 'seguir' } }));
+    expect(pregunta.opciones[0].reaccion).toEqual({
+      respuesta: { tipo: 'fija', texto: '¡Genial!\n\nLlegamos hoy.', imagenId: null },
+      accion: { tipo: 'seguir' },
+    });
+    expect(guardar(conReaccion({ respuesta: null, accion: { tipo: 'seguir' } }))[0].opciones[0].reaccion).toBeNull();
+  });
+
+  it.each([
+    [{ respuesta: { tipo: 'fija', texto: ' ' }, accion: null }],
+    [{ respuesta: { tipo: 'fija', texto: 'a'.repeat(501) }, accion: null }],
+    [{ respuesta: { tipo: 'asistente', intencion: '' }, accion: null }],
+    [{ respuesta: { tipo: 'fija', texto: 'Pasame tu DNI' }, accion: null }],
+    [{ respuesta: null, accion: { tipo: 'productos', categoria: '' } }],
+    [{ respuesta: null, accion: { tipo: 'etiqueta' } }],
+    [{ respuesta: null, accion: { tipo: 'borrar_todo' } }],
+    [{ respuesta: null, accion: { tipo: 'pregunta', preguntaId: 'zona' } }],
+    [{ respuesta: null, accion: { tipo: 'pregunta', preguntaId: 'no-existe' } }],
+  ])('rechaza una reacción mal formada: %j', (reaccion) => {
+    expect(normalizarPreguntas([conReaccion(reaccion)])).toHaveProperty('error');
+  });
+
+  it('puede hacer después otra pregunta, esté donde esté, salvo que dependa de otra respuesta', () => {
+    const despues = conReaccion({ respuesta: null, accion: { tipo: 'pregunta', preguntaId: 'barrio' } });
+    expect(guardar(despues, libre('barrio'))[0].opciones[0].reaccion?.accion).toEqual({ tipo: 'pregunta', preguntaId: 'barrio' });
+    const barrio = (siRespuestas: string[]) => ({ ...libre('barrio'), dependeDe: { preguntaId: 'zona', siRespuestas } });
+    expect(normalizarPreguntas([despues, barrio(['caba'])])).toHaveProperty('preguntas');
+    expect(normalizarPreguntas([despues, barrio(['interior'])])).toEqual({ error: expect.stringContaining('depende de otra respuesta') });
+  });
+
+  it('al leer, una pregunta siguiente que ya no está no rompe las demás', () => {
+    const guardado = [conReaccion({ respuesta: { tipo: 'fija', texto: 'Hola' }, accion: { tipo: 'pregunta', preguntaId: 'borrada' } }), libre('b')];
+    const leidas = leerPreguntas(guardado);
+    expect(leidas).toHaveLength(2);
+    expect(leidas[0].opciones[0].reaccion).toEqual({ respuesta: { tipo: 'fija', texto: 'Hola', imagenId: null }, accion: { tipo: 'seguir' } });
+  });
+
+  it('resuelve la reacción de lo que contestó, y lo que no es una opción se vuelve a preguntar', () => {
+    const [pregunta] = guardar(conReaccion({ respuesta: null, accion: { tipo: 'derivar' } }));
+    expect(resolverReaccion(pregunta, ' caba ', undefined, [pregunta])).toEqual({
+      reaccion: { respuesta: null, accion: { tipo: 'derivar' } },
+      respuesta: 'CABA',
+    });
+    expect(resolverReaccion(pregunta, 'Interior', undefined, [pregunta])).toMatchObject({ reaccion: null });
+    expect(resolverReaccion(pregunta, 'Rosario', undefined, [pregunta])).toEqual({ error: expect.stringContaining('no es una opción') });
+    const [conOtra] = guardar(zona({ otra: { etiqueta: 'Otra' } }));
+    expect(resolverReaccion(conOtra, 'Rosario', undefined, [conOtra])).toMatchObject({ reaccion: null });
+  });
+
+  it('la misma opción en dos ramas con reacciones distintas pide saber la rama', () => {
+    const fijo = (texto: string) => ({ respuesta: { tipo: 'fija', texto }, accion: null });
+    const todas = guardar(zona(), {
+      id: 'envio',
+      texto: '¿Cuándo lo querés?',
+      tipo: 'opciones',
+      dependeDe: { preguntaId: 'zona', siRespuestas: [] },
+      opciones: [
+        { id: 'hoy1', texto: 'Hoy', soloSi: ['caba'], reaccion: fijo('Llega hoy') },
+        { id: 'hoy2', texto: 'Hoy', soloSi: ['interior'], reaccion: fijo('Llega mañana') },
+      ],
+    });
+    expect(resolverReaccion(todas[1], 'Hoy', undefined, todas)).toEqual({ error: expect.stringContaining('segun') });
+    expect(resolverReaccion(todas[1], 'Hoy', 'interior', todas)).toMatchObject({ reaccion: { respuesta: { texto: 'Llega mañana' } } });
+  });
+});
 
 /** Lo que manda la web: el ejemplo de LAU-100 (tela → color) más una global de opciones y una de texto libre. */
 function formulario(): Array<Record<string, unknown>> {
@@ -92,7 +204,7 @@ describe('normalizarPreguntas', () => {
       dependeDe: { preguntaId: 'tela', siRespuestas: ['lino', 'pana'] },
       otra: { etiqueta: 'Personalizar' },
     });
-    expect(color.opciones[0]).toEqual({ id: 'verde', texto: 'Verde', imagenId: 'img-verde', soloSi: ['lino'] });
+    expect(color.opciones[0]).toEqual({ id: 'verde', texto: 'Verde', imagenId: 'img-verde', soloSi: ['lino'], reaccion: null });
     expect(aclaracion).toMatchObject({ tipo: 'texto', ayuda: 'Ej.: es para regalo', opciones: [] });
   });
 
@@ -345,6 +457,29 @@ describe('evaluarRespuestas', () => {
     expect(evaluarRespuestas(preguntas(), [MESA], [{ preguntaId: 'tela', productoId: 'mesa', respuesta: 'Lino' }])).toEqual({
       error: expect.stringContaining('no se le pregunta a "Mesa ratona"'),
     });
+  });
+});
+
+describe('imagen de una respuesta', () => {
+  it('cuenta como usada, pero no sale al hacer la pregunta', () => {
+    const resultado = normalizarPreguntas([
+      {
+        id: 'uso',
+        texto: '¿Para quién es?',
+        tipo: 'opciones',
+        alcance: 'global',
+        opciones: [
+          { id: 'a', texto: 'Papá', reaccion: { respuesta: { tipo: 'asistente', intencion: 'Ayudarlo', imagenId: 'img-r' }, accion: null } },
+          { id: 'b', texto: 'Otro', reaccion: { respuesta: { tipo: 'fija', texto: 'Dale', imagenId: 7 }, accion: null } },
+        ],
+      },
+    ]);
+    if ('error' in resultado) throw new Error(resultado.error);
+    const [pregunta] = resultado.preguntas;
+    expect(imagenesUsadas([pregunta])).toEqual(['img-r']);
+    expect(imagenesDePregunta(pregunta, [pregunta], undefined)).toEqual({ imagenes: [] });
+    expect(describirPregunta(pregunta, [pregunta])).not.toContain('enviar_imagenes_pregunta');
+    expect(pregunta.opciones[1].reaccion?.respuesta).toEqual({ tipo: 'fija', texto: 'Dale', imagenId: null });
   });
 });
 

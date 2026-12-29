@@ -330,7 +330,9 @@ async function conPostgres(accion) {
   try {
     let lista = false;
     for (let i = 0; i < 60 && !lista; i++) {
-      lista = await anda('docker', ['exec', CONTENEDOR_DB, 'pg_isready', '-U', 'postgres', '-d', 'trato_test']);
+      // Por TCP: el servidor temporal con el que la imagen se inicializa sólo escucha en el
+      // socket, y sin -h se lo toma por listo justo antes de que se reinicie.
+      lista = await anda('docker', ['exec', CONTENEDOR_DB, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'trato_test']);
       if (!lista) await esperar(1000);
     }
     if (!lista) throw new FallaDeVerificacion('El Postgres de prueba no arrancó.');
@@ -451,8 +453,8 @@ async function imagenes(a) {
     servicios.map((servicio) => {
       const imagen = `trato-${servicio}:verificar`;
       return paso(`Imagen de producción (${servicio}): build, usuario y Grype`, async () => {
-        // --no-cache-filter prod: `apk upgrade` corre siempre (ver docs/seguridad.md, hallazgo 16).
-        await correr('docker', ['build', '--target', 'prod', '--no-cache-filter', 'prod', '-t', imagen, servicio]);
+        // --no-cache-filter sistema: `apk upgrade` corre siempre (ver docs/seguridad.md, hallazgo 16).
+        await correr('docker', ['build', '--target', 'prod', '--no-cache-filter', 'sistema', '-t', imagen, servicio]);
         const usuario = (await leer('docker', ['run', '--rm', '--entrypoint', 'id', imagen, '-un'])).trim();
         log(`Usuario de la imagen: ${usuario}`);
         if (usuario === 'root') throw new FallaDeVerificacion(`La imagen de ${servicio} corre como root.`);
@@ -539,8 +541,8 @@ async function esperarUrl(url, que) {
 }
 
 /**
- * El stack de compose, los E2E y ZAP. Las imágenes se construyen apenas
- * arranca la verificación; el stack se levanta cuando `puedeArrancar` se
+ * El stack de compose, los E2E y ZAP. Sus imágenes se construyen
+ * apenas arranca la verificación; el stack se levanta cuando `puedeArrancar` se
  * cumple (la API del host ya terminó de escribir src/generated y dist), y los
  * E2E esperan a `sinCargaPesada` (las imágenes de producción terminadas).
  */
@@ -602,7 +604,7 @@ function dockerDisponible() {
  *   Stack:    build de imágenes → (espera a la API) → up → ZAP front ‖ ZAP api
  *             → (espera a que terminen resto e imágenes) → E2E → down
  *   Resto:    secretos → actionlint → web → tipos de e2e → audit → Semgrep
- *   Imágenes: prod de api ‖ prod de web, con Grype de a uno
+ *   Imágenes: (espera a la API) → prod de api ‖ prod de web, con Grype de a uno
  * Si falla la API, el stack no se levanta: los E2E correrían contra otro código.
  * Los E2E van solos al final porque con CPU ocupada fallan por timeout.
  */
@@ -632,8 +634,9 @@ async function verificacionCompleta({ a, rangos, archivos, sinE2e }) {
     await auditoria();
     if (a.codigo) await semgrep(archivos);
   })();
-  // Lo más largo de la verificación: arranca de entrada, en su propio carril.
-  const carrilImagenes = imagenes(a);
+  // Después de la API, haya pasado o no: los *.db.spec.ts usan un Postgres en la misma VM de
+  // Docker, y con dos builds al lado fallan por timeout.
+  const carrilImagenes = Promise.allSettled([carrilApi]).then(() => imagenes(a));
   // Termine bien o mal, cuando estos carriles terminan ya no cargan la CPU.
   const sinCargaPesada = Promise.allSettled([carrilResto, carrilImagenes]);
 

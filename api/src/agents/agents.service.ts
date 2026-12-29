@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type Agent } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { configuracionVigente } from './actualizacion-agentes.js';
 import { PLANTILLA_VERSION, construirConfiguracion } from './agent-template.js';
 import { PLANTILLA_VENTAS_VERSION, construirConfiguracionVentas } from './agent-template-ventas.js';
 import { tipoAsistenteDe, type TipoAsistente, type TipoTitular, type TipoUso } from './agent-catalog.js';
@@ -19,6 +20,8 @@ import {
   type HorarioAtencion,
 } from '../horario-atencion/horario-atencion.rules.js';
 import { CLAVES_MENSAJE, leerMensajes, normalizarMensajes } from './mensajes.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from './asistentes.rules.js';
+import { rubroDe, type Rubro } from './rubro.rules.js';
 import { normalizarLocal, type LocalPresencial } from './local.js';
 import { normalizarCampos } from '../comercio/datos-cliente.rules.js';
 import { detalleGrupal, esGrupal, normalizarTiposEvento } from './turnos-grupales.js';
@@ -50,8 +53,20 @@ export function construirDescripcion(dto: GenerateAgentDto): string {
 }
 
 /** Lo mismo para el asistente de ventas, que sólo tiene los dos nombres. */
-export function construirDescripcionVentas(nombreTitular: string, nombreBot: string): string {
-  return `Negocio: ${nombreTitular} (ventas). El asistente se llama ${nombreBot}.`;
+export function construirDescripcionVentas(
+  nombreTitular: string,
+  nombreBot: string,
+  rubro: Rubro = 'productos',
+): string {
+  const que = rubro === 'servicios' ? 'venta de servicios' : 'ventas';
+  return `Negocio: ${nombreTitular} (${que}). El asistente se llama ${nombreBot}.`;
+}
+
+/** De quiénes puede escribir mensajes: el principal primero, y el otro si está prendido. */
+function tiposConMensajes(agent: Agent): TipoAsistente[] {
+  const principal = tipoAsistenteDe(agent);
+  const otro: TipoAsistente = principal === 'ventas' ? 'agenda' : 'ventas';
+  return tieneAsistente(agent, otro) ? [principal, otro] : [principal];
 }
 
 @Injectable()
@@ -118,13 +133,15 @@ export class AgentsService {
     await this.exigirMismoTipo(userId, 'ventas');
     const nombreTitular = dto.nombreTitular.trim();
     const nombreBot = dto.nombreBot.trim();
-    const config = construirConfiguracionVentas({ nombreTitular, nombreBot });
+    const rubro = await this.rubroDelOnboarding(userId, dto.rubro);
+    const config = construirConfiguracionVentas({ nombreTitular, nombreBot, rubro });
 
     const datos = {
       tipoUso: 'comercio',
       tipoAsistente: 'ventas',
+      rubro,
       tipoTitular: 'negocio',
-      descripcion: construirDescripcionVentas(nombreTitular, nombreBot),
+      descripcion: construirDescripcionVentas(nombreTitular, nombreBot, rubro),
       nombreTitular,
       nombreBot,
       tiposEvento: [] as unknown as Prisma.InputJsonValue,
@@ -135,7 +152,12 @@ export class AgentsService {
       // Sin el paso "Tu local" no se pisa lo que ya estaba guardado.
       ...(local ? { local: local as unknown as Prisma.InputJsonValue } : {}),
       // Lo mismo con el paso "Datos del cliente": sin él quedan los defaults o lo ya guardado.
-      ...(dto.haceEnvios !== undefined ? { haceEnvios: dto.haceEnvios } : {}),
+      // Los servicios no se mandan: un asistente de servicios nunca pregunta "¿envío o retiro?".
+      ...(rubro === 'servicios'
+        ? { haceEnvios: false }
+        : dto.haceEnvios !== undefined
+          ? { haceEnvios: dto.haceEnvios }
+          : {}),
       ...(dto.datosCliente
         ? { datosCliente: normalizarCampos(dto.datosCliente) as unknown as Prisma.InputJsonValue }
         : {}),
@@ -143,6 +165,23 @@ export class AgentsService {
     };
 
     return this.guardarConHorario(userId, datos, horario);
+  }
+
+  /**
+   * El rubro no cambia una vez elegido, como el tipo de asistente: rehacer el
+   * onboarding con el otro es un 409. Sin `rubro` en el body queda el guardado
+   * (o productos, en una cuenta nueva), así un cliente viejo no lo pisa.
+   */
+  private async rubroDelOnboarding(userId: string, pedido: Rubro | undefined): Promise<Rubro> {
+    const existente = await this.prisma.agent.findUnique({ where: { userId }, select: { rubro: true } });
+    if (!existente) return pedido ?? 'productos';
+    const guardado = rubroDe(existente);
+    if (pedido && pedido !== guardado) {
+      throw new ConflictException(
+        guardado === 'servicios' ? 'Esta cuenta ya vende servicios.' : 'Esta cuenta ya vende productos.',
+      );
+    }
+    return guardado;
   }
 
   /**
@@ -207,15 +246,16 @@ export class AgentsService {
    * se arman desde la fila en cada mensaje, así que no hay prompt que regenerar.
    */
   async actualizarDatosCliente(userId: string, dto: ActualizarDatosClienteDto): Promise<Agent> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true } });
+    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: SELECT_ASISTENTES });
     if (!agent) throw new NotFoundException('Todavía no configuraste tu asistente.');
-    if (tipoAsistenteDe(agent) !== 'ventas') {
+    if (!tieneAsistente(agent, 'ventas')) {
       throw new ConflictException('Tu asistente agenda turnos: no toma pedidos.');
     }
     return this.prisma.agent.update({
       where: { userId },
       data: {
-        haceEnvios: dto.haceEnvios,
+        // Los servicios no se mandan: la cuenta de servicios nunca ofrece envío.
+        haceEnvios: rubroDe(agent) === 'servicios' ? false : dto.haceEnvios,
         datosCliente: normalizarCampos(dto.datosCliente) as unknown as Prisma.InputJsonValue,
         ...(dto.identificadorCliente ? { identificadorCliente: dto.identificadorCliente } : {}),
       },
@@ -225,12 +265,18 @@ export class AgentsService {
   /**
    * Reemplaza sólo los tipos de turno y regenera lo que los repite (el system
    * prompt y la descripción) desde el resto de la fila, que no cambia. Los
-   * turnos ya agendados guardan su propio inicio/fin: no se tocan.
+   * turnos ya agendados guardan su propio inicio/fin: no se tocan. Si el
+   * principal es el de ventas, su system prompt no habla de turnos y queda
+   * como está: el del calendario se arma al atender (agente-para.ts).
    */
-  async actualizarTiposEvento(userId: string, tipos: TipoEventoDto[]): Promise<Agent> {
+  async actualizarTiposEvento(
+    userId: string,
+    tipos: TipoEventoDto[],
+    franja: { horaDesde?: string; horaHasta?: string } = {},
+  ): Promise<Agent> {
     const agent = await this.prisma.agent.findUnique({ where: { userId } });
     if (!agent) throw new NotFoundException('Todavía no configuraste tu asistente.');
-    if (tipoAsistenteDe(agent) === 'ventas') {
+    if (!tieneAsistente(agent, 'agenda')) {
       throw new ConflictException('Tu asistente vende productos: no tiene reuniones para editar.');
     }
 
@@ -240,14 +286,27 @@ export class AgentsService {
       throw new BadRequestException('Hay dos reuniones con el mismo nombre.');
     }
 
+    const horaDesde = franja.horaDesde ?? agent.horaDesde;
+    const horaHasta = franja.horaHasta ?? agent.horaHasta;
+    if (horaDesde >= horaHasta) {
+      throw new BadRequestException('La hora de fin tiene que ser posterior a la de inicio.');
+    }
+    const nuevos = {
+      tiposEvento: tiposEvento as unknown as Prisma.InputJsonValue,
+      ...(franja.horaDesde || franja.horaHasta ? { horaDesde, horaHasta } : {}),
+    };
+    if (tipoAsistenteDe(agent) !== 'agenda') {
+      return this.prisma.agent.update({ where: { userId }, data: nuevos });
+    }
+
     const dto: GenerateAgentDto = {
       // La fila guarda strings; sus valores salieron de este mismo catálogo.
       tipoTitular: agent.tipoTitular as TipoTitular,
       nombreTitular: agent.nombreTitular,
       tipoUso: agent.tipoUso as TipoUso,
       tiposEvento,
-      horaDesde: agent.horaDesde,
-      horaHasta: agent.horaHasta,
+      horaDesde,
+      horaHasta,
       nombreBot: agent.nombreBot,
     };
     const config = construirConfiguracion(dto);
@@ -255,7 +314,7 @@ export class AgentsService {
     return this.prisma.agent.update({
       where: { userId },
       data: {
-        tiposEvento: tiposEvento as unknown as Prisma.InputJsonValue,
+        ...nuevos,
         descripcion: construirDescripcion(dto),
         systemPrompt: config.systemPrompt,
         model: null,
@@ -295,6 +354,33 @@ export class AgentsService {
   }
 
   /**
+   * El perfil comercial: los nombres del negocio y del asistente, y el local.
+   * Lo que no viene no cambia. Los nombres están en el system prompt y en la
+   * descripción, así que se regeneran desde la fila; todo en una escritura.
+   */
+  async actualizarPerfil(
+    userId: string,
+    cambios: { nombreTitular?: string; nombreBot?: string; local?: LocalPresencialDto },
+  ): Promise<Agent> {
+    const agent = await this.prisma.agent.findUnique({ where: { userId } });
+    if (!agent) throw new NotFoundException('Todavía no configuraste tu asistente.');
+    const nombres = {
+      nombreTitular: cambios.nombreTitular?.trim() ?? agent.nombreTitular,
+      nombreBot: cambios.nombreBot?.trim() ?? agent.nombreBot,
+    };
+    const data: Prisma.AgentUpdateInput = {};
+    if (nombres.nombreTitular !== agent.nombreTitular || nombres.nombreBot !== agent.nombreBot) {
+      const vigente = configuracionVigente({ ...agent, ...nombres });
+      if (!vigente.ok) throw new BadRequestException(`No se pudieron cambiar los nombres: ${vigente.motivo}.`);
+      Object.assign(data, nombres, vigente.data);
+    }
+    if (cambios.local) {
+      data.local = this.validarLocal(cambios.local, tipoAsistenteDe(agent)) as unknown as Prisma.InputJsonValue;
+    }
+    return this.prisma.agent.update({ where: { userId }, data });
+  }
+
+  /**
    * Guarda los mensajes que vienen y deja como estaban los demás. No toca el
    * system prompt: los textos se aplican en cada mensaje (mensajes.rules.ts),
    * así que el runtime los ve en la charla siguiente.
@@ -306,7 +392,7 @@ export class AgentsService {
     const entrada = Object.fromEntries(
       CLAVES_MENSAJE.flatMap((clave) => (dto[clave] ? [[clave, dto[clave]] as const] : [])),
     );
-    const resultado = normalizarMensajes(tipoAsistenteDe(agent), entrada);
+    const resultado = normalizarMensajes(tiposConMensajes(agent), entrada);
     if ('error' in resultado) throw new BadRequestException(resultado.error);
 
     const mensajes = { ...leerMensajes(agent), ...resultado.mensajes };

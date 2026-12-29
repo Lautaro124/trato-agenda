@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SuscripcionesClientesService } from '../comercio/suscripciones-clientes.service.js';
 import type { Env } from '../config/env.js';
 import { CheckpointerService } from '../conversation/checkpointer.provider.js';
 import type { User } from '../generated/prisma/client.js';
@@ -29,6 +30,7 @@ export class CuentaService {
     private readonly whatsapp: WhatsappService,
     private readonly suscripciones: SubscriptionService,
     private readonly checkpointer: CheckpointerService,
+    private readonly suscripcionesClientes: SuscripcionesClientesService,
   ) {}
 
   /**
@@ -42,12 +44,13 @@ export class CuentaService {
     await this.dejarLapidaDePrueba(user);
     await this.revocarGoogle(user);
     await this.cancelarSuscripcion(user.id);
+    await this.cancelarSuscripcionesDeClientes(user.id);
     await this.desvincularWhatsapp(user.id);
     await this.borrarCheckpoints(user.id);
 
     // Cascade en el schema: WhatsappSession, Agent, Conversation (con sus
     // Message y Turno), Subscription, Evento y, en un comercio, Producto,
-    // Venta (con sus ítems), Notificacion, CuentaMercadoPago y
+    // Venta (con sus ítems), SuscripcionCliente, Notificacion, CuentaMercadoPago y
     // SugerenciaMejora se van con el usuario (cuenta.db.spec.ts lo verifica).
     // Los tokens de Mercado Pago del vendedor se borran con la fila; la
     // autorización del lado de Mercado Pago la quita el vendedor desde su
@@ -115,6 +118,16 @@ export class CuentaService {
       this.logger.error(
         `No se pudo cancelar la suscripción de ${userId} al borrar la cuenta: ${(error as Error).message}`,
       );
+    }
+  }
+
+  /** Las cobra Mercado Pago solo: borrar la cuenta no las frena, hay que cancelarlas antes de perder el token. */
+  private async cancelarSuscripcionesDeClientes(userId: string): Promise<void> {
+    try {
+      const fallidas = await this.suscripcionesClientes.cancelarTodas(userId);
+      if (fallidas > 0) this.logger.error(`Quedaron ${fallidas} suscripciones de clientes de ${userId} sin cancelar en Mercado Pago.`);
+    } catch (error) {
+      this.logger.error(`No se pudieron cancelar las suscripciones de clientes de ${userId}: ${(error as Error).message}`);
     }
   }
 

@@ -10,12 +10,7 @@ test.describe('formas de pago del asistente de ventas (LAU-34)', () => {
       data: { codigo: 'MATE-E2E', nombre: 'Mate', precioCentavos: 100_000 },
     });
 
-    // El paso del Home arranca pendiente y lleva a Promociones y cuotas.
-    await page.goto('/inicio');
-    const tienda = page.getByRole('region', { name: 'Tu tienda' });
-    await expect(tienda.getByText('Definí el pago en efectivo (pendiente)')).toBeVisible();
-    await tienda.getByRole('link', { name: 'Configurar' }).click();
-    await page.waitForURL('**/promociones');
+    await page.goto('/promociones');
     await page.getByRole('button', { name: 'Nueva promoción' }).click();
     await page.getByRole('button', { name: /^Pago en efectivo/ }).click();
     const grupo = page.getByRole('group', { name: 'Descuento en efectivo' });
@@ -33,10 +28,6 @@ test.describe('formas de pago del asistente de ventas (LAU-34)', () => {
     await expect(lista.getByText('10% off pagando en efectivo.')).toBeVisible();
     await lista.getByRole('button', { name: 'Editar Pago en efectivo' }).click();
     await expect(grupo.getByLabel('Descuento en efectivo (%)')).toHaveValue('10');
-
-    await page.goto('/inicio');
-    await expect(tienda.getByText('Definí el pago en efectivo (hecho)')).toBeVisible();
-    await expect(tienda.getByText('Tu asistente ofrece: 10% off en efectivo.')).toBeVisible();
   });
 
   test('la forma de cobro se elige entre link, transferencia y otro canal', async ({ page, context, usuarioDev }) => {

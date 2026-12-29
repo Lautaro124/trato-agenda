@@ -159,6 +159,71 @@
     ]
   },
   {
+    "slug": "tus-asistentes",
+    "tema": "asistente",
+    "titulo": "Tener más de un asistente",
+    "resumen": "Ventas, Soporte y Calendario atienden en el mismo WhatsApp.",
+    "minutos": 2,
+    "acceso": "asistente",
+    "bloques": [
+      {
+        "tipo": "parrafo",
+        "texto": "En «Tus asistentes» prendés los que necesites. Atienden todos en el mismo número: tu cliente no nota el cambio."
+      },
+      {
+        "tipo": "subtitulo",
+        "texto": "Elegir cuál atiende"
+      },
+      {
+        "tipo": "pasos",
+        "items": [
+          "Prendé el asistente en «Tus asistentes». Se abre una pregunta ya armada.",
+          "Dejala así, cambiala o tocá «Usar una que ya tengo» para elegir otra.",
+          "En cada respuesta, elegí quién lo atiende y tocá «Guardar»."
+        ]
+      },
+      {
+        "tipo": "parrafo",
+        "texto": "Si el cliente ya contó qué necesita, no hace falta que conteste la pregunta: pasa directo con el que corresponde. Si más adelante pide otra cosa, cambia de asistente."
+      },
+      {
+        "tipo": "dato",
+        "texto": "Si no queda claro qué necesita, atiende el que elegiste abajo en «Tus asistentes»."
+      }
+    ]
+  },
+  {
+    "slug": "tickets",
+    "tema": "asistente",
+    "titulo": "Tickets de soporte",
+    "resumen": "Qué problemas atiende Soporte y qué pide antes de pasártelos.",
+    "minutos": 2,
+    "acceso": "soporte",
+    "para": "soporte",
+    "bloques": [
+      {
+        "tipo": "parrafo",
+        "texto": "En «Soporte» › «Problemas comunes» cargás cada problema que atiende Soporte: arranca vacío y sin al menos uno no atiende."
+      },
+      {
+        "tipo": "lista",
+        "items": [
+          "Casos comunes: lo que Soporte responde primero. Si con eso se resuelve, no abre el ticket.",
+          "Qué le pide al cliente: el ticket no se abre hasta tener todo lo marcado. Con «Pedirle algo más» sumás un dato tuyo, como el número de serie.",
+          "Cuando está completo: te pasa la charla a vos, o te avisa y sigue atendiendo."
+        ]
+      },
+      {
+        "tipo": "parrafo",
+        "texto": "Los tickets que se abren están en «Soporte» › «Tickets activos»: ahí ves si están abiertos o cerrados, si los atiende la IA o vos, en qué anda cada uno y un enlace directo al chat. Cuando lo solucionás, cerralo."
+      },
+      {
+        "tipo": "dato",
+        "texto": "Soporte no promete devoluciones, cambios ni plazos que no hayas escrito en un caso común."
+      }
+    ]
+  },
+  {
     "slug": "como-responde",
     "tema": "asistente",
     "titulo": "Elegir qué dice tu asistente",
@@ -168,7 +233,7 @@
     "bloques": [
       {
         "tipo": "parrafo",
-        "texto": "En «Tu asistente» › «Cómo responde» están los mensajes que manda tu asistente. Los que dejes en automático los redacta él según cada charla."
+        "texto": "En «Tus asistentes» › «Cómo responde» están los mensajes que manda tu asistente. Los que dejes en automático los redacta él según cada charla."
       },
       {
         "tipo": "pasos",
@@ -195,7 +260,7 @@
     "bloques": [
       {
         "tipo": "parrafo",
-        "texto": "Cuando pasaron más de 24 horas desde que tu cliente te escribió, WhatsApp sólo deja mandar mensajes aprobados por Meta. Los armás en «Tu asistente» › «Mensajes para retomar»."
+        "texto": "Cuando pasaron más de 24 horas desde que tu cliente te escribió, WhatsApp sólo deja mandar mensajes aprobados por Meta. Los armás en «Tus asistentes» › «Mensajes para retomar»."
       },
       {
         "tipo": "lista",
@@ -359,15 +424,15 @@
   {
     "slug": "preguntas",
     "tema": "productos",
-    "titulo": "Preguntas al armar el pedido",
-    "resumen": "Lo que el asistente le pregunta al cliente mientras arma el pedido.",
+    "titulo": "Preguntas al cliente",
+    "resumen": "Qué pregunta el asistente, en qué momento y qué pasa con cada respuesta.",
     "minutos": 2,
     "acceso": "catalogo",
     "para": "ventas",
     "bloques": [
       {
         "tipo": "parrafo",
-        "texto": "En «Productos» › «Preguntas» armás lo que el asistente le pregunta al cliente mientras arma el pedido. Las opciones pueden cambiar según una respuesta anterior. Las preguntas no cambian el precio."
+        "texto": "En «Productos» › «Preguntas» armás lo que el asistente le pregunta al cliente y en qué momento: al empezar, al ver un producto, al armar el pedido o antes de cerrar. Las opciones pueden cambiar según una respuesta anterior. Las preguntas no cambian el precio."
       },
       {
         "tipo": "lista",
@@ -375,6 +440,10 @@
           "Por ejemplo: «¿Qué tela querés?» para tus sillones, con colores distintos según la tela.",
           "O «¿Querés agregar algo más al pedido?» en todos los pedidos."
         ]
+      },
+      {
+        "tipo": "parrafo",
+        "texto": "Para cada respuesta elegís qué le contesta (nada, un texto fijo o lo que escriba el asistente con la intención que le des, con una imagen si querés) y qué pasa después: sigue la charla, hace otra pregunta, muestra productos de una categoría, te pasa la charla a vos, lo atiende otro asistente o le pone una etiqueta al chat."
       }
     ]
   },
@@ -468,7 +537,7 @@
     "bloques": [
       {
         "tipo": "parrafo",
-        "texto": "En «Resultados» › «Rendimiento» ves cuántos chats llegan a pedir y a pagar, y en qué etapa se quedan los que no compran."
+        "texto": "En «Resultados» › «Rendimiento» ves cuántos chats llegan a pedir y a pagar, y en qué etapa se quedan los que no compran. Con Soporte prendido, también qué problemas se repiten, con qué productos y cuánto tardás en resolverlos."
       },
       {
         "tipo": "dato",

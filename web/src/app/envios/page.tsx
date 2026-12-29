@@ -25,6 +25,7 @@ import {
   type Zona,
   type ZonaAGuardar,
 } from "@/lib/envios";
+import { tiene } from "@/lib/asistentes";
 import { ErrorDeApi } from "@/lib/productos";
 import { useRequireSession } from "@/lib/session";
 
@@ -45,7 +46,7 @@ function Cargando() {
 export default function EnviosPage() {
   const { user, status } = useRequireSession();
   const router = useRouter();
-  const esVentas = user?.tipoAsistente === "ventas";
+  const esVentas = tiene(user, "ventas");
 
   // Una cuenta de agenda no vende ni envía.
   useEffect(() => {

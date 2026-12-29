@@ -25,6 +25,7 @@ import type { DecisionesClient } from '../../../comercio/decisiones.client.js';
 import { aMensajesPublicos } from '../../../comercio/ventas.types.js';
 import { mensajesParaClasificar, type MensajeAClasificar } from '../../../performance/preguntas.rules.js';
 import { esFotoDePregunta, imagenesDeLaVuelta, type ImagenAEnviar } from '../../ventas/imagenes-de-la-vuelta.js';
+import { fotosDeEquipo } from '../../derivacion.rules.js';
 import type { EstadoComun } from '../state.js';
 
 export type DepsPersistir = {
@@ -269,7 +270,7 @@ export function crearNodoPersistir(deps: DepsPersistir) {
     const nuevos = state.messages.slice(state.indiceDesde);
     // Las fotos que salieron en esta vuelta (sólo ids, nombre y pie) van con la respuesta final: así el chat de
     // Trato las muestra como las vio el cliente. Las herramientas no se muestran, la respuesta sí.
-    const imagenes = imagenesDeLaVuelta(nuevos);
+    const imagenes = [...fotosDeEquipo(state.equipo), ...imagenesDeLaVuelta(nuevos)];
     const final = nuevos.findLast((mensaje) => mensaje.getType() === 'ai');
 
     for (const mensaje of nuevos) {

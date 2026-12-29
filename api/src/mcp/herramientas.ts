@@ -1,5 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import type { AgentsService } from '../agents/agents.service.js';
+import type { Asistente } from '../agents/asistentes.rules.js';
+import type { AsistentesService } from '../agents/asistentes.service.js';
 import { LARGOS, MONEDAS, PLAZO_ENTREGA_MAX_DIAS, PRECIO_MAX_PESOS, STOCK_MAX } from '../comercio/catalogo.rules.js';
 import type { CondicionesPagoService } from '../comercio/condiciones-pago.service.js';
 import type { CuotasPromocionesService } from '../comercio/cuotas-promociones.service.js';
@@ -12,13 +15,17 @@ import type { AnunciosService } from '../comercio/anuncios.service.js';
 import type { PreguntasService } from '../comercio/preguntas.service.js';
 import type { RecomendacionesService } from '../comercio/recomendaciones.service.js';
 import type { EnviosService } from '../envios/envios.service.js';
+import type { SoporteService } from '../soporte/soporte.service.js';
 import { aCentavos, capturar, dtoValido, error, mensajeDeError, ok } from './herramientas-comunes.js';
+import { COBROS_MAX, DIAS_PRUEBA_MAX, FRECUENCIAS_SUSCRIPCION } from '../comercio/suscripcion-producto.rules.js';
 import { registrarAnuncios } from './herramientas-anuncios.js';
+import { registrarAsistente } from './herramientas-asistente.js';
 import { registrarEnvios } from './herramientas-envios.js';
 import { registrarFotos } from './herramientas-fotos.js';
 import { registrarPreguntas } from './herramientas-preguntas.js';
 import { cuotasParaIA, descuentoParaIA, registrarPromociones } from './herramientas-promociones.js';
 import { registrarRecomendaciones } from './herramientas-recomendaciones.js';
+import { registrarSoporte } from './herramientas-soporte.js';
 
 export { mensajeDeError } from './herramientas-comunes.js';
 
@@ -44,6 +51,11 @@ export function productoParaIA(p: ProductoPublico) {
     plazo_entrega_dias: p.plazoEntregaDias,
     stock_minimo: p.stockMinimo,
     disponible: p.disponible,
+    suscripcion: p.suscripcion && {
+      frecuencia: p.suscripcion.frecuencia,
+      cobros: p.suscripcion.cobros,
+      dias_prueba: p.suscripcion.diasPrueba,
+    },
     fotos: p.imagenes.map((foto) => foto.id),
   };
 }
@@ -73,6 +85,20 @@ const camposProducto = {
   plazo_entrega_dias: z.number().int().min(1).max(PLAZO_ENTREGA_MAX_DIAS).nullable().optional(),
   stock_minimo: z.number().int().min(0).max(STOCK_MAX).nullable().optional().describe('Por debajo se avisa al dueño.'),
   disponible: z.boolean().optional().describe('false lo pausa sin borrarlo.'),
+  suscripcion: z
+    .object({
+      frecuencia: z.enum(FRECUENCIAS_SUSCRIPCION).describe('Cada cuánto se cobra, por ejemplo mensual.'),
+      cobros: z.number().int().min(1).max(COBROS_MAX).nullable().optional().describe('Cuántos cobros se hacen. null = hasta que el cliente cancele.'),
+      dias_prueba: z.number().int().min(1).max(DIAS_PRUEBA_MAX).nullable().optional().describe('Días gratis antes del primer cobro. null = ninguno.'),
+    })
+    .nullable()
+    .optional()
+    .describe(
+      'Sólo en cuentas que venden servicios: una tienda de productos no puede crear suscripciones. ' +
+        'Para un producto que se cobra por suscripción: precio es el de cada cobro. Sólo en pesos, sin stock, plazo de entrega, ' +
+        'cuotas ni descuento, y con Mercado Pago conectado. El asistente lo muestra con su precio y le manda al cliente el ' +
+        'link de Mercado Pago para contratarlo. Un cambio de precio no toca a los que ya lo contrataron. null = pago único. Reemplaza la suscripción entera.',
+    ),
 };
 
 const esquemaProducto = z.object(camposProducto);
@@ -105,7 +131,16 @@ export function aDto(entrada: Partial<ProductoEntrada>, base?: ProductoPublico):
   if (entrada.plazo_entrega_dias !== undefined) cambios.plazoEntregaDias = entrada.plazo_entrega_dias;
   if (entrada.stock_minimo !== undefined) cambios.stockMinimo = entrada.stock_minimo;
   if (entrada.disponible !== undefined) cambios.disponible = entrada.disponible;
-  return { ...desdeBase, ...cambios };
+  if (entrada.suscripcion !== undefined) {
+    cambios.suscripcion = entrada.suscripcion && {
+      frecuencia: entrada.suscripcion.frecuencia,
+      cobros: entrada.suscripcion.cobros ?? null,
+      diasPrueba: entrada.suscripcion.dias_prueba ?? null,
+    };
+  }
+  // Al pasar uno de pago único a suscripción, el stock que tenía no aplica. La moneda no se toca: en dólares se rechaza.
+  const sinStock = base && entrada.suscripcion ? { stock: null, stockMinimo: null, plazoEntregaDias: null } : {};
+  return { ...desdeBase, ...sinStock, ...cambios };
 }
 
 export type DependenciasHerramientas = {
@@ -119,13 +154,18 @@ export type DependenciasHerramientas = {
   preguntas: PreguntasService;
   recomendaciones: RecomendacionesService;
   anuncios: AnunciosService;
+  soporte: SoporteService;
+  asistentes: AsistentesService;
+  agentes: AgentsService;
   /** Baja una foto de una URL pública por la descarga segura de la importación (SSRF, tamaño, tipo). */
   descargarFoto: (url: string) => Promise<Buffer>;
 };
 
 const INSTRUCCIONES =
-  'Herramientas para administrar el catálogo de una tienda en Trato, el asistente de ventas por WhatsApp: productos, ' +
-  'fotos, promociones, descuentos, cuotas, envíos, preguntas del pedido, recomendaciones y anuncios. ' +
+  'Herramientas para administrar una cuenta de Trato, los asistentes que atienden por WhatsApp. Ventas: productos, fotos, ' +
+  'promociones, descuentos, cuotas, envíos, recomendaciones y anuncios. Perfil comercial: nombres, ' +
+  'local, contacto y saludo. Soporte: prenderlo y sus tipos de ticket. ' +
+  'Preguntas: lo que se le pregunta al cliente y qué asistente lo atiende según lo que conteste. ' +
   'Los precios y montos van en unidades de la moneda (no centavos). ' +
   'Las herramientas que crean, cambian o borran se hacen en el momento: lo que cambies lo usa el asistente desde el ' +
   'próximo mensaje de un cliente.';
@@ -135,6 +175,8 @@ export type AccesoMcp = {
   userId: string;
   conexionId: string;
   scopes: readonly string[];
+  /** Los prendidos: sin Ventas no se ofrecen las herramientas del catálogo. */
+  asistentes: readonly Asistente[];
 };
 
 /**
@@ -142,9 +184,19 @@ export type AccesoMcp = {
  * verificado, así ninguna herramienta puede tocar otra cuenta.
  */
 export function construirServidor(deps: DependenciasHerramientas, acceso: AccesoMcp): McpServer {
-  const servidor = new McpServer({ name: 'trato', title: 'Trato', version: '1.4.0' }, { instructions: INSTRUCCIONES });
+  const servidor = new McpServer({ name: 'trato', title: 'Trato', version: '1.6.0' }, { instructions: INSTRUCCIONES });
   if (!acceso.scopes.includes('catalogo')) return servidor;
-  const { userId } = acceso;
+  const { userId, asistentes } = acceso;
+  const vende = asistentes.includes('ventas');
+  registrarAsistente(servidor, deps, userId);
+  registrarSoporte(servidor, deps, userId);
+  // Como en la web: las preguntas son de quien vende o de quien tiene que elegir entre varios asistentes.
+  if (vende || asistentes.length > 1) registrarPreguntas(servidor, deps, userId);
+  if (vende) registrarCatalogo(servidor, deps, userId);
+  return servidor;
+}
+
+function registrarCatalogo(servidor: McpServer, deps: DependenciasHerramientas, userId: string): void {
   const { productos } = deps;
 
   servidor.registerTool(
@@ -197,7 +249,8 @@ export function construirServidor(deps: DependenciasHerramientas, acceso: Acceso
     {
       title: 'Crear un producto',
       description:
-        'Carga un producto nuevo. Con stock es por unidades; con stock null es a demanda y necesita plazo_entrega_dias.',
+        'Carga un producto nuevo. Con stock es por unidades; con stock null es a demanda y necesita plazo_entrega_dias; ' +
+        'con suscripcion se cobra cada cierto tiempo (sólo en cuentas de servicios).',
       inputSchema: esquemaProducto,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
@@ -248,7 +301,9 @@ export function construirServidor(deps: DependenciasHerramientas, acceso: Acceso
     {
       title: 'Editar un producto',
       description:
-        'Cambia sólo los campos que se manden; el resto queda como está.',
+        'Cambia sólo los campos que se manden; el resto queda como está. Si el producto es una suscripción, precio es el ' +
+        'de cada cobro y no admite stock, dólares, cuotas ni descuento. Pasar uno de pago único a suscripción le borra el ' +
+        'stock, las cuotas y el descuento.',
       inputSchema: esquemaProducto.partial().extend({ id: z.string().min(1).max(64) }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
@@ -284,8 +339,6 @@ export function construirServidor(deps: DependenciasHerramientas, acceso: Acceso
   registrarFotos(servidor, deps, userId);
   registrarPromociones(servidor, deps, userId);
   registrarEnvios(servidor, deps, userId);
-  registrarPreguntas(servidor, deps, userId);
   registrarRecomendaciones(servidor, deps, userId);
   registrarAnuncios(servidor, deps, userId);
-  return servidor;
 }

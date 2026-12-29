@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type { Moneda } from '../comercio/catalogo.rules.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { rangoDeDias, type Rango } from '../comercio/historico.rules.js';
@@ -18,7 +18,7 @@ import {
   sumarDias,
   tasa,
 } from './lectura.rules.js';
-import { esTema, TEMAS, type Tema } from './preguntas.rules.js';
+import { esTema, TEMAS, TEMAS_SOPORTE, temaDeSoporte, type Tema, type TemaSoporte } from './preguntas.rules.js';
 import type {
   ConteosConversion,
   Conversion,
@@ -30,10 +30,15 @@ import type {
   FiltrosPerformanceQuery,
   PerformancePublica,
   PreguntasPerformance,
+  PreguntasSoporte,
   ProductoPerformance,
+  SoportePerformance,
   ZonaPerformance,
 } from './performance.types.js';
 import { SIN_ZONA, ZONAS, esZona } from './zona.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
+import { exigirRendimiento } from './acceso.js';
+import { medirTickets } from './tickets.rules.js';
 
 /** La condición sobre EtapaChat (alias `e`) para filtrar por zona; vacía sin filtro. */
 function condicionDeZona(zona: FiltroZona | null): Prisma.Sql {
@@ -49,8 +54,8 @@ const CON_PEDIDO: Etapa[] = ['pedido', 'pagado'];
 
 /**
  * Lectura del módulo de performance (LAU-30): conversión, etapas y
- * productos de los chats nuevos de un período. Sólo para cuentas de ventas
- * (409 si no) y todo por `userId`; nada de lo que devuelve identifica a un
+ * productos de los chats nuevos de un período, y los tickets de soporte. Sólo
+ * para cuentas con Ventas o Soporte (409 si no) y todo por `userId`; nada de lo que devuelve identifica a un
  * cliente. Definiciones en docs/performance.md.
  */
 @Injectable()
@@ -61,7 +66,10 @@ export class LecturaPerformanceService {
     const rango = rangoDeDias(filtros.desde, filtros.hasta, ahora);
     const moneda = filtros.moneda ?? 'ARS';
     const zona = filtros.zona ?? null;
-    const { haceEnvios } = await this.exigirVentas(userId);
+    const agent = exigirRendimiento(
+      await this.prisma.agent.findUnique({ where: { userId }, select: { ...SELECT_ASISTENTES, haceEnvios: true } }),
+    );
+    const { haceEnvios } = agent;
 
     const primero = await this.prisma.etapaChat.aggregate({ where: { userId }, _min: { createdAt: true } });
     const primerRegistro = primero._min.createdAt;
@@ -69,7 +77,7 @@ export class LecturaPerformanceService {
     const anterior = rangoAnterior(rango);
     const datosAnteriores = cobertura(anterior, primerRegistro);
 
-    const [porDia, horas, porDiaAnterior, { etapas, envio }, productos, zonas, preguntas, configEnvios] = await Promise.all([
+    const [porDia, horas, porDiaAnterior, { etapas, envio }, productos, zonas, preguntas, configEnvios, soporte] = await Promise.all([
       this.porDia(userId, rango, moneda, zona),
       this.porHora(userId, rango, moneda, zona),
       datosAnteriores === 'sin_datos' ? null : this.porDia(userId, anterior, moneda, zona),
@@ -78,6 +86,7 @@ export class LecturaPerformanceService {
       this.zonas(userId, rango),
       this.preguntas(userId, rango, zona),
       haceEnvios ? this.prisma.configuracionEnvios.findUnique({ where: { userId }, select: { activo: true } }) : null,
+      tieneAsistente(agent, 'soporte') ? this.soporte(userId, rango, zona) : null,
     ]);
 
     const conversion = conTasas(sumarDias(porDia));
@@ -110,6 +119,40 @@ export class LecturaPerformanceService {
             consultaAPago: tasa(envio.conPago, envio.consultaron),
           }
         : null,
+      soporte,
+    };
+  }
+
+  /** Los tickets abiertos en el período (y de la zona de su chat, si se filtra). */
+  private async soporte(userId: string, rango: Rango, zona: FiltroZona | null): Promise<SoportePerformance> {
+    // Un chat que sólo pasó por Soporte no tiene etapa ni zona: cuenta como "sin zona".
+    const sinZona = [{ etapaChat: { is: null } }, { etapaChat: { is: { provincia: null } } }];
+    const deZona = zona === SIN_ZONA ? { OR: sinZona } : { etapaChat: { is: { provincia: zona } } };
+    const chatsDelPeriodo = {
+      userId,
+      createdAt: { gte: rango.desde, lt: rango.hasta },
+      ...(zona ? { conversation: deZona } : {}),
+    };
+    const [primero, tickets, chats, analizados, preguntas] = await Promise.all([
+      this.prisma.ticket.aggregate({ where: { userId }, _min: { createdAt: true } }),
+      this.prisma.ticket.findMany({
+        where: { userId, createdAt: { gte: rango.desde, lt: rango.hasta }, ...(zona ? { conversation: deZona } : {}) },
+        select: { tipoId: true, tipoNombre: true, createdAt: true, resueltoAt: true, producto: { select: { id: true, nombre: true } } },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.chatSoporte.count({ where: chatsDelPeriodo }),
+      this.prisma.chatSoporte.count({ where: { ...chatsDelPeriodo, clasificadaAt: { not: null } } }),
+      // Primero las que quedaron sin resolver y las más nuevas: de ahí salen los ejemplos.
+      this.prisma.preguntaSoporte.findMany({
+        where: { userId, chatSoporte: chatsDelPeriodo },
+        select: { tema: true, texto: true, resuelta: true },
+        orderBy: [{ resuelta: 'asc' }, { createdAt: 'desc' }],
+      }),
+    ]);
+    return {
+      datos: cobertura(rango, primero._min.createdAt),
+      ...medirTickets(rango, tickets),
+      preguntas: { chats, analizados, porTema: preguntasPorTema(preguntas) },
     };
   }
 
@@ -432,14 +475,20 @@ export class LecturaPerformanceService {
       .sort((a, b) => b.vieron - a.vieron || b.pidieron - a.pidieron || b.pagaron - a.pagaron || a.nombre.localeCompare(b.nombre))
       .slice(0, MAX_PRODUCTOS_PERFORMANCE);
   }
+}
 
-  private async exigirVentas(userId: string): Promise<{ haceEnvios: boolean }> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true, haceEnvios: true } });
-    if (!agent || agent.tipoAsistente !== 'ventas') {
-      throw new ConflictException('El rendimiento de productos es para las cuentas que venden.');
-    }
-    return { haceEnvios: agent.haceEnvios };
+/** Las preguntas a Soporte por tema, con hasta 3 ejemplos de cada uno en el orden en que vienen. */
+function preguntasPorTema(preguntas: Array<{ tema: string; texto: string | null; resuelta: boolean }>): PreguntasSoporte['porTema'] {
+  const temas = new Map<TemaSoporte, PreguntasSoporte['porTema'][number]>();
+  for (const pregunta of preguntas) {
+    const tema = temaDeSoporte(pregunta.tema);
+    const fila = temas.get(tema) ?? { tema, nombre: TEMAS_SOPORTE[tema], total: 0, sinResolver: 0, ejemplos: [] };
+    fila.total += 1;
+    if (!pregunta.resuelta) fila.sinResolver += 1;
+    if (pregunta.texto && fila.ejemplos.length < 3) fila.ejemplos.push(pregunta.texto);
+    temas.set(tema, fila);
   }
+  return [...temas.values()].sort((a, b) => b.total - a.total || b.sinResolver - a.sinResolver || a.nombre.localeCompare(b.nombre));
 }
 
 function conTasas(conteos: ConteosConversion): Conversion {

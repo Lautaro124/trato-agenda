@@ -155,6 +155,8 @@ function DesplegableProductos({
       listarProductos({
         q: busqueda.trim() || undefined,
         categoria: categoria ?? undefined,
+        // Una suscripción no lleva cuotas ni descuento.
+        tipo: "unico",
       })
         .then((listado) => {
           if (!vigente) return;

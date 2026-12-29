@@ -17,8 +17,8 @@ const CADA_MS = 30_000;
 
 /**
  * La campanita del panel: cuántos avisos sin leer hay y la lista al abrirla.
- * Los mismos avisos le llegan al dueño por su propio chat de WhatsApp; esto
- * es para cuando está en el panel.
+ * Están todos; cuáles le llegan además al dueño por email se elige en
+ * Configuración (SeccionNotificaciones).
  */
 export function CampanaNotificaciones() {
   const router = useRouter();

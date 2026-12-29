@@ -114,6 +114,8 @@ function llamadaATool(model, name, args) {
 //     si las reglas dicen que hacemos envíos, "con envío" / "lo retiro"
 //     van en `entrega`, y los pares "Etiqueta: valor" separados por ";" van en
 //     `datosCliente`;
+//   - "contrato …" (con "soy <Nombre>" y un email) → contratar_suscripcion con la
+//     última búsqueda; "sí, dame de baja" → cancelar_suscripcion;
 //   - "cancel…" → cancelar_pedido; "mi pedido" / "pagué" → consultar_pedido;
 //   - "envío" / "envían" fuera de una compra → derivar_consulta;
 //   - "dónde queda" / "dirección" / "retirar" / "el local" → contesta con lo
@@ -181,7 +183,7 @@ function respuestaDeBusqueda(mensaje) {
   const resultado = textoDe(mensaje);
   // "Ningún producto se llama como …": sólo hubo parecidos por significado; el stub ofrece el primero igual.
   const primero = resultado.match(/1\. "(.+?)" (?:\[producto [^\]]+\] )?\(código/)?.[1];
-  const precio = resultado.match(/- precio: ((?:US)?\$ [\d.,]+), /)?.[1];
+  const precio = resultado.match(/- precio: ((?:US)?\$ [\d.,]+(?: (?:por|cada) [^,]+)?), /)?.[1];
   // La foto le llega sola con el nombre y el precio al pie: no se repiten, como pide el resultado.
   if (/^1\. .*ya le llega en foto/m.test(resultado)) return `Te mandé la foto de ${primero}. ¿Es lo que buscabas?`;
   return `Tengo ${primero} a ${precio}.`;
@@ -251,6 +253,10 @@ function conversarVentas(body, res, { mensajes, sistema, indiceUsuario, ultimoUs
     if (resultado.startsWith('Descuentos vigentes')) {
       return responder(res, 200, completion(body.model, { content: `Estos son los descuentos que tenemos:\n${lineas.join('\n')}` }));
     }
+    // consultar_cobertura: repite la primera oración del resultado (sí, todavía no o no, con el lugar y el "desde").
+    if (/^(Sí: el negocio presta|Todavía no: el negocio planea|No: el negocio no presta)/.test(resultado)) {
+      return responder(res, 200, completion(body.model, { content: `Te cuento: ${resultado.split(/\.\s/)[0]}.` }));
+    }
     // consultar_envio: repite la primera modalidad tal cual (con sus montos) o pregunta lo que falta.
     if (resultado.startsWith('Envío a ')) {
       const linea = resultado.split('\n').find((l) => l.startsWith('- '))?.slice(2) ?? '';
@@ -271,6 +277,23 @@ function conversarVentas(body, res, { mensajes, sistema, indiceUsuario, ultimoUs
   if (/^(hola|buenas|gracias)\b/.test(ultimoUsuario)) {
     return responder(res, 200, completion(body.model, { content: '¡Hola! ¿Qué estás buscando?' }));
   }
+  const tieneTool = (nombre) => (body.tools ?? []).some((tool) => tool.function?.name === nombre);
+  // Suscripciones: "contrato … soy <Nombre>, <email>" y "dame de baja" (con "sí, …" confirma).
+  if (ultimoUsuario.includes('contrat') && tieneTool('contratar_suscripcion')) {
+    const texto = textoDe(mensajes[indiceUsuario]);
+    const suscripcionId = productoDeLaUltimaBusqueda(mensajes);
+    const nombreCliente = texto.match(/soy ([A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)/i)?.[1];
+    const email = texto.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/)?.[0];
+    if (!suscripcionId || !nombreCliente || !email) {
+      return responder(res, 200, completion(body.model, { content: '¿Me pasás tu nombre y el email de tu cuenta de Mercado Pago?' }));
+    }
+    return responder(res, 200, llamadaATool(body.model, 'contratar_suscripcion', { suscripcionId, nombreCliente, email }));
+  }
+  if (ultimoUsuario.includes('de baja') && tieneTool('cancelar_suscripcion')) {
+    if (!/^si\b/.test(ultimoUsuario)) return responder(res, 200, completion(body.model, { content: '¿Seguro que la querés dar de baja?' }));
+    const suscripcionId = sistema.match(/\[suscripcion ([\w-]+)\]/)?.[1];
+    return responder(res, 200, llamadaATool(body.model, 'cancelar_suscripcion', { suscripcionId, confirmada: true }));
+  }
   if (ultimoUsuario.includes('cancel')) {
     return responder(res, 200, llamadaATool(body.model, 'cancelar_pedido', {}));
   }
@@ -283,6 +306,11 @@ function conversarVentas(body, res, { mensajes, sistema, indiceUsuario, ultimoUs
   }
   if (!esCompra && /\b(donde queda|direccion|retir|el local)/.test(ultimoUsuario)) {
     return responder(res, 200, respuestaDelLocal(body, sistema, textoDe(mensajes[indiceUsuario])));
+  }
+  // Cobertura de servicios: "¿llegan a <lugar>?" consulta el lugar que sigue a "a".
+  if (!esCompra && /\b(llegan|trabajan|atienden)\b/.test(ultimoUsuario) && tieneTool('consultar_cobertura')) {
+    const lugar = textoDe(mensajes[indiceUsuario]).match(/\ba ([^?¿!.,]+)/i)?.[1]?.trim();
+    return responder(res, 200, llamadaATool(body.model, 'consultar_cobertura', { localidad: lugar ?? textoDe(mensajes[indiceUsuario]) }));
   }
   if (!esCompra && (ultimoUsuario.includes('envio') || ultimoUsuario.includes('envian'))) {
     // Con el módulo de envíos (LAU-102) consulta las tarifas: el CP si lo dijo, si no lo que sigue a "a".

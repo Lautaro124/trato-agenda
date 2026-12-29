@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 18 de diciembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 26 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -88,7 +88,8 @@ export default function PrivacidadPage() {
             minutos). Si sumás un <Fuerte>email de recuperación</Fuerte>, el mismo código también te
             llega ahí, aunque WhatsApp esté desconectado: lo guardamos recién después de que
             escribas el código que te mandamos para confirmarlo, y lo usamos sólo para la
-            recuperación y para avisarte si cambian tu contraseña o ese email. Nunca para
+            recuperación, para avisarte si cambian tu contraseña o ese email y, si vendés con Trato y
+            no entrás con Google, para los avisos por email que elijas (ver más abajo). Nunca para
             publicidad. <Fuerte>Tu contraseña nunca se guarda en claro</Fuerte>: sólo una huella
             (scrypt) que sirve para comprobarla y no para recuperarla. Tu agenda —los
             turnos y los horarios que bloqueás— queda guardada en nuestra base: título, inicio y fin
@@ -159,7 +160,9 @@ export default function PrivacidadPage() {
             a los que les subas una (la guardamos achicada y sin los datos que trae el archivo, como
             el lugar donde se sacó; el asistente sólo se la manda a un cliente que la pide). De cada pedido: el nombre
             que da el cliente, su número de WhatsApp, los productos, el total, el estado y las fechas,
-            y, si pagó con Mercado Pago, el número de operación. Si configurás que el asistente pida
+            y, si pagó con Mercado Pago, el número de operación. Si un cliente contrata una suscripción, el
+            asistente le pide el email de su cuenta de Mercado Pago, que hace falta para armar el link, y
+            guardamos ese email con su nombre, su número, qué contrató, a qué precio, el estado y cada cobro. Si configurás que el asistente pida
             datos para el envío o para el pedido (código postal, dirección, provincia, país, email
             u otros que definas vos), también guardamos lo que el cliente conteste, sólo los datos que
             vos elegiste pedir. El asistente no pide el DNI ni otros documentos de identidad, y no
@@ -184,19 +187,24 @@ export default function PrivacidadPage() {
           <p>
             <Fuerte>De tu cuenta de Mercado Pago, si la conectás</Fuerte> para cobrar tus ventas: tu
             identificador de Mercado Pago y los tokens que nos da. Los usamos sólo para crear links de
-            pago a tu nombre y consultar si se pagaron: nunca para devolver, mover ni consultar tu
+            pago y suscripciones a tu nombre, consultar si se pagaron y cancelar una suscripción cuando lo piden vos o
+            tu cliente: nunca para devolver, mover ni consultar tu
             dinero. Los datos de pago de tus clientes los maneja Mercado Pago; nosotros no los vemos.
           </p>
           <p>
-            <Fuerte>Si conectás ChatGPT, Claude u otra app de IA</Fuerte> a tu catálogo: el nombre
+            <Fuerte>Si conectás ChatGPT, Claude u otra app de IA</Fuerte> a tu cuenta: el nombre
             que da la app, la dirección a la que vuelve, la fecha en que la conectaste y la última vez
             que la usó. Guardamos sólo una huella de las claves que le damos, nunca la clave en sí. La
-            app ve y cambia tu catálogo (productos, fotos, promociones, descuentos y cuotas), tus
-            envíos, las preguntas del pedido, las recomendaciones y los anuncios (con cuántos chats
-            trajo cada uno) y nada más: no ve tus chats, tus clientes, tus pedidos ni tus cobros. Si le pedís que suba una
+            app ve y cambia tu perfil comercial (el nombre del negocio y del asistente, la dirección y
+            los horarios del local, y la web, el Instagram, el teléfono y el email que les das a tus
+            clientes), el saludo del asistente, tu catálogo (productos, fotos, promociones, descuentos y cuotas), tus
+            envíos, las preguntas, las recomendaciones, los anuncios (con cuántos chats trajo cada uno)
+            y la configuración de Soporte (si está prendido y sus tipos de ticket). También ve qué
+            asistentes tenés y el nombre y la descripción de tus etiquetas de chats, y nada más: no ve
+            tus chats, tus clientes, los tickets que abrieron, tus pedidos ni tus cobros. Si le pedís que suba una
             foto desde un link, Trato la baja de ese sitio y la guarda como las que subís vos. Lo que
             le pidas a esa app y lo que te conteste lo maneja ella con sus propias reglas de
-            privacidad; nosotros sólo recibimos los cambios al catálogo.
+            privacidad; nosotros sólo recibimos los cambios que hace en tu cuenta.
           </p>
           <p>
             <Fuerte>Si configurás el cobro sin link</Fuerte>: el alias o CBU/CVU y el nombre del titular
@@ -220,6 +228,14 @@ export default function PrivacidadPage() {
             completo en «Datos de la venta» (más abajo): es una estimación para ayudarte a atender
             mejor a ese cliente, no se usa para publicidad ni se comparte, y no decide nada sobre
             él.
+          </p>
+          <p>
+            <Fuerte>Avisos por email.</Fuerte> Si vendés con Trato, te mandamos por email los avisos
+            de tus ventas, de los clientes que esperan que les respondas y, si lo prendés, de tu stock
+            y tu cuenta. Van a la cuenta de Google con la que entrás o, si no usás Google, a tu email
+            de recuperación. Elegís cuáles recibir en Configuración, y guardamos esa elección hasta
+            que borres tu cuenta. Llevan los productos, los montos, la forma de pago y de entrega y un
+            link a Trato; nunca el nombre, el teléfono, la dirección ni los mensajes de tu cliente.
           </p>
           <p>
             <Fuerte>Novedades de Trato.</Fuerte> Cuando sumamos o cambiamos algo importante, te
@@ -303,7 +319,7 @@ export default function PrivacidadPage() {
           </p>
           <p>
             Para mostrarte qué preguntan tus clientes, cuando un chat de ventas queda quieto dos días
-            o termina en un pago, mandamos una sola vez al mismo modelo los últimos mensajes de texto
+            o termina en un pago, o uno que atendió Soporte queda quieto dos días, mandamos una sola vez al mismo modelo los últimos mensajes de texto
             de ese chat, con la misma configuración de no retención, para que agrupe las preguntas por
             tema. Antes de mandarlos les sacamos los emails, los links y los números largos (teléfonos,
             DNI), y no mandamos el número de WhatsApp ni el nombre con que lo tenemos guardado. Ese
@@ -365,6 +381,12 @@ export default function PrivacidadPage() {
             conversación y se borra junto con el nombre y el resumen del cliente a los 12 meses sin
             actividad (o antes, si borrás tu cuenta). Si un cliente tuyo quiere que se lo borremos,
             escribinos.
+          </p>
+          <p>
+            Si tenés más de un asistente prendido, en cada mensaje del cliente el modelo de decisiones
+            que se describe abajo lee los últimos mensajes de la charla, con el mismo filtro y la misma
+            configuración de no retención, para elegir cuál lo atiende según las respuestas que
+            configuraste en Preguntas. Guardamos en el chat qué asistente lo sigue y qué respuesta lo eligió.
           </p>
           <p>
             Cuando un cliente pregunta qué vendés y tu catálogo es grande, el asistente le sugiere las
@@ -531,14 +553,14 @@ export default function PrivacidadPage() {
             <Punto>
               <Fuerte>Mercado Pago</Fuerte>: el cobro de la suscripción y, si lo conectás, el de tus
               ventas, en tu propia cuenta. Le mandamos el detalle y el total de cada pedido para armar
-              el link de pago. Es quien maneja los datos de pago; nosotros no los vemos.
+              el link de pago y, si un cliente contrata una suscripción, también su email. Es quien maneja los datos de pago; nosotros no los vemos.
             </Punto>
             <Punto>
               <Fuerte>Google Workspace (Gmail)</Fuerte>: el envío de los emails de tu cuenta, sólo si
-              sumás un email de recuperación, y de los emails de novedades, sólo al email de tu
+              sumás un email de recuperación, de los avisos por email que elijas y de los emails de novedades, sólo al email de tu
               cuenta de Google y al de las personas de tu equipo que ya entraron. Le llegan esa dirección y el texto del email (el código de acceso, el
-              aviso de un cambio en tu cuenta o las novedades); nunca tus conversaciones, tu agenda
-              ni tus ventas.
+              aviso de un cambio en tu cuenta, un aviso de tu negocio con sus productos y montos, o las
+              novedades); nunca tus conversaciones, tu agenda ni los datos de tus clientes.
             </Punto>
             <Punto>
               <Fuerte>Railway Corporation</Fuerte>: la infraestructura donde corren la aplicación y la
@@ -634,9 +656,21 @@ export default function PrivacidadPage() {
               la derivación y tus notas. Los productos, los montos y las fechas quedan.
             </Punto>
             <Punto>
+              <Fuerte>Suscripciones de tus clientes:</Fuerte> el nombre, el número de WhatsApp y el email de
+              quien la contrató se borran a los 12 meses de que terminó o se canceló; si nunca la autorizó, a los
+              12 meses de que la pidió. Qué contrató, el precio y las fechas quedan. Los datos de cada cobro se
+              borran como los de cualquier venta.
+            </Punto>
+            <Punto>
+              <Fuerte>Tickets de soporte:</Fuerte> si prendés Soporte, guardamos qué problema tuvo el
+              cliente, con qué producto y los datos que vos elegiste pedirle. De la foto del problema guardamos sólo una
+              descripción, no la imagen. Se borran a los 12 meses, o antes si se borra el chat.
+            </Punto>
+            <Punto>
               <Fuerte>Rendimiento de tus productos:</Fuerte> el paso al que llegó cada chat, los
               productos que vio o pidió y su provincia quedan atados a ese chat por 12 meses; después
-              quedan sólo como números de tu cuenta, sin forma de saber de qué cliente eran. El texto
+              quedan sólo como números de tu cuenta, sin forma de saber de qué cliente eran. Lo mismo vale para
+              el registro de los chats que atendió Soporte. El texto
               de las preguntas de los clientes se borra a los 90 días (antes, si el chat se desliga);
               el tema y si quedó contestada quedan como números.
             </Punto>
@@ -707,6 +741,10 @@ export default function PrivacidadPage() {
               Si vendías con el asistente: borramos tu catálogo, tus ventas (con su historial), tus
               avisos, los tokens de tu cuenta de Mercado Pago y las apps de IA que habías conectado. Los links de pago que ya se habían
               mandado vencen solos en menos de una hora.
+            </Punto>
+            <Punto>
+              Si tus clientes tenían suscripciones, las cancelamos en Mercado Pago para que no les cobre más. Si
+              desconectaste antes esa cuenta de Mercado Pago, no podemos: cancelalas desde ahí.
             </Punto>
             <Punto>
               Lo único que conservamos es una huella irreversible (un hash con clave secreta, no tu

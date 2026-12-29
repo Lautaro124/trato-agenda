@@ -24,7 +24,14 @@ import {
 } from './adjuntos.rules.js';
 import { telefonoDeJid } from '../comercio/ventas.rules.js';
 import { PedidoRechazadoError, VentasService } from '../comercio/ventas.service.js';
-import { tipoAsistenteDe } from '../agents/agent-catalog.js';
+import { formatearMonto } from '../comercio/catalogo.rules.js';
+import { conPeriodo, leerSuscripcion } from '../comercio/suscripcion-producto.rules.js';
+import { leerEmail, precioContratado, type EstadoSuscripcionCliente } from '../comercio/suscripciones-clientes.rules.js';
+import {
+  SuscripcionesClientesService,
+  SuscripcionRechazadaError,
+  type SuscripcionConCobros,
+} from '../comercio/suscripciones-clientes.service.js';
 import { estadoDeChat } from '../performance/lectura.rules.js';
 import type { Etapa } from '../performance/etapas.rules.js';
 import { RegistroPerformanceService } from '../performance/registro.service.js';
@@ -47,15 +54,18 @@ import type {
   EnviarPlantillaDto,
   FichaChat,
   IndicadoresChats,
+  LinkSuscripcionDto,
   ListaChats,
   MensajeChat,
   ProductoDeInteres,
+  SuscripcionDelChat,
 } from './chats.types.js';
 import type { EtiquetarChatDto } from './etiquetas.types.js';
 import { etiquetasPropias, leerEtiquetasTrato, listarEtiquetas } from './etiquetas.service.js';
 import { estadoDelTrato, pasoParaTrato, type UltimoPedido } from './trato.rules.js';
 import { accionDe, analisisGuardado, temperaturaDe, type AnalisisVenta } from './analisis.rules.js';
 import { TEMAS } from '../performance/preguntas.rules.js';
+import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
 
 /** De qué habla el chat: el último producto que le interesó o, si no hay, lo que más le importa según el análisis. */
 function temaDelChat(producto: string | undefined, analisis: AnalisisVenta | null): ChatResumen['tema'] {
@@ -109,6 +119,7 @@ export class ChatsService {
     private readonly plantillas: EnviosPlantilla,
     private readonly seguimientos: SeguimientosService,
     private readonly envioSeguimientos: EnvioSeguimientos,
+    private readonly suscripciones: SuscripcionesClientesService,
   ) {}
 
   async listar(userId: string, ahora: Date = new Date()): Promise<ListaChats> {
@@ -367,7 +378,7 @@ export class ChatsService {
    */
   async ficha(userId: string, conversationId: string, ahora: Date = new Date()): Promise<FichaChat> {
     const fila = await this.delDueno(userId, conversationId);
-    const [conversacion, intereses, pedido] = await Promise.all([
+    const [conversacion, intereses, pedido, suscripciones] = await Promise.all([
       this.prisma.conversation.findFirst({ where: { id: conversationId, userId }, select: { resumen: true } }),
       this.prisma.interesProducto.findMany({
         where: { conversationId, userId },
@@ -376,6 +387,7 @@ export class ChatsService {
         select: { productoId: true, tipo: true },
       }),
       this.ultimoPedido(conversationId),
+      this.suscripciones.delChat(userId, conversationId),
     ]);
 
     // Un producto pedido también se vio: se muestra una vez, como pedido.
@@ -386,13 +398,30 @@ export class ChatsService {
     const ids = [...tipoDe.keys()].slice(0, MAX_PRODUCTOS_FICHA);
     const productos = await this.prisma.producto.findMany({
       where: { id: { in: ids }, userId, activo: true },
-      select: { id: true, nombre: true, precioCentavos: true, moneda: true, plazoEntregaDias: true },
+      select: { id: true, nombre: true, precioCentavos: true, moneda: true, plazoEntregaDias: true, suscripcion: true },
     });
     const porId = new Map(productos.map((producto) => [producto.id, producto]));
     const detalle: ProductoDeInteres[] = [];
     for (const id of ids) {
       const producto = porId.get(id);
       if (!producto) continue;
+      // Una suscripción no se cotiza como un pedido: se cobra su precio, sin promos ni cuotas.
+      const condiciones = leerSuscripcion(producto.suscripcion);
+      if (condiciones) {
+        detalle.push({
+          id,
+          nombre: producto.nombre,
+          tipo: tipoDe.get(id) ?? 'vio',
+          moneda: producto.moneda,
+          precioListaCentavos: producto.precioCentavos,
+          contadoCentavos: producto.precioCentavos,
+          efectivoCentavos: null,
+          planes: [],
+          plazoEntregaDias: null,
+          suscripcion: { precio: conPeriodo(formatearMonto(producto.precioCentavos, producto.moneda), condiciones) },
+        });
+        continue;
+      }
       const cotizacion = await this.ventas.cotizarFormasDePago(userId, [{ productoId: id, cantidad: 1 }], ahora).catch(() => null);
       if (!cotizacion) continue;
       detalle.push({
@@ -405,6 +434,7 @@ export class ChatsService {
         efectivoCentavos: cotizacion.efectivoCentavos,
         planes: cotizacion.planes,
         plazoEntregaDias: producto.plazoEntregaDias,
+        suscripcion: null,
       });
     }
 
@@ -413,8 +443,52 @@ export class ChatsService {
       resumen: conversacion?.resumen ?? null,
       productos: detalle,
       pedido: pedido && { id: pedido.id, estado: pedido.estado, totalCentavos: pedido.totalCentavos, moneda: pedido.moneda },
+      suscripciones: suscripciones.map((suscripcion) => this.suscripcionPublica(suscripcion, ahora)),
       trato: estadoDelTrato(pedido, fila.tratoCanceladoAt),
       analisis: analisis && { ...analisis, temperatura: temperaturaDe(analisis.probabilidad) },
+    };
+  }
+
+  /**
+   * El link de Mercado Pago para que el cliente de este chat contrate una
+   * suscripción, igual que el que arma el asistente: el precio y las
+   * condiciones salen del producto. Si ya hay uno sin usar con el mismo email,
+   * devuelve ése.
+   */
+  async linkSuscripcion(userId: string, conversationId: string, dto: LinkSuscripcionDto): Promise<SuscripcionDelChat> {
+    const fila = await this.delDueno(userId, conversationId);
+    if (!(await this.esVentas(userId))) throw new ConflictException('Las suscripciones son para cuentas que venden.');
+    const email = leerEmail(dto.email);
+    if (!email) throw new BadRequestException('Escribí un email válido: es el de la cuenta de Mercado Pago del cliente.');
+    const nombreCliente = dto.nombreCliente?.trim() || fila.nombreCliente?.trim() || 'Cliente';
+    try {
+      const creada = await this.suscripciones.contratar({
+        userId,
+        conversationId,
+        remoteJid: fila.remoteJid,
+        nombreCliente,
+        email,
+        productoId: dto.productoId,
+        dePrueba: false,
+      });
+      await this.registro.registrarInteres(userId, conversationId, [dto.productoId], 'pidio');
+      return this.suscripcionPublica({ ...creada, _count: { ventas: 0 } });
+    } catch (error) {
+      if (error instanceof SuscripcionRechazadaError) throw new ConflictException(error.paraElDueno);
+      throw error;
+    }
+  }
+
+  private suscripcionPublica(suscripcion: SuscripcionConCobros, ahora: Date = new Date()): SuscripcionDelChat {
+    return {
+      id: suscripcion.id,
+      productoId: suscripcion.productoId,
+      nombreProducto: suscripcion.nombreProducto,
+      precio: precioContratado(suscripcion),
+      estado: suscripcion.estado as EstadoSuscripcionCliente,
+      linkPago: this.suscripciones.linkVigente(suscripcion, ahora),
+      cobrosHechos: suscripcion._count.ventas,
+      createdAt: suscripcion.createdAt,
     };
   }
 
@@ -532,8 +606,8 @@ export class ChatsService {
   }
 
   private async esVentas(userId: string): Promise<boolean> {
-    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: { tipoAsistente: true } });
-    return agent !== null && tipoAsistenteDe(agent) === 'ventas';
+    const agent = await this.prisma.agent.findUnique({ where: { userId }, select: SELECT_ASISTENTES });
+    return tieneAsistente(agent, 'ventas');
   }
 
   /** El último pedido real del chat (los del banco de pruebas no cuentan). */

@@ -6,11 +6,14 @@ import { AppHeader } from "@/components/AppHeader";
 import { EditorGrafico } from "@/components/rendimiento/panel/EditorGrafico";
 import { Tarjeta, type ContextoPanel } from "@/components/rendimiento/panel/Tarjeta";
 import { ErrorDeCarga } from "@/components/rendimiento/ErrorDeCarga";
+import { ResumenRetencion } from "@/components/rendimiento/ResumenRetencion";
 import { Button } from "@/components/ui/Button";
 import { chip } from "@/components/ui/chip";
+import { tiene, usaRendimiento } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import { soloLectura } from "@/lib/equipo";
 import {
+  esDeSoporte,
   guardarPanel,
   MAX_NOMBRE_VISTA,
   MAX_TARJETAS,
@@ -18,7 +21,10 @@ import {
   nuevoId,
   obtenerPanel,
   panelDeFabrica,
-  tarjetasDeFabrica,
+  tarjetasIniciales,
+  tieneVistaDeSoporte,
+  vistaDeSoporte,
+  type Alcance,
   type CompararPanel,
   type Panel,
   type Tarjeta as TipoTarjeta,
@@ -26,6 +32,7 @@ import {
 } from "@/lib/panel-rendimiento";
 import { diaLegible, ERROR_DE_CARGA, horaLegible, ZONAS, type FiltroZona, type Performance } from "@/lib/performance";
 import { ErrorDeApi, MONEDAS, type Moneda } from "@/lib/productos";
+import { vendeServicios } from "@/lib/rubro";
 import { useRequireSession, type Usuario } from "@/lib/session";
 import { useTutorial } from "@/lib/tutorial";
 import { reintentarPerformance, usePerformance } from "@/lib/usePerformance";
@@ -60,14 +67,14 @@ function Cargando() {
 export default function RendimientoPage() {
   const { user, status } = useRequireSession();
   const router = useRouter();
-  const vende = user?.tipoAsistente === "ventas";
+  const tieneRendimiento = usaRendimiento(user);
 
-  // El rendimiento es de los productos: una cuenta de agenda vuelve a su pantalla.
+  // Es de los productos y de los tickets: una cuenta de agenda sola vuelve a su pantalla.
   useEffect(() => {
-    if (status === "authenticated" && user && !vende) router.replace("/inicio");
-  }, [status, user, vende, router]);
+    if (status === "authenticated" && user && !tieneRendimiento) router.replace("/inicio");
+  }, [status, user, tieneRendimiento, router]);
 
-  if (status !== "authenticated" || !user || !vende) return <Cargando />;
+  if (status !== "authenticated" || !user || !tieneRendimiento) return <Cargando />;
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -101,6 +108,9 @@ function mover<T>(lista: T[], desde: number, hasta: number): T[] {
 function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
   useTutorial("rendimiento");
   const puedeEditar = !soloLectura(user, "rendimiento");
+  const vende = tiene(user, "ventas");
+  const soporte = tiene(user, "soporte");
+  const alcance: Alcance = { vende, soporte };
   const [hoy] = useState(() => claveDia(new Date()));
   const [periodo, setPeriodo] = useState<Periodo>("30");
   const [fechas, setFechas] = useState({ desde: "", hasta: "" });
@@ -121,16 +131,16 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
   useEffect(() => {
     let cancelado = false;
     obtenerPanel()
-      .then((guardado) => !cancelado && setPanel(guardado ?? panelDeFabrica()))
+      .then((guardado) => !cancelado && setPanel(guardado ?? panelDeFabrica({ vende, soporte })))
       .catch(() => {
         if (cancelado) return;
-        setPanel(panelDeFabrica());
+        setPanel(panelDeFabrica({ vende, soporte }));
         setAvisoPanel("No pudimos cargar tu panel guardado: te mostramos el de fábrica.");
       });
     return () => {
       cancelado = true;
     };
-  }, []);
+  }, [vende, soporte]);
 
   const rango = periodo === "personalizado" ? fechas : rangoDePeriodo(periodo);
   let problemaDeRango: string | null = null;
@@ -172,9 +182,16 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
 
   const nuevaVista = () => {
     if (!panel || panel.vistas.length >= MAX_VISTAS) return;
-    const nueva: Vista = { id: nuevoId("v"), nombre: `Vista ${panel.vistas.length + 1}`, tarjetas: tarjetasDeFabrica() };
+    const nueva: Vista = { id: nuevoId("v"), nombre: `Vista ${panel.vistas.length + 1}`, tarjetas: tarjetasIniciales(alcance) };
     persistir({ activa: nueva.id, vistas: [...panel.vistas, nueva] });
     setBorrador({ ...nueva });
+  };
+
+  const sumarSoporte = () => {
+    if (!panel) return;
+    // Con otro id: la cuenta pudo haber vaciado la vista de Soporte de fábrica.
+    const nueva: Vista = { ...vistaDeSoporte(vende), id: nuevoId("v") };
+    persistir({ activa: nueva.id, vistas: [...panel.vistas, nueva] });
   };
 
   const borrarVista = () => {
@@ -302,6 +319,15 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
 
         {avisoPanel && <p className="rounded-md border border-line bg-warning-subtle px-3 py-2 text-[13.5px] text-warning-text">{avisoPanel}</p>}
 
+        {soporte && puedeEditar && panel && !borrador && panel.vistas.length < MAX_VISTAS && !tieneVistaDeSoporte(panel) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-card px-4 py-3 text-[14px] text-ink">
+            <p>Ya podés ver tus tickets: qué problemas se repiten, con qué productos y cuánto tardás en resolverlos.</p>
+            <Button variant="secondary" size="sm" onClick={sumarSoporte}>
+              Sumar vista de Soporte
+            </Button>
+          </div>
+        )}
+
         {borrador && (
           <div className="flex flex-col gap-3 rounded-md bg-[var(--color-semantic-info-subtle)] px-4 py-3 text-[14px] text-[var(--color-semantic-info-text)]">
             <p>
@@ -386,28 +412,33 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
                 </label>
               ))}
             </div>
-            <select
-              value={zona}
-              onChange={(e) => setZona(e.target.value as FiltroZona | "")}
-              aria-label="Zona"
-              className="rounded-md border border-line bg-card px-3 py-2 text-[13.5px] text-ink"
-            >
-              <option value="">Todas las zonas</option>
-              {(Object.keys(ZONAS) as Array<keyof typeof ZONAS>).map((clave) => (
-                <option key={clave} value={clave}>
-                  {ZONAS[clave]}
-                </option>
-              ))}
-              <option value="sin_zona">Sin zona</option>
-            </select>
-            <div role="radiogroup" aria-label="Moneda de los pedidos" className="flex w-fit gap-1 rounded-md border border-line bg-sunken p-1">
-              {MONEDAS.map((opcion) => (
-                <label key={opcion} className={cn(SEGMENTO, moneda === opcion ? "bg-card text-ink shadow-sm" : "text-ink-secondary")}>
-                  <input type="radio" name="moneda-rendimiento" value={opcion} checked={moneda === opcion} onChange={() => setMoneda(opcion)} className="sr-only" />
-                  {opcion === "USD" ? "En dólares" : "En pesos"}
-                </label>
-              ))}
-            </div>
+            {/* La zona y la moneda son de los chats de ventas. */}
+            {vende && (
+              <>
+                <select
+                  value={zona}
+                  onChange={(e) => setZona(e.target.value as FiltroZona | "")}
+                  aria-label="Zona"
+                  className="rounded-md border border-line bg-card px-3 py-2 text-[13.5px] text-ink"
+                >
+                  <option value="">Todas las zonas</option>
+                  {(Object.keys(ZONAS) as Array<keyof typeof ZONAS>).map((clave) => (
+                    <option key={clave} value={clave}>
+                      {ZONAS[clave]}
+                    </option>
+                  ))}
+                  <option value="sin_zona">Sin zona</option>
+                </select>
+                <div role="radiogroup" aria-label="Moneda de los pedidos" className="flex w-fit gap-1 rounded-md border border-line bg-sunken p-1">
+                  {MONEDAS.map((opcion) => (
+                    <label key={opcion} className={cn(SEGMENTO, moneda === opcion ? "bg-card text-ink shadow-sm" : "text-ink-secondary")}>
+                      <input type="radio" name="moneda-rendimiento" value={opcion} checked={moneda === opcion} onChange={() => setMoneda(opcion)} className="sr-only" />
+                      {opcion === "USD" ? "En dólares" : "En pesos"}
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -418,7 +449,8 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
         {!problemaDeRango && !general.error && !panel && <p className="py-10 text-center text-sm text-muted">Cargando tu panel…</p>}
         {!problemaDeRango && !general.error && panel && (
           <>
-            {general.datos && <AvisoDeDatos performance={general.datos} />}
+            {/* Con tickets a la vista confunde: habla sólo de los chats, y cada tarjeta avisa lo suyo. */}
+            {general.datos && !tarjetas.some((t) => esDeSoporte(t.dato)) && <AvisoDeDatos performance={general.datos} />}
             {zona && (
               <p className="rounded-md border border-line bg-sunken px-3 py-2 text-[13.5px] text-ink">
                 Estás viendo sólo los chats de <strong>{zona === "sin_zona" ? "zona desconocida" : ZONAS[zona]}</strong>.{" "}
@@ -454,8 +486,10 @@ function Rendimiento({ user }: Readonly<{ user: Usuario }>) {
             </div>
           </>
         )}
+        {/* Las suscripciones son de las cuentas de servicios: ahí se ve cómo les fue a las rebajas para retener. */}
+        {vende && vendeServicios(user) && <ResumenRetencion />}
       </div>
-      {editor && <EditorGrafico inicial={editor.inicial} contexto={contexto} onGuardar={guardarTarjeta} onCerrar={cerrarEditor} />}
+      {editor && <EditorGrafico inicial={editor.inicial} alcance={alcance} contexto={contexto} onGuardar={guardarTarjeta} onCerrar={cerrarEditor} />}
     </main>
   );
 }

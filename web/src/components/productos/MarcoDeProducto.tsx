@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { AppHeader } from "@/components/AppHeader";
+import { tiene } from "@/lib/asistentes";
 import { useRequireSession } from "@/lib/session";
 
 /**
@@ -13,7 +14,7 @@ import { useRequireSession } from "@/lib/session";
 export function MarcoDeProducto({ children }: Readonly<{ children: ReactNode }>) {
   const { user, status } = useRequireSession();
   const router = useRouter();
-  const esVentas = user?.tipoAsistente === "ventas";
+  const esVentas = tiene(user, "ventas");
 
   // Una cuenta de agenda no vende: su pantalla es el calendario.
   useEffect(() => {

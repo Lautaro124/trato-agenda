@@ -141,7 +141,7 @@ está pendiente.
 | `META_PLANTILLA_PAGO_AUTOMATICA` | Opcional. Sólo con `true`, al conectar por primera vez una cuenta con la API oficial se crea en su WABA la plantilla del aviso de pago, si no existe. Apagada por defecto: escribe en la cuenta de Meta del comercio. No activa el envío ni toca las cuentas ya conectadas. Ver [docs/canal-whatsapp.md](docs/canal-whatsapp.md#aviso-de-pago-aprobado). |
 | `META_GRAPH_URL` / `META_GRAPH_VERSION` | Opcionales. Base y versión de la Graph API; por defecto `https://graph.facebook.com` y `v27.0`. En producción la URL tiene que ser https. |
 | `MERCADOLIBRE_API_URL` | Opcional. Por defecto `https://api.mercadolibre.com`; en producción tiene que ser https. Sólo la cambia el stub de los e2e. |
-| `SMTP_USER` / `SMTP_PASS` | Opcionales, van juntas. Usuario de Google Workspace y su [contraseña de aplicación](https://myaccount.google.com/apppasswords) para mandar los emails de la cuenta por SMTP (LAU-109): confirmar el email de recuperación y mandar el código de acceso sin depender de WhatsApp. Sin ellas, en producción no se manda ningún email y la web no ofrece sumar uno (todo sigue como antes: el código sólo sale por el chat propio). Fuera de producción, sin ellas, el último email por destinatario queda en `GET /auth/dev/ultimo-email?para=` para los e2e. |
+| `SMTP_USER` / `SMTP_PASS` | Opcionales, van juntas. Usuario de Google Workspace y su [contraseña de aplicación](https://myaccount.google.com/apppasswords) para mandar los emails de la cuenta por SMTP (LAU-109): confirmar el email de recuperación y mandar el código de acceso sin depender de WhatsApp. También mandan al dueño los avisos que elige en Configuración (ventas, clientes que esperan, stock y cuenta). Sin ellas, en producción no se manda ningún email y la web no ofrece sumar uno (todo sigue como antes: el código sólo sale por el chat propio). Fuera de producción, sin ellas, el último email por destinatario queda en `GET /auth/dev/ultimo-email?para=` para los e2e. |
 | `SMTP_HOST` / `SMTP_PORT` | Opcionales. Por defecto `smtp.gmail.com` y `465` (TLS directo); con cualquier otro puerto se exige STARTTLS. El SMTP saliente de Railway requiere el plan Pro. |
 | `EMAIL_FROM` | Opcional. Remitente: `SMTP_USER` o un alias suyo agregado en Gmail en *Enviar correo como*; si no, Gmail lo reemplaza por el usuario. Por defecto `Trato <no-reply@tratoagenda.com>`. |
 | `EMAIL_REPLY_TO` | Opcional. Adónde van las respuestas a esos emails; vacía, sin `Reply-To`. |
@@ -449,7 +449,9 @@ Sin DSN el servicio no envía eventos. No guardar credenciales reales en
    verificación OAuth y lo que falta para reenviarla están en
    [`docs/verificacion-google.md`](docs/verificacion-google.md).
 2. **Mercado Pago**: apuntar el webhook de la aplicación a
-   `https://api.tratoagenda.com/suscripcion/webhook`. (El de las ventas no se
+   `https://api.tratoagenda.com/suscripcion/webhook`, con el evento *Planes y
+   suscripciones*: por ahí llegan la suscripción a Trato y las que los clientes
+   le contratan a cada comercio, con sus cobros. (El de las ventas no se
    configura: cada link de pago lleva su propio `notification_url`.)
 3. **Mercado Pago, OAuth de los comercios**: en la misma aplicación, con OAuth
    habilitado, registrar la Redirect URL

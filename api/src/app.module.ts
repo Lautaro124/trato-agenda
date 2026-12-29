@@ -9,6 +9,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { CalendarModule } from './calendar/calendar.module.js';
 import { ChatsModule } from './chats/chats.module.js';
 import { ComercioModule } from './comercio/comercio.module.js';
+import { CoberturaModule } from './cobertura/cobertura.module.js';
 import { EnviosModule } from './envios/envios.module.js';
 import { HorarioAtencionModule } from './horario-atencion/horario-atencion.module.js';
 import { ImportacionModule } from './importacion/importacion.module.js';
@@ -22,6 +23,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { RetentionModule } from './retention/retention.module.js';
 import { NovedadesModule } from './novedades/novedades.module.js';
 import { AdminModule } from './admin/admin.module.js';
+import { SoporteModule } from './soporte/soporte.module.js';
 import { SubscriptionModule } from './subscription/subscription.module.js';
 import { WhatsappModule } from './whatsapp/whatsapp.module.js';
 
@@ -35,9 +37,11 @@ import { WhatsappModule } from './whatsapp/whatsapp.module.js';
     AgentsModule,
     CalendarModule,
     ComercioModule,
+    CoberturaModule,
     EnviosModule,
     ImportacionModule,
     ConversationModule,
+    SoporteModule,
     NotificacionesModule,
     EquipoModule,
     MejorasModule,

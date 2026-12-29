@@ -35,6 +35,13 @@ export const DATOS_PANEL = {
   sinResolver: 'categorias',
   horas: 'calor',
   envio: 'embudo',
+  tickets: 'serie',
+  ticketsSinResolver: 'serie',
+  ticketsResueltos: 'serie',
+  tiempoResolucion: 'serie',
+  ticketsPorTipo: 'tabla',
+  ticketsPorProducto: 'tabla',
+  preguntasSoporte: 'tabla',
 } as const satisfies Record<string, Forma>;
 export type DatoPanel = keyof typeof DATOS_PANEL;
 

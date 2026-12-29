@@ -7,6 +7,8 @@
  */
 import { bloqueAtencionHumana, ultimaAtencionHumana } from '../atencion-humana.js';
 import { Logger } from '@nestjs/common';
+import { agentePara } from '../../../agents/agente-para.js';
+import { bloqueEquipo } from '../../derivacion.rules.js';
 import { leerTiposEvento } from '../../../agents/agents.types.js';
 import { detalleDeTipo } from '../../../agents/precio.js';
 import type { CalendarService, PeriodoOcupado } from '../../../calendar/calendar.service.js';
@@ -16,6 +18,7 @@ import type { PrismaService } from '../../../prisma/prisma.service.js';
 import { MARGEN_MINIMO_MIN, MAX_OPCIONES_DIA, TIMEZONE, resumirDisponibilidad } from '../agenda-rules.js';
 import { reglaDeMensajesPropios } from '../../../agents/mensajes.rules.js';
 import { reglasDeNaturalidad } from '../naturalidad.js';
+import { bloquePreguntasDeInicio, cargarPreguntasDeInicio } from '../preguntas-inicio.js';
 import { bloqueDeSaludo, memoriaDelCliente, yaSePresento } from '../saludo.js';
 import { bloqueLugar, tieneLugarCargado } from '../lugar.js';
 import { prepararHistorial, VENTANA_POR_DEFECTO_MS } from '../ventana-historial.js';
@@ -294,15 +297,17 @@ export function crearNodoCargarContexto(deps: DepsContexto) {
   const logger = new Logger('CargarContextoNode');
 
   return async (state: EstadoConversacionValue): Promise<EstadoConversacionUpdate> => {
-    const agent = (await deps.prisma.agent.findUnique({
+    const fila = (await deps.prisma.agent.findUnique({
       where: { userId: state.ownerUserId },
       include: { user: true },
     })) as AgentConUser | null;
-    if (!agent) {
+    if (!fila) {
       // ConversationService ya cortó antes de invocar el grafo; si se llega acá
       // es un bug, no un caso de negocio.
       throw new Error(`El usuario ${state.ownerUserId} no tiene un Agent configurado.`);
     }
+
+    const agent = agentePara(fila, 'agenda');
 
     const historial = prepararHistorial(state.messages, new Date(), deps.ventanaHistorialMs ?? VENTANA_POR_DEFECTO_MS);
     const guardada = await deps.prisma.conversation.findUniqueOrThrow({
@@ -312,6 +317,9 @@ export function crearNodoCargarContexto(deps: DepsContexto) {
     // modelo arranca de cero (el nombre se conserva para no volver a pedirlo).
     // persistir arma los resúmenes siguientes sin el viejo (lo reemplaza al actualizarlo).
     const conversation = historial.hayHistorialOculto ? { ...guardada, resumen: null } : guardada;
+
+    // El dueño prueba su propia agenda: no es un cliente que recién llega.
+    const deInicio = state.esPropietario ? [] : await cargarPreguntasDeInicio(deps.prisma, fila, state.messages, state.equipo);
 
     const [turnoActivo, devolucion] = await Promise.all([
       deps.prisma.turno.findFirst({
@@ -370,14 +378,19 @@ export function crearNodoCargarContexto(deps: DepsContexto) {
 
     const clasesGrupales = bloqueTurnosGrupales(grupales);
     const atencionHumana = bloqueAtencionHumana(devolucion);
+    // Con un turno ya dado no se le pregunta qué necesita.
+    const preguntasDeInicio = turnoActivo ? [] : deInicio;
     const contexto: ContextoTurno = {
       agent,
       conversation,
       turnoActivo,
       grupales,
+      preguntasDeInicio,
       bloqueSistema:
         `${agent.systemPrompt}\n\n${contextoFijo(agent, conversation, state.esPropietario, yaSePresento(historial.visibles), turnoActivo !== null)}\n\n` +
         bloqueDisponibilidad(agent, agenda) +
+        bloqueEquipo(state.equipo) +
+        bloquePreguntasDeInicio(preguntasDeInicio) +
         (clasesGrupales ? `\n\n${clasesGrupales}` : '') +
         // Los nombres de los clientes son sólo para el dueño.
         (state.esPropietario ? `\n\n${bloqueTurnosDelDueno(turnos)}` : '') +
@@ -391,6 +404,7 @@ export function crearNodoCargarContexto(deps: DepsContexto) {
       pendientes: [],
       indiceDesde: Math.max(state.messages.length - 1, 0),
       inicioVisible: historial.inicio,
+      correccion: '',
     };
   };
 }

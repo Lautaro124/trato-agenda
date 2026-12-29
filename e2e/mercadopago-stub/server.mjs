@@ -8,10 +8,14 @@
 //     firmado (x-signature) al notification_url, igual que Mercado Pago;
 //     un link vencido ya no se paga;
 //   - GET /v1/payments/:id y /v1/payments/search para la conciliación;
-//   - la suscripción de Trato (preapproval): POST /preapproval la crea
+//   - las suscripciones (preapproval), la de Trato con el token de la
+//     plataforma y las de los clientes de un comercio con el suyo: POST /preapproval la crea
 //     pendiente, GET/PUT /preapproval/:id la leen o la cancelan, y
 //     /preapproval/:id/autorizar es la pantalla con "Autorizar" que la deja
-//     authorized, avisa al webhook de suscripciones y vuelve al back_url.
+//     authorized, avisa al webhook de suscripciones y vuelve al back_url. La
+//     de un cliente cobra al autorizarse (salvo prueba gratis), y POST
+//     /preapproval/:id/cobrar hace el cobro siguiente; se leen en
+//     /authorized_payments/:id y /authorized_payments/search.
 //
 // Sin dependencias: corre con `node server.mjs` o dentro de node:24-alpine.
 import { createHash, createHmac, randomUUID } from 'node:crypto';
@@ -33,6 +37,7 @@ const tokens = new Map(); // access_token → { userId }
 const preferencias = new Map(); // id → preferencia
 const pagos = new Map(); // id → pago
 const preapprovals = new Map(); // id → preapproval
+const cobros = new Map(); // id → cobro de una suscripción (authorized_payment)
 let llamadas = [];
 let siguienteUsuario = 777000;
 // Como en Mercado Pago, un id de pago no se repite nunca, tampoco entre
@@ -102,24 +107,56 @@ async function notificar(pago, preferencia) {
 }
 
 /** El webhook de la suscripción: Mercado Pago lo manda a la URL configurada en la app, no a una por pedido. */
-async function notificarSuscripcion(preapproval) {
+async function notificarSuscripcion(preapproval, tipo = 'subscription_preapproval', id = preapproval.id) {
   const url = new URL('/suscripcion/webhook', API_INTERNA || 'http://localhost:4000');
-  url.searchParams.set('data.id', preapproval.id);
-  url.searchParams.set('type', 'subscription_preapproval');
+  url.searchParams.set('data.id', id);
+  url.searchParams.set('type', tipo);
   const ts = String(Date.now());
   const requestId = randomUUID();
-  const v1 = createHmac('sha256', SECRETO_WEBHOOK).update(`id:${preapproval.id.toLowerCase()};request-id:${requestId};ts:${ts};`).digest('hex');
+  const v1 = createHmac('sha256', SECRETO_WEBHOOK).update(`id:${id.toLowerCase()};request-id:${requestId};ts:${ts};`).digest('hex');
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-signature': `ts=${ts},v1=${v1}`, 'x-request-id': requestId },
-      body: JSON.stringify({ type: 'subscription_preapproval', data: { id: preapproval.id } }),
+      body: JSON.stringify({ type: tipo, data: { id }, user_id: preapproval.collector_id }),
     });
-    llamadas.push({ tipo: 'webhook_suscripcion', id: preapproval.id, status: res.status });
+    llamadas.push({ tipo: 'webhook_suscripcion', id, status: res.status });
   } catch (error) {
     console.error('No se pudo entregar el webhook de suscripción:', error);
-    llamadas.push({ tipo: 'webhook_suscripcion', id: preapproval.id, error: 'no se pudo entregar' });
+    llamadas.push({ tipo: 'webhook_suscripcion', id, error: 'no se pudo entregar' });
   }
+}
+
+/** Un cobro aprobado de la suscripción de un cliente, con su pago y su aviso. */
+async function cobrarSuscripcion(preapproval) {
+  const { transaction_amount, currency_id } = preapproval.auto_recurring;
+  const pago = {
+    id: siguientePago++,
+    status: 'approved',
+    status_detail: 'accredited',
+    external_reference: preapproval.external_reference,
+    transaction_amount,
+    currency_id,
+    collector_id: preapproval.collector_id,
+    date_approved: new Date().toISOString(),
+  };
+  pagos.set(String(pago.id), pago);
+  const cobro = {
+    id: siguientePago++,
+    type: 'scheduled',
+    preapproval_id: preapproval.id,
+    status: 'processed',
+    transaction_amount: String(transaction_amount),
+    currency_id,
+    payment: { id: pago.id, status: pago.status },
+  };
+  cobros.set(String(cobro.id), cobro);
+  await notificarSuscripcion(preapproval, 'subscription_authorized_payment', String(cobro.id));
+}
+
+/** Con el token de un comercio sólo se ven las suscripciones de ese comercio; las de Trato, con el de la plataforma. */
+function esDe(preapproval, req) {
+  return preapproval.collector_id === (tokens.get(tokenDe(req))?.userId ?? undefined);
 }
 
 function pantallaDePago(preferencia) {
@@ -238,6 +275,7 @@ const servidor = http.createServer(async (req, res) => {
       payer_email: cuerpo.payer_email,
       back_url: cuerpo.back_url,
       auto_recurring: cuerpo.auto_recurring,
+      collector_id: tokens.get(tokenDe(req))?.userId,
       init_point: `${URL_PUBLICA}/preapproval/${id}/autorizar`,
     };
     preapprovals.set(id, preapproval);
@@ -260,16 +298,42 @@ const servidor = http.createServer(async (req, res) => {
       preapproval.status = 'authorized';
       preapproval.next_payment_date = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
       await notificarSuscripcion(preapproval);
+      if (preapproval.collector_id && !preapproval.auto_recurring?.free_trial) await cobrarSuscripcion(preapproval);
       res.writeHead(302, { Location: preapproval.back_url ?? '/' });
       return res.end();
     }
+  }
+
+  const cobrar = ruta.match(/^\/preapproval\/(preapp-[\w-]+)\/cobrar$/);
+  if (req.method === 'POST' && cobrar) {
+    const preapproval = preapprovals.get(cobrar[1]);
+    if (!preapproval?.collector_id || preapproval.status !== 'authorized') return responder(res, 400, { message: 'invalid status' });
+    await cobrarSuscripcion(preapproval);
+    return responder(res, 201, {});
+  }
+
+  if (req.method === 'GET' && ruta === '/authorized_payments/search') {
+    const preapproval = preapprovals.get(url.searchParams.get('preapproval_id'));
+    if (!preapproval || !esDe(preapproval, req)) return responder(res, 404, { message: 'not found' });
+    const todos = [...cobros.values()].filter((cobro) => cobro.preapproval_id === preapproval.id);
+    const desde = Number(url.searchParams.get('offset') ?? 0);
+    const limite = Number(url.searchParams.get('limit') ?? 50);
+    return responder(res, 200, { paging: { offset: desde, limit: limite, total: todos.length }, results: todos.slice(desde, desde + limite) });
+  }
+
+  const cobro = ruta.match(/^\/authorized_payments\/(\d+)$/);
+  if (req.method === 'GET' && cobro) {
+    const encontrado = cobros.get(cobro[1]);
+    const preapproval = encontrado && preapprovals.get(encontrado.preapproval_id);
+    if (!preapproval || !esDe(preapproval, req)) return responder(res, 404, { message: 'not found' });
+    return responder(res, 200, encontrado);
   }
 
   const preapprovalId = ruta.match(/^\/preapproval\/(preapp-[\w-]+)$/);
   if (preapprovalId && (req.method === 'GET' || req.method === 'PUT')) {
     if (!tokenDe(req)) return responder(res, 401, { message: 'invalid access token' });
     const preapproval = preapprovals.get(preapprovalId[1]);
-    if (!preapproval) return responder(res, 404, { message: 'preapproval not found' });
+    if (!preapproval || !esDe(preapproval, req)) return responder(res, 404, { message: 'preapproval not found' });
     if (req.method === 'PUT') Object.assign(preapproval, { status: (await leerCuerpo(req)).status ?? preapproval.status });
     return responder(res, 200, preapproval);
   }

@@ -33,8 +33,7 @@ export function PreguntasDelProducto({ productoId }: Readonly<{ productoId: stri
           Preguntas al pedir
         </h2>
         <p className="text-[12.5px] text-ink-secondary">
-          Lo que el asistente le pregunta al cliente al armar el pedido se configura en Preguntas, para este y otros
-          productos.
+          Lo que el asistente le pregunta al cliente se configura en Preguntas, para este y otros productos.
         </p>
       </div>
       {preguntas !== null && (
@@ -54,7 +53,7 @@ export function PreguntasDelProducto({ productoId }: Readonly<{ productoId: stri
           )}
           {globales > 0 && (
             <p className="text-[13px] text-ink-secondary">
-              Además, {globales === 1 ? "hay 1 pregunta" : `hay ${globales} preguntas`} para todos los pedidos.
+              Además, {globales === 1 ? "hay 1 pregunta" : `hay ${globales} preguntas`} para todos los productos.
             </p>
           )}
         </>

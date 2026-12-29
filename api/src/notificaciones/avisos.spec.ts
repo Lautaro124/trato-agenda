@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  avisoCharlaPasada,
   avisoConfigurarPlantillas,
   avisoConsultaDerivada,
   avisoPedidoManual,
@@ -28,7 +29,18 @@ describe('avisos', () => {
       titulo: 'Venta pagada: $ 16.000',
       cuerpo: 'Juan (+5491122334455) pagó 2 × Mate ($ 16.000) por Mercado Pago. Coordiná la entrega por WhatsApp.',
       enlace: '/ventas?venta=venta-1',
+      cuerpoEmail: 'Un cliente pagó 2 × Mate ($ 16.000) por Mercado Pago. Coordiná la entrega por WhatsApp.',
     });
+  });
+
+  it('por email van las ventas reales, sin el nombre ni el teléfono del cliente', () => {
+    for (const armar of [avisoVentaPagada, avisoPedidoManual]) {
+      const { cuerpoEmail } = armar(VENTA);
+      expect(cuerpoEmail).toContain('2 × Mate');
+      expect(cuerpoEmail).not.toContain('Juan');
+      expect(cuerpoEmail).not.toContain('5491122334455');
+      expect(armar({ ...VENTA, dePrueba: true }).cuerpoEmail).toBeUndefined();
+    }
   });
 
   it('marca las de prueba y alerta cuando se pagó sin stock', () => {
@@ -41,6 +53,19 @@ describe('avisos', () => {
     expect(avisoPedidoManual({ ...VENTA, telefonoCliente: null }).cuerpo).toBe(
       'Juan pidió 2 × Mate ($ 16.000). Queda reservado hasta el sábado 26/9 a las 17:42. Cobrale por WhatsApp y marcalo pagado en Ventas.',
     );
+  });
+
+  it('un cliente que espera va por email sin sus datos ni lo que escribió', () => {
+    const cliente = { conversationId: 'c-1', nombreCliente: 'Juan', telefonoCliente: '5491122334455' };
+    const avisos = [
+      avisoConsultaDerivada({ ...cliente, resumen: 'soy alérgico', dePrueba: false }),
+      avisoCharlaPasada({ ...cliente, pregunta: '¿Algo más?', respuesta: 'soy alérgico' }),
+    ];
+    for (const { cuerpoEmail } of avisos) {
+      expect(cuerpoEmail).toBeTruthy();
+      expect(cuerpoEmail).not.toMatch(/Juan|5491122334455|alérgico/);
+    }
+    expect(avisoConsultaDerivada({ ...cliente, resumen: 'x', dePrueba: true }).cuerpoEmail).toBeUndefined();
   });
 
   it('stock bajo y agotado comparten la clave del producto', () => {

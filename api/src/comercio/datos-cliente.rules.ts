@@ -16,6 +16,7 @@
  * envíos y no hay retiro, todo pedido es con envío.
  */
 import { leerLocal } from '../agents/local.js';
+import { rubroDe } from '../agents/rubro.rules.js';
 import type { Agent } from '../generated/prisma/client.js';
 
 
@@ -159,12 +160,14 @@ export function leerCamposCliente(json: unknown): CampoCliente[] {
 }
 
 export function leerConfigDatosCliente(
-  agent: { haceEnvios: boolean; datosCliente: unknown; identificadorCliente?: unknown } & Partial<Pick<Agent, 'local'>>,
+  agent: { haceEnvios: boolean; datosCliente: unknown; identificadorCliente?: unknown; rubro?: string | null } & Partial<Pick<Agent, 'local'>>,
 ): ConfigDatosCliente {
+  // Un servicio no se envía ni se retira (rubro.rules.ts): el pedido no lleva entrega.
+  const tienda = rubroDe(agent) === 'productos';
   return {
     identificador: leerIdentificadorCliente(agent.identificadorCliente),
-    haceEnvios: agent.haceEnvios === true,
-    puedeRetirar: leerLocal(agent)?.retiroEnLocal === true,
+    haceEnvios: tienda && agent.haceEnvios === true,
+    puedeRetirar: tienda && leerLocal(agent)?.retiroEnLocal === true,
     campos: leerCamposCliente(agent.datosCliente),
   };
 }

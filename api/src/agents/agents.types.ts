@@ -1,4 +1,5 @@
 import { Type } from 'class-transformer';
+import { RUBROS, type Rubro } from './rubro.rules.js';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -20,6 +21,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import type { Agent } from '../generated/prisma/client.js';
+import { ASISTENTES, type Asistente } from './asistentes.rules.js';
 import {
   TIPOS_TITULAR,
   TIPOS_USO,
@@ -301,6 +303,11 @@ export class GenerarAgenteVentasDto {
   @MaxLength(40)
   nombreBot!: string;
 
+  /** Qué vende: productos o servicios (rubro.rules.ts). Sin esto, productos, como siempre. */
+  @IsOptional()
+  @IsIn(RUBROS)
+  rubro?: Rubro;
+
   /** Paso opcional del onboarding: sin esto el asistente sólo pide el nombre. */
   @IsOptional()
   @IsBoolean()
@@ -363,6 +370,28 @@ export class ActualizarTiposEventoDto {
   @ValidateNested({ each: true })
   @Type(() => TipoEventoDto)
   tiposEvento!: TipoEventoDto[];
+
+  /** La franja de los turnos, "HH:MM". Sin ella queda la guardada. */
+  @IsOptional()
+  @Matches(HORA_HHMM, { message: 'horaDesde tiene que ser "HH:MM" en formato 24hs.' })
+  horaDesde?: string;
+
+  @IsOptional()
+  @Matches(HORA_HHMM, { message: 'horaHasta tiene que ser "HH:MM" en formato 24hs.' })
+  horaHasta?: string;
+}
+
+/** Body de `PUT /agents/me/asistentes`: los prendidos y cuál atiende cuando no queda claro. */
+export class ActualizarAsistentesDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Dejá al menos un asistente prendido.' })
+  @ArrayMaxSize(ASISTENTES.length)
+  @IsIn(ASISTENTES, { each: true })
+  asistentes!: Asistente[];
+
+  @IsOptional()
+  @IsIn(ASISTENTES)
+  porDefecto?: Asistente | null;
 }
 
 /** Un mensaje de /asistente. El largo fino (400 después de recortar) lo mira normalizarMensajes. */
