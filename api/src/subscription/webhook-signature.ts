@@ -1,6 +1,21 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 /**
+ * Las notificaciones llegan firmadas por la aplicación que creó el recurso: la
+ * de las suscripciones a Trato o la del OAuth de los comercios. Vale la firma
+ * de cualquiera de las dos claves configuradas.
+ */
+export function firmaDeWebhookValidaConAlguna(entrada: {
+  secretos: readonly string[];
+  xSignature: string | undefined;
+  xRequestId: string | undefined;
+  dataId: string | undefined;
+}): boolean {
+  const { secretos, ...resto } = entrada;
+  return secretos.some((secret) => firmaDeWebhookValida({ ...resto, secret }));
+}
+
+/**
  * Verificación de la firma de los webhooks de Mercado Pago.
  *
  * El manifiesto se arma con el header `x-signature` (que trae `ts` y `v1`), el
