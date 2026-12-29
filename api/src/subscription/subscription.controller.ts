@@ -25,7 +25,7 @@ import {
   type PrecioPublico,
   type SuscripcionPublica,
 } from './subscription.types.js';
-import { firmaDeWebhookValida } from './webhook-signature.js';
+import { firmaDeWebhookValidaConAlguna } from './webhook-signature.js';
 import { LECTURA_COMUN, Seccion } from '../equipo/permisos.js';
 
 /** Tipos de notificación de Mercado Pago que nos mueven el estado. */
@@ -108,8 +108,11 @@ export class SubscriptionController {
     const dataId = dto.data?.id ?? query['data.id'] ?? query.id;
     const tipo = dto.type ?? query.type ?? query.topic;
 
-    const firmaOk = firmaDeWebhookValida({
-      secret: this.config.get('MERCADOPAGO_WEBHOOK_SECRET', { infer: true }),
+    const firmaOk = firmaDeWebhookValidaConAlguna({
+      secretos: [
+        this.config.get('MERCADOPAGO_WEBHOOK_SECRET', { infer: true }),
+        this.config.get('MERCADOPAGO_OAUTH_WEBHOOK_SECRET', { infer: true }),
+      ],
       xSignature,
       xRequestId,
       dataId,
