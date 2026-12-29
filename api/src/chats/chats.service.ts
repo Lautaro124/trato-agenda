@@ -66,6 +66,7 @@ import { estadoDelTrato, pasoParaTrato, type UltimoPedido } from './trato.rules.
 import { accionDe, analisisGuardado, temperaturaDe, type AnalisisVenta } from './analisis.rules.js';
 import { TEMAS } from '../performance/preguntas.rules.js';
 import { SELECT_ASISTENTES, tieneAsistente } from '../agents/asistentes.rules.js';
+import { ESTADOS_SUSCRIPCION_CONTRATADA, motivoDe, primeraFecha } from './motivo.rules.js';
 
 /** De qué habla el chat: el último producto que le interesó o, si no hay, lo que más le importa según el análisis. */
 function temaDelChat(producto: string | undefined, analisis: AnalisisVenta | null): ChatResumen['tema'] {
@@ -87,7 +88,10 @@ const DIAS_INDICADORES = 7;
 /** Productos de interés que muestra la ficha: los más recientes. */
 const MAX_PRODUCTOS_FICHA = 6;
 
-type FilaChat = Pick<Conversation, 'id' | 'remoteJid' | 'telefono' | 'nombreCliente' | 'atencion' | 'tratoCanceladoAt' | 'analisis'>;
+type FilaChat = Pick<
+  Conversation,
+  'id' | 'remoteJid' | 'telefono' | 'nombreCliente' | 'atencion' | 'tratoCanceladoAt' | 'analisis' | 'asistente'
+>;
 const SELECT_FILA = {
   id: true,
   remoteJid: true,
@@ -96,6 +100,7 @@ const SELECT_FILA = {
   atencion: true,
   tratoCanceladoAt: true,
   analisis: true,
+  asistente: true,
 } as const;
 type UltimoMensaje = Pick<Message, 'conversationId' | 'role' | 'content' | 'createdAt'>;
 
@@ -690,7 +695,7 @@ export class ChatsService {
     if (filas.length === 0) return [];
     const ids = filas.map((fila) => fila.id);
     const [esVentas, telefonoDe] = await Promise.all([this.esVentas(userId), this.telefonos(userId, filas)]);
-    const [ultimos, turnos, ventas, etapas, ultimosPedidos, intereses, etiquetados, seguimientos] = await Promise.all([
+    const [ultimos, turnos, ventas, etapas, ultimosPedidos, intereses, etiquetados, seguimientos, comprasPrimeras, suscripcionesPrimeras, turnosPrimeros] = await Promise.all([
       this.prisma.$queryRaw<UltimoMensaje[]>`
         SELECT c."id" AS "conversationId", m."role", m."content", m."createdAt"
         FROM "Conversation" c
@@ -745,7 +750,32 @@ export class ChatsService {
             select: { conversationId: true, programadoPara: true },
           })
         : Promise.resolve([]),
+      // Desde cuándo es cliente: separa a quien hay que ganar de quien hay que cuidar (motivo.rules.ts).
+      this.prisma.venta.groupBy({
+        by: ['conversationId'],
+        where: { conversationId: { in: ids }, userId, dePrueba: false, estado: 'pagada' },
+        _min: { createdAt: true },
+      }),
+      this.prisma.suscripcionCliente.groupBy({
+        by: ['conversationId'],
+        where: { conversationId: { in: ids }, userId, estado: { in: [...ESTADOS_SUSCRIPCION_CONTRATADA] } },
+        _min: { createdAt: true },
+      }),
+      this.prisma.turno.groupBy({
+        by: ['conversationId'],
+        where: { conversationId: { in: ids }, estado: 'confirmado', inicio: { lte: ahora } },
+        _min: { inicio: true },
+      }),
     ]);
+    const clienteDesde = new Map<string, Date>();
+    const anotar = (conversationId: string | null, fecha: Date | null | undefined) => {
+      if (!conversationId) return;
+      const primera = primeraFecha(clienteDesde.get(conversationId), fecha);
+      if (primera) clienteDesde.set(conversationId, primera);
+    };
+    for (const fila of comprasPrimeras) anotar(fila.conversationId, fila._min.createdAt);
+    for (const fila of suscripcionesPrimeras) anotar(fila.conversationId, fila._min.createdAt);
+    for (const fila of turnosPrimeros) anotar(fila.conversationId, fila._min.inicio);
     const seguimientoDe = new Map(seguimientos.map((fila) => [fila.conversationId, { programadoPara: fila.programadoPara }]));
     const etiquetasDe = new Map<string, string[]>();
     for (const fila of etiquetados) etiquetasDe.set(fila.conversationId, [...(etiquetasDe.get(fila.conversationId) ?? []), fila.etiquetaId]);
@@ -788,6 +818,7 @@ export class ChatsService {
         accion: accionDe({ teEspera, trato, temperatura, abandonado: venta?.estado === 'abandonado' }),
         etiquetas: etiquetasDe.get(fila.id) ?? [],
         seguimiento: seguimientoDe.get(fila.id) ?? null,
+        motivo: motivoDe({ asistente: fila.asistente, clienteDesde: clienteDesde.get(fila.id) ?? null, ahora }),
       };
     });
   }

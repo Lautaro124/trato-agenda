@@ -1,4 +1,5 @@
 import { tiene } from "./asistentes";
+import { vendeServicios } from "./rubro";
 import type { Usuario } from "./session";
 
 /** Copia de TUTORIALES en api/src/auth/tutoriales.ts: mantenerlas sincronizadas. */
@@ -39,6 +40,7 @@ const CHAT_DE_PRUEBA: Paso = {
 
 function pasosInicio(user: Usuario): Paso[] {
   const ventas = tiene(user, "ventas");
+  const servicios = ventas && vendeServicios(user);
   return [
     {
       titulo: "Te damos la bienvenida a Trato",
@@ -50,7 +52,7 @@ function pasosInicio(user: Usuario): Paso[] {
       objetivo: "indicadores",
       titulo: "Cómo vienen tus chats",
       texto: ventas
-        ? "Chats nuevos, en cuántos intervenís vos y cuántos terminan en una venta, de la última semana. Tocá uno para filtrar la lista."
+        ? `Chats nuevos, en cuántos intervenís vos y cuántos terminan ${servicios ? "contratando" : "en una venta"}, de la última semana. Tocá uno para filtrar la lista.`
         : "Chats nuevos, en cuántos intervenís vos y cuántos sacan un turno, de la última semana. Tocá uno para filtrar la lista.",
     },
     {
@@ -64,7 +66,7 @@ function pasosInicio(user: Usuario): Paso[] {
       ? [
           {
             objetivo: "resumen",
-            titulo: "Tu tienda",
+            titulo: servicios ? "Tu negocio" : "Tu tienda",
             texto: "Mientras no tengas chats, acá ves los pasos que faltan para que tu asistente quede listo para vender.",
           },
           {

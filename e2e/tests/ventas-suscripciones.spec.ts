@@ -40,12 +40,12 @@ test.describe('suscripciones en el catálogo', () => {
     expect(respuesta.status()).toBe(422);
   });
 
-  test('con sólo una suscripción, «Tu tienda» da el catálogo por cargado', async ({ page, context, usuarioDev }) => {
+  test('con sólo una suscripción, «Tu negocio» da los servicios por cargados', async ({ page, context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
     await crearAgenteVentasPorApi(context.request, SERVICIOS);
     await page.goto('/inicio');
-    const tienda = page.getByRole('region', { name: 'Tu tienda' });
-    await expect(tienda.getByText('Cargá tu catálogo (pendiente)')).toBeVisible();
+    const tienda = page.getByRole('region', { name: 'Tu negocio' });
+    await expect(tienda.getByText('Cargá tus servicios (pendiente)')).toBeVisible();
 
     await conectarMercadoPago(page);
     const res = await context.request.post(`${API_URL}/productos`, {
@@ -54,8 +54,8 @@ test.describe('suscripciones en el catálogo', () => {
     expect(res.status(), await res.text()).toBe(201);
 
     await page.goto('/inicio');
-    await expect(tienda.getByText('Cargá tu catálogo (hecho)')).toBeVisible();
-    await expect(tienda.getByText('1 producto cargado.')).toBeVisible();
+    await expect(tienda.getByText('Cargá tus servicios (hecho)')).toBeVisible();
+    await expect(tienda.getByText('1 servicio cargado.')).toBeVisible();
     await expect(tienda.getByText(/pago en efectivo/)).toHaveCount(0);
   });
 

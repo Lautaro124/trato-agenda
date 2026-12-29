@@ -25,6 +25,7 @@ import type { AccionChat, AnalisisVenta, Temperatura } from './analisis.rules.js
 import type { AtencionChat } from './atencion.js';
 import type { EtiquetaTrato } from './etiquetas.rules.js';
 import type { EtiquetaChatPublica } from './etiquetas.types.js';
+import type { MotivoChat } from './motivo.rules.js';
 import { ESTADOS_TRATO, type EstadoTrato } from './trato.rules.js';
 
 /** Tope de un mensaje que el dueño manda desde el panel (sincronizado con web/src/lib/chats.ts). */
@@ -58,6 +59,8 @@ export type ChatResumen = {
   etiquetas: string[];
   /** Sólo en ventas: el mensaje para retomar que espera su hora, si hay uno. */
   seguimiento: { programadoPara: Date } | null;
+  /** Para qué vino: un cliente para ganar, uno para cuidar o un problema de soporte. */
+  motivo: MotivoChat;
 };
 
 export type ListaChats = {
