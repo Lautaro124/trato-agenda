@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import type { IndicadoresChats } from "@/lib/chats";
+import { vendeServicios } from "@/lib/rubro";
+import { useSession } from "@/lib/session";
 
 export type AtajoIndicador = "nuevos" | "intervenciones" | "convertidos";
 
@@ -32,6 +34,8 @@ export function Indicadores({
   convertidosFiltra: boolean;
 }>) {
   const i = indicadores;
+  // En una cuenta de servicios el cliente no compra: contrata.
+  const servicios = vendeServicios(useSession().user);
   const periodo = i ? `en los últimos ${i.dias} días` : "";
   return (
     <section aria-label="Indicadores rápidos" data-tutorial="indicadores" className={cn(
@@ -69,10 +73,10 @@ export function Indicadores({
         activo={activo === "convertidos"}
         onClick={convertidosFiltra ? () => onElegir("convertidos") : undefined}
         valor={i ? porcentaje(i.convertidos, i.nuevos) : "–"}
-        label={i?.conversionA === "turno" ? "chat a turno" : "chat a venta"}
+        label={i?.conversionA === "turno" ? "chat a turno" : servicios ? "contrataron" : "chat a venta"}
         titulo={
           i
-            ? `${i.convertidos} de ${i.nuevos} chats nuevos ${periodo} ${i.conversionA === "turno" ? "sacaron un turno" : "pagaron"}`
+            ? `${i.convertidos} de ${i.nuevos} chats nuevos ${periodo} ${i.conversionA === "turno" ? "sacaron un turno" : servicios ? "contrataron" : "pagaron"}`
             : ""
         }
       />
