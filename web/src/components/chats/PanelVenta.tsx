@@ -6,6 +6,7 @@ import { EtiquetaTemperatura } from "@/components/chats/ListaChats";
 import { useAvisos } from "@/components/ui/Avisos";
 import {
   MOTIVOS,
+  motivoVisible,
   type AnalisisVenta,
   type CambioDeTrato,
   type EstadoSuscripcionCliente,
@@ -85,6 +86,7 @@ export function PanelVenta({
   const [armando, setArmando] = useState<"hecho" | "pagado" | null>(null);
   const [paraLink, setParaLink] = useState<SuscripcionParaLink | null>(null);
   const servicios = vendeServicios(useSession().user);
+  const visible = motivo ? motivoVisible(motivo, servicios) : null;
 
   if (error) return <p className="text-sm text-danger-text">No pudimos cargar los datos de la venta.</p>;
   if (!ficha) return <p className="text-sm text-muted">Cargando los datos de la venta…</p>;
@@ -144,7 +146,7 @@ export function PanelVenta({
     <div className="flex h-full min-h-0 flex-col gap-4">
       {/* Todo comparte un único scroll; el estado del trato queda fijo abajo. */}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-      {(analisis || motivo) && <DeUnVistazo analisis={analisis} etapa={etapa} motivo={motivo} />}
+      {(analisis || visible) && <DeUnVistazo analisis={analisis} etapa={etapa} motivo={visible} />}
       {analisis && (analisis.proximoPaso || analisis.mensajeSugerido) && <ProximoPaso analisis={analisis} />}
 
       <section aria-labelledby="titulo-resumen" className="flex flex-none flex-col gap-1.5">

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import {
   contextoDe,
   MOTIVOS,
+  motivoVisible,
   cuandoSale,
   etiquetaDeVenta,
   EXTENSIONES_DOCUMENTO,
@@ -25,6 +26,8 @@ import { cn } from "@/lib/cn";
 import type { EtiquetaChat } from "@/lib/etiquetas";
 import { FORMATOS_FOTO, urlImagenEnviada, type ImagenEnviada } from "@/lib/imagenes";
 import { ErrorDeApi } from "@/lib/productos";
+import { vendeServicios } from "@/lib/rubro";
+import { useSession } from "@/lib/session";
 
 /** Una foto que el bot le mandó al cliente, con su pie. Si ya no existe (producto borrado), queda sólo el pie. */
 function FotoEnviada({ imagen }: { imagen: ImagenEnviada }) {
@@ -121,6 +124,7 @@ export function Conversacion({
   onDatos?: () => void;
 }>) {
   const { chat, mensajes, ventana, seguimiento } = detalle;
+  const motivo = motivoVisible(chat.motivo, vendeServicios(useSession().user));
   const nombre = nombreDe(chat);
   const contexto = contextoDe(chat);
   const etiqueta = etiquetaDeVenta(chat);
@@ -277,7 +281,7 @@ export function Conversacion({
             </svg>
           </button>
           <div className="relative flex min-h-11 min-w-0 flex-1 items-center gap-2.5">
-            <AvatarChat chat={chat} motivo={chat.motivo} className="size-10 text-[15px]" marca="size-4" />
+            <AvatarChat chat={chat} motivo={motivo ?? undefined} className="size-10 text-[15px]" marca="size-4" />
             <div className="flex min-w-0 flex-1 flex-col">
               <h2 className="truncate font-display text-[16px] leading-[1.3] font-bold text-ink">
                 {onDatos ? (
@@ -289,9 +293,13 @@ export function Conversacion({
                   nombre
                 )}
               </h2>
-              <p className="truncate text-[12.5px] text-ink-secondary" title={MOTIVOS[chat.motivo].descripcion}>
-                <span className={cn("font-bold", MOTIVOS[chat.motivo].texto)}>{MOTIVOS[chat.motivo].label}</span>
-                {" · "}
+              <p className="truncate text-[12.5px] text-ink-secondary" title={motivo ? MOTIVOS[motivo].descripcion : undefined}>
+                {motivo && (
+                  <>
+                    <span className={cn("font-bold", MOTIVOS[motivo].texto)}>{MOTIVOS[motivo].label}</span>
+                    {" · "}
+                  </>
+                )}
                 {subtitulo}
               </p>
             </div>
