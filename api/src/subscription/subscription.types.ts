@@ -14,6 +14,8 @@ export type SuscripcionPublica = {
   /** Importe mensual en pesos (no en centavos), listo para mostrar. */
   monto: number;
   moneda: string;
+  /** Email con el que se pagó o se intentó pagar la última vez; null = el de la cuenta. */
+  emailPago: string | null;
   /** Chats (clientes distintos) del mes en curso contra el tope del plan. */
   uso: { chats: number; limite: number };
 };
@@ -45,11 +47,15 @@ export function aSuscripcionPublica(
     plan,
     monto: pagando ? suscripcion.montoCentavos / 100 : montoPorDefecto,
     moneda: pagando ? suscripcion.moneda : 'ARS',
+    emailPago: suscripcion?.emailPago ?? null,
     uso,
   };
 }
 
-/** Body de POST /suscripcion/checkout: el email sólo hace falta si la cuenta no tiene uno. */
+/**
+ * Body de POST /suscripcion/checkout: el email de la cuenta de Mercado Pago con
+ * la que se va a pagar. Sin él, el del último intento o el de la cuenta.
+ */
 export class CheckoutDto {
   @IsOptional()
   @IsEmail()
