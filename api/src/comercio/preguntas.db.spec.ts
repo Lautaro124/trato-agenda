@@ -15,8 +15,10 @@ import type { MercadoPagoClient } from '../subscription/mercadopago.client.js';
 import type { SubscriptionService } from '../subscription/subscription.service.js';
 import { crearPrismaDePrueba, crearUsuarioDePrueba, hayBaseDePrueba } from '../../test/base-de-prueba.js';
 import type { CuentaMercadoPagoService } from './cuenta-mercadopago.service.js';
-import { leerNotas, leerRespuestas } from './preguntas-pedido.rules.js';
+import { leerNotas, leerRespuestas, type PreguntaPedido } from './preguntas-pedido.rules.js';
 import { PreguntasService } from './preguntas.service.js';
+import type { IndexadorService } from './indexador.service.js';
+import { ProductosService } from './productos.service.js';
 import { PedidoRechazadoError, VentasService } from './ventas.service.js';
 
 const config = { get: () => '' } as unknown as ConfigService<Env, true>;
@@ -209,5 +211,44 @@ describe.skipIf(!hayBaseDePrueba)('preguntas del pedido (Postgres real)', () => 
     const quedan = await prisma.imagenPregunta.findMany({ where: { userId: dueno.id }, select: { id: true } });
     expect(quedan.map((imagen) => imagen.id)).toEqual([reciente.id]);
     expect(quedan.some((imagen) => imagen.id === vieja.id)).toBe(false);
+  });
+
+  describe('productos dados de baja', () => {
+    const tela = (productos: string[]) => [
+      { id: 'tela', texto: '¿Qué tela?', tipo: 'opciones', alcance: 'producto', productos, opciones: [{ id: 'lino', texto: 'Lino' }] },
+    ];
+    const crear = async (codigo: string) =>
+      (await prisma.producto.create({ data: { userId: dueno.id, codigo, nombre: codigo, precioCentavos: 1, stock: 1 } })).id;
+    const darDeBaja = (id: string) => prisma.producto.update({ where: { id }, data: { activo: false } });
+
+    it('uno que ya estaba no traba el guardado, pero no se puede agregar de nuevo', async () => {
+      const [puff, banco] = [await crear('PUFF'), await crear('BANCO')];
+      await preguntas.guardar(dueno.id, tela([puff, mesa]));
+      await darDeBaja(puff);
+      await darDeBaja(banco);
+      // Antes, con un producto dado de baja en cualquier pregunta no se podía editar ni borrar ninguna.
+      await expect(preguntas.guardar(dueno.id, tela([puff, mesa, sillon]))).resolves.toHaveLength(1);
+      await expect(preguntas.guardar(dueno.id, tela([mesa]))).resolves.toHaveLength(1);
+      await expect(preguntas.guardar(dueno.id, tela([mesa, puff]))).rejects.toThrow('ya no está en el catálogo');
+      await expect(preguntas.guardar(dueno.id, tela([mesa, banco]))).rejects.toThrow('ya no está en el catálogo');
+    });
+
+    it('al borrar un producto sale de las preguntas, salvo de una en la que era el único', async () => {
+      const catalogo = new ProductosService(prisma, {} as unknown as IndexadorService);
+      const [puff, banco] = [await crear('PUFF2'), await crear('BANCO2')];
+      await preguntas.guardar(dueno.id, [
+        ...tela([puff, mesa]),
+        { id: 'patas', texto: '¿Qué patas?', tipo: 'texto', alcance: 'producto', productos: [banco] },
+      ]);
+      await catalogo.eliminar(dueno.id, puff);
+      await catalogo.eliminar(dueno.id, banco);
+      const quedan = await preguntas.obtener(dueno.id);
+      expect(quedan.map((pregunta: PreguntaPedido) => [pregunta.id, pregunta.productos])).toEqual([
+        ['tela', [mesa]],
+        ['patas', [banco]],
+      ]);
+      // La que quedó sin productos vigentes se puede borrar.
+      await expect(preguntas.guardar(dueno.id, tela([mesa]))).resolves.toHaveLength(1);
+    });
   });
 });

@@ -18,6 +18,8 @@ import {
   type ChatResumen,
   type EtapaVenta,
   type ListaChats as Lista,
+  MOTIVOS,
+  type MotivoChat,
   TEMPERATURAS,
   type Temperatura,
   type Tono,
@@ -31,7 +33,15 @@ import type { EtiquetaChat, EtiquetaTrato } from "@/lib/etiquetas";
  * etiquetas manuales. "Pagado" y "con turno" se eligen desde el indicador de
  * conversión.
  */
-export type Filtro = "todos" | "accion" | AtencionChat | EtapaVenta | "cancelado" | "con_turno" | `etiqueta:${string}`;
+export type Filtro =
+  | "todos"
+  | "accion"
+  | AtencionChat
+  | EtapaVenta
+  | "cancelado"
+  | "con_turno"
+  | `motivo:${MotivoChat}`
+  | `etiqueta:${string}`;
 
 /** El filtro de una etiqueta manual. */
 export function filtroDeEtiqueta(id: string): Filtro {
@@ -51,6 +61,12 @@ const FILTROS: Array<{ id: Filtro; label: string }> = [
 ];
 
 const FILTRO_ACCION: { id: Filtro; label: string } = { id: "accion", label: "Necesitan acción" };
+
+/** Para qué vino: van siempre a la vista, con el punto de su color como las etiquetas. */
+const FILTROS_MOTIVO: Array<{ id: Filtro; motivo: MotivoChat }> = (["nuevo", "retener", "soporte"] as const).map((motivo) => ({
+  id: `motivo:${motivo}`,
+  motivo,
+}));
 
 const FILTROS_VENTA: Array<{ id: Filtro; label: string }> = [
   ...ETAPAS_VISIBLES.map((etapa) => ({ id: etapa.id, label: etapa.label })),
@@ -115,6 +131,7 @@ function pasaFiltro(chat: ChatResumen, filtro: Filtro): boolean {
   if (filtro === "asistente" || filtro === "humana") return chat.atencion === filtro;
   if (filtro === "con_turno") return chat.turno !== null;
   if (filtro.startsWith("etiqueta:")) return chat.etiquetas.includes(filtro.slice("etiqueta:".length));
+  if (filtro.startsWith("motivo:")) return chat.motivo === filtro.slice("motivo:".length);
   return etiquetaDeVenta(chat)?.id === filtro;
 }
 
@@ -216,6 +233,17 @@ export function ListaChats({
           {filtros.filter(({ id }) => seVe(id)).map(({ id, label }) => (
             <ChipFiltro key={id} elegido={filtro === id} resaltado={id === "accion" && pendientes > 0} onClick={() => onFiltro(id)}>
               {label} {cuenta(id)}
+            </ChipFiltro>
+          ))}
+          {FILTROS_MOTIVO.filter(({ id, motivo }) => motivo !== "soporte" || filtro === id || cuenta(id) > 0).map(({ id, motivo }) => (
+            <ChipFiltro
+              key={id}
+              elegido={filtro === id}
+              title={MOTIVOS[motivo].descripcion}
+              onClick={() => onFiltro(filtro === id ? "todos" : id)}
+            >
+              <span aria-hidden className={cn("size-2 flex-none rounded-full", MOTIVOS[motivo].fondo)} />
+              {MOTIVOS[motivo].filtro} {cuenta(id)}
             </ChipFiltro>
           ))}
           {lista.etiquetas.filter((etiqueta) => seVe(filtroDeEtiqueta(etiqueta.id))).map((etiqueta) => {
@@ -367,6 +395,7 @@ function FilaChat({
   const temperatura = activas.has("temperatura") ? chat.temperatura : null;
   const tema = activas.has("tema") ? chat.tema : null;
   const accion = accionVisible(chat, activas);
+  const motivo = MOTIVOS[chat.motivo];
   return (
     <li>
       <button
@@ -378,7 +407,12 @@ function FilaChat({
           activo ? "bg-sunken" : "hover:bg-page active:bg-sunken",
         )}
       >
-        <AvatarChat chat={chat} className="size-[50px] text-[17px] md:max-lg:size-10 md:max-lg:text-[15px]" />
+        <AvatarChat
+          chat={chat}
+          motivo={chat.motivo}
+          className="size-[50px] text-[17px] md:max-lg:size-10 md:max-lg:text-[15px]"
+          marca="size-5 md:max-lg:size-4"
+        />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5 border-b border-line py-2.5">
           <span className="flex items-baseline justify-between gap-2">
             <span className="truncate font-display text-[16px] font-semibold text-ink">{nombreDe(chat)}</span>
@@ -405,30 +439,37 @@ function FilaChat({
               )}
             </span>
           </span>
-          {(chat.seguimiento || etiquetas.length > 0 || temperatura || etapa || tema || demora || contexto) && (
-            <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-ink-secondary">
-              {chat.seguimiento && (
-                <span className="inline-flex items-center gap-1 font-bold text-[var(--color-semantic-info-text)]">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M12 7v5l3 2" />
-                  </svg>
-                  Retoma el {cuandoSale(chat.seguimiento.programadoPara, true)}
-                </span>
+          {/* Siempre hay tercera línea: arranca con para qué vino y, pegado, de qué habla. */}
+          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-ink-secondary">
+            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5" title={motivo.descripcion}>
+              <span className={cn("font-bold", motivo.texto)}>{motivo.label}</span>
+              {tema && (
+                <>
+                  <span aria-hidden>·</span>
+                  <span className="truncate">{tema.texto}</span>
+                </>
               )}
-              {etiquetas.map((etiqueta) => (
-                <span key={etiqueta.id} title={etiqueta.descripcion ?? undefined} className="inline-flex max-w-full min-w-0 items-center gap-1.5">
-                  <PuntoEtiqueta color={etiqueta.color} className="size-2" />
-                  <span className="truncate">{etiqueta.nombre}</span>
-                </span>
-              ))}
-              {temperatura && <EtiquetaTemperatura temperatura={temperatura} />}
-              {etapa && <span>{etapa.label}</span>}
-              {tema && <span className="max-w-full truncate">{tema.texto}</span>}
-              {demora && <span>{demora}</span>}
-              {!etapa && contexto && <span>{contexto}</span>}
             </span>
-          )}
+            {chat.seguimiento && (
+              <span className="inline-flex items-center gap-1 font-bold text-[var(--color-semantic-info-text)]">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+                Retoma el {cuandoSale(chat.seguimiento.programadoPara, true)}
+              </span>
+            )}
+            {etiquetas.map((etiqueta) => (
+              <span key={etiqueta.id} title={etiqueta.descripcion ?? undefined} className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+                <PuntoEtiqueta color={etiqueta.color} className="size-2" />
+                <span className="truncate">{etiqueta.nombre}</span>
+              </span>
+            ))}
+            {temperatura && <EtiquetaTemperatura temperatura={temperatura} />}
+            {etapa && <span>{etapa.label}</span>}
+            {demora && <span>{demora}</span>}
+            {!etapa && contexto && <span>{contexto}</span>}
+          </span>
         </span>
       </button>
     </li>

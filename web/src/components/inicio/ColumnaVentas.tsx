@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { listarProductos } from "@/lib/productos";
+import { vendeServicios } from "@/lib/rubro";
 import { useSession } from "@/lib/session";
 
 type WhatsappStatus = { linked: boolean };
@@ -16,6 +17,10 @@ type Paso = { hecho: boolean; titulo: string; detalle: string; href: string; acc
  */
 export function ColumnaVentas() {
   const { user } = useSession();
+  // Una cuenta de servicios no tiene tienda ni productos: los textos hablan de sus servicios.
+  const servicios = vendeServicios(user);
+  const uno = servicios ? "servicio" : "producto";
+  const varios = servicios ? "servicios" : "productos";
   const [productos, setProductos] = useState<number | null>(null);
   const [whatsapp, setWhatsapp] = useState<boolean | null>(null);
   const [mercadoPago, setMercadoPago] = useState<boolean | null>(null);
@@ -38,20 +43,22 @@ export function ColumnaVentas() {
   const pasos: Paso[] = [
     {
       hecho: (productos ?? 0) > 0,
-      titulo: "Cargá tu catálogo",
+      titulo: servicios ? "Cargá tus servicios" : "Cargá tu catálogo",
       detalle:
         productos && productos > 0
-          ? `${productos.toLocaleString("es-AR")} ${productos === 1 ? "producto cargado" : "productos cargados"}.`
-          : "Subí tu lista de productos en una planilla o cargalos de a uno.",
+          ? `${productos.toLocaleString("es-AR")} ${productos === 1 ? `${uno} cargado` : `${varios} cargados`}.`
+          : `Subí tu lista de ${varios} en una planilla o cargalos de a uno.`,
       href: "/productos",
-      accion: productos && productos > 0 ? "Ver productos" : "Cargar productos",
+      accion: productos && productos > 0 ? `Ver ${varios}` : `Cargar ${varios}`,
     },
     {
       hecho: mercadoPago === true,
       titulo: "Conectá Mercado Pago",
       detalle: mercadoPago
         ? "Tu asistente manda links de pago a tu nombre."
-        : "Para que el asistente cobre con link. Sin esto, los pedidos quedan anotados y cobrás vos.",
+        : servicios
+          ? "Para que el asistente cobre con link y puedas vender suscripciones. Sin esto, las contrataciones quedan anotadas y cobrás vos."
+          : "Para que el asistente cobre con link. Sin esto, los pedidos quedan anotados y cobrás vos.",
       href: "/cuenta",
       accion: mercadoPago ? "Ver cuenta" : "Conectar",
     },
@@ -68,8 +75,8 @@ export function ColumnaVentas() {
   }
 
   return (
-    <section data-tutorial="resumen" aria-label="Tu tienda" className="px-4 pt-4 pb-6">
-      <h2 className="font-display text-[19px] font-bold text-ink">Tu tienda</h2>
+    <section data-tutorial="resumen" aria-label={servicios ? "Tu negocio" : "Tu tienda"} className="px-4 pt-4 pb-6">
+      <h2 className="font-display text-[19px] font-bold text-ink">{servicios ? "Tu negocio" : "Tu tienda"}</h2>
       <p className="mt-0.5 mb-4 text-sm leading-[1.5] text-ink-secondary">
         Todavía no hay chats. Cuando un cliente le escriba a tu WhatsApp, lo vas a ver acá.
       </p>

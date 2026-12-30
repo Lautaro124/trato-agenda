@@ -57,7 +57,7 @@ export const DESCRIPCION_ETIQUETA_TRATO: Record<EtiquetaTrato, { titulo: string;
   },
   atajo_convertidos: {
     titulo: "Filtrar desde el indicador de conversión",
-    ayuda: "Al tocar «chat a venta» o «chat a turno», la lista muestra los que pagaron o sacaron turno.",
+    ayuda: "Al tocar «chat a venta» («contrataron» si vendés servicios) o «chat a turno», la lista muestra los que pagaron o sacaron turno.",
     soloVentas: false,
   },
   necesitan_accion: {

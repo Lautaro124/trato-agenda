@@ -4,18 +4,22 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { EtiquetaTemperatura } from "@/components/chats/ListaChats";
 import { useAvisos } from "@/components/ui/Avisos";
-import type {
-  AnalisisVenta,
-  CambioDeTrato,
-  EstadoSuscripcionCliente,
-  EstadoTrato,
-  FichaChat,
-  PedidoLinkSuscripcion,
-  ProductoDeInteres,
-  SuscripcionDelChat,
+import {
+  MOTIVOS,
+  type AnalisisVenta,
+  type CambioDeTrato,
+  type EstadoSuscripcionCliente,
+  type EstadoTrato,
+  type FichaChat,
+  type MotivoChat,
+  type PedidoLinkSuscripcion,
+  type ProductoDeInteres,
+  type SuscripcionDelChat,
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { formatearMonto, listarProductos, type Producto } from "@/lib/productos";
+import { vendeServicios } from "@/lib/rubro";
+import { useSession } from "@/lib/session";
 import { periodoDe } from "@/lib/suscripcion-producto";
 import { ETIQUETA_ESTADO, type EstadoVenta } from "@/lib/ventas";
 
@@ -28,6 +32,14 @@ const AYUDA: Record<EstadoTrato | "ninguno", string> = {
   hecho: "Acordaron la venta. El pedido queda pendiente de pago y reserva el stock.",
   pagado: "Cuenta como venta en tus indicadores y descuenta el stock.",
   cancelado: "El trato se cayó. Si había un pedido sin pagar, se canceló y el stock quedó libre.",
+};
+
+/** Los servicios no tienen stock: la ayuda no lo nombra. */
+const AYUDA_SERVICIOS: Record<EstadoTrato | "ninguno", string> = {
+  ninguno: AYUDA.ninguno,
+  hecho: "Acordaron la contratación. El pedido queda pendiente de pago.",
+  pagado: "Cuenta como venta en tus indicadores.",
+  cancelado: "El trato se cayó. Si había un pedido sin pagar, se canceló.",
 };
 
 const ESTADO_SUSCRIPCION: Record<EstadoSuscripcionCliente, { label: string; clase: string }> = {
@@ -52,6 +64,7 @@ function yaTieneLink(suscripciones: SuscripcionDelChat[], productoId: string): b
 export function PanelVenta({
   ficha,
   etapa = null,
+  motivo = null,
   error,
   trabajando,
   onTrato,
@@ -60,6 +73,8 @@ export function PanelVenta({
   ficha: FichaChat | null;
   /** La etapa de la venta, como la muestra la etiqueta del chat. */
   etapa?: string | null;
+  /** Para qué vino el chat: va primero en la tarjeta de arriba. */
+  motivo?: MotivoChat | null;
   error: boolean;
   trabajando: boolean;
   /** Devuelve true si se guardó. */
@@ -69,6 +84,7 @@ export function PanelVenta({
 }>) {
   const [armando, setArmando] = useState<"hecho" | "pagado" | null>(null);
   const [paraLink, setParaLink] = useState<SuscripcionParaLink | null>(null);
+  const servicios = vendeServicios(useSession().user);
 
   if (error) return <p className="text-sm text-danger-text">No pudimos cargar los datos de la venta.</p>;
   if (!ficha) return <p className="text-sm text-muted">Cargando los datos de la venta…</p>;
@@ -107,6 +123,7 @@ export function PanelVenta({
       <FormularioTicket
         estado={armando}
         interes={ficha.productos.filter((producto) => !producto.suscripcion)}
+        servicios={servicios}
         trabajando={trabajando}
         onSuscripcion={(suscripcion) => {
           setArmando(null);
@@ -127,7 +144,7 @@ export function PanelVenta({
     <div className="flex h-full min-h-0 flex-col gap-4">
       {/* Todo comparte un único scroll; el estado del trato queda fijo abajo. */}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-      {analisis && <DeUnVistazo analisis={analisis} etapa={etapa} />}
+      {(analisis || motivo) && <DeUnVistazo analisis={analisis} etapa={etapa} motivo={motivo} />}
       {analisis && (analisis.proximoPaso || analisis.mensajeSugerido) && <ProximoPaso analisis={analisis} />}
 
       <section aria-labelledby="titulo-resumen" className="flex flex-none flex-col gap-1.5">
@@ -139,14 +156,14 @@ export function PanelVenta({
         </p>
       </section>
 
-      {analisis && <Detalles analisis={analisis} productos={ficha.productos} />}
+      {analisis && <Detalles analisis={analisis} productos={ficha.productos} servicios={servicios} />}
 
       <section aria-labelledby="titulo-interes" className="flex flex-none flex-col gap-2">
         <h3 id="titulo-interes" className="text-xs font-bold text-ink-secondary">
-          Productos seleccionados
+          {servicios ? "Servicios seleccionados" : "Productos seleccionados"}
         </h3>
         {pedidos.length === 0 ? (
-          <p className="text-sm text-ink-secondary">Todavía no pidió productos.</p>
+          <p className="text-sm text-ink-secondary">Todavía no pidió {servicios ? "servicios" : "productos"}.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {pedidos.map((producto) => (
@@ -227,7 +244,7 @@ export function PanelVenta({
             )}
           </p>
         )}
-        <p className="text-[13px] leading-[1.45] text-ink-secondary">{AYUDA[ficha.trato ?? "ninguno"]}</p>
+        <p className="text-[13px] leading-[1.45] text-ink-secondary">{(servicios ? AYUDA_SERVICIOS : AYUDA)[ficha.trato ?? "ninguno"]}</p>
       </section>
     </div>
   );
@@ -383,6 +400,7 @@ type Renglon = { id: string; nombre: string; cantidad: number };
 function FormularioTicket({
   estado,
   interes,
+  servicios,
   trabajando,
   onSuscripcion,
   onCancelar,
@@ -391,6 +409,8 @@ function FormularioTicket({
   estado: "hecho" | "pagado";
   /** Sólo los de pago único: las suscripciones no van en un pedido. */
   interes: ProductoDeInteres[];
+  /** Cuenta de servicios: los textos hablan de servicios y no de stock. */
+  servicios: boolean;
   trabajando: boolean;
   /** Eligió una suscripción del buscador: se le arma el link en vez del pedido. */
   onSuscripcion: (suscripcion: SuscripcionParaLink) => void;
@@ -407,6 +427,7 @@ function FormularioTicket({
   const [busqueda, setBusqueda] = useState("");
   const [resultados, setResultados] = useState<Producto[] | null>(null);
   const [suscripciones, setSuscripciones] = useState<Producto[]>([]);
+  const uno = servicios ? "servicio" : "producto";
 
   const elegidos = renglones.filter((renglon) => renglon.cantidad > 0);
   // Cuotas: los planes que comparten los productos de interés elegidos (la API vuelve a validar).
@@ -468,8 +489,8 @@ function FormularioTicket({
       </h3>
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1.5 text-xs font-bold text-ink-secondary">Productos</legend>
-        {renglones.length === 0 && <p className="text-sm text-ink-secondary">Buscá un producto de tu catálogo.</p>}
+        <legend className="mb-1.5 text-xs font-bold text-ink-secondary">{servicios ? "Servicios" : "Productos"}</legend>
+        {renglones.length === 0 && <p className="text-sm text-ink-secondary">Buscá un {uno} de tu catálogo.</p>}
         {renglones.map((renglon) => (
           <label key={renglon.id} className="flex min-h-11 items-center gap-2.5 rounded-md border border-line px-3 text-sm">
             <span className="min-w-0 flex-1 truncate">{renglon.nombre}</span>
@@ -487,7 +508,7 @@ function FormularioTicket({
         ))}
         <div className="flex gap-2">
           <label className="min-w-0 flex-1">
-            <span className="sr-only">Buscar otro producto</span>
+            <span className="sr-only">Buscar otro {uno}</span>
             <input
               type="search"
               value={busqueda}
@@ -498,7 +519,7 @@ function FormularioTicket({
                   void buscar();
                 }
               }}
-              placeholder="Agregar otro producto"
+              placeholder={`Agregar otro ${uno}`}
               className="h-11 w-full rounded-md border border-line-strong bg-card px-3 text-sm text-ink"
             />
           </label>
@@ -507,9 +528,9 @@ function FormularioTicket({
           </Button>
         </div>
         {resultados && (
-          <ul aria-label="Productos encontrados" className="flex flex-col gap-1">
+          <ul aria-label={servicios ? "Servicios encontrados" : "Productos encontrados"} className="flex flex-col gap-1">
             {resultados.length === 0 && suscripciones.length === 0 && (
-              <li className="text-sm text-ink-secondary">No encontramos productos con ese nombre.</li>
+              <li className="text-sm text-ink-secondary">No encontramos {servicios ? "servicios" : "productos"} con ese nombre.</li>
             )}
             {resultados.map((producto) => (
               <li key={producto.id}>
@@ -571,7 +592,8 @@ function FormularioTicket({
 
       <p className="text-[13px] leading-[1.45] text-ink-secondary">
         El total sale de tus precios y promos de hoy, igual que cuando vende tu asistente.
-        {estado === "pagado" && " Al guardarlo queda pagado, descuenta el stock y le avisamos al cliente."}
+        {estado === "pagado" &&
+          (servicios ? " Al guardarlo queda pagado y le avisamos al cliente." : " Al guardarlo queda pagado, descuenta el stock y le avisamos al cliente.")}
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -607,28 +629,23 @@ function Renglon({ etiqueta, children, ultimo = false }: Readonly<{ etiqueta: st
   );
 }
 
-/** Lo esencial para leer de un vistazo: qué tan cerca está, cómo viene el ánimo y en qué etapa. */
-function DeUnVistazo({ analisis, etapa }: Readonly<{ analisis: AnalisisVenta; etapa: string | null }>) {
-  const sentimiento = SENTIMIENTO[analisis.sentimiento];
-  const tendencia = TENDENCIA[analisis.tendencia];
+/** Lo esencial para leer de un vistazo: para qué vino, qué tan cerca está, cómo viene el ánimo y en qué etapa. */
+function DeUnVistazo({
+  analisis,
+  etapa,
+  motivo,
+}: Readonly<{ analisis: AnalisisVenta | null; etapa: string | null; motivo: MotivoChat | null }>) {
   return (
     <section aria-label="De un vistazo" className="flex-none rounded-md border border-line bg-page px-3">
       <dl>
-        <Renglon etiqueta="Probabilidad">
-          <span className="inline-flex items-center gap-1.5">
-            {analisis.probabilidad}%
-            <EtiquetaTemperatura temperatura={analisis.temperatura} />
-          </span>
-        </Renglon>
-        <Renglon etiqueta="Sentimiento" ultimo={!etapa}>
-          <span className={cn("inline-flex h-[22px] items-center gap-1 rounded-full px-2 text-xs font-bold", sentimiento.clase)}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <polyline points={tendencia.puntos} />
-            </svg>
-            {sentimiento.label}
-            <span className="sr-only">, {tendencia.label}</span>
-          </span>
-        </Renglon>
+        {motivo && (
+          <Renglon etiqueta="Vino por" ultimo={!analisis && !etapa}>
+            <span className={MOTIVOS[motivo].texto} title={MOTIVOS[motivo].descripcion}>
+              {MOTIVOS[motivo].label}
+            </span>
+          </Renglon>
+        )}
+        {analisis && <Estimaciones analisis={analisis} ultimo={!etapa} />}
         {etapa && (
           <Renglon etiqueta="Etapa" ultimo>
             {etapa}
@@ -636,6 +653,31 @@ function DeUnVistazo({ analisis, etapa }: Readonly<{ analisis: AnalisisVenta; et
         )}
       </dl>
     </section>
+  );
+}
+
+/** Probabilidad y sentimiento: estimaciones del asistente. */
+function Estimaciones({ analisis, ultimo }: Readonly<{ analisis: AnalisisVenta; ultimo: boolean }>) {
+  const sentimiento = SENTIMIENTO[analisis.sentimiento];
+  const tendencia = TENDENCIA[analisis.tendencia];
+  return (
+    <>
+      <Renglon etiqueta="Probabilidad">
+        <span className="inline-flex items-center gap-1.5">
+          {analisis.probabilidad}%
+          <EtiquetaTemperatura temperatura={analisis.temperatura} />
+        </span>
+      </Renglon>
+      <Renglon etiqueta="Sentimiento" ultimo={ultimo}>
+        <span className={cn("inline-flex h-[22px] items-center gap-1 rounded-full px-2 text-xs font-bold", sentimiento.clase)}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <polyline points={tendencia.puntos} />
+          </svg>
+          {sentimiento.label}
+          <span className="sr-only">, {tendencia.label}</span>
+        </span>
+      </Renglon>
+    </>
   );
 }
 
@@ -700,13 +742,17 @@ function financiacionDe(producto: ProductoDeInteres): string | null {
 }
 
 /** El detalle, plegado: cerrado ya muestra su dato principal. */
-function Detalles({ analisis, productos }: Readonly<{ analisis: AnalisisVenta; productos: ProductoDeInteres[] }>) {
+function Detalles({
+  analisis,
+  productos,
+  servicios,
+}: Readonly<{ analisis: AnalisisVenta; productos: ProductoDeInteres[]; servicios: boolean }>) {
   const principal = productos.find((producto) => producto.tipo === "pidio") ?? productos[0] ?? null;
   const financiacion = principal ? financiacionDe(principal) : null;
   const precio = principal ? (principal.suscripcion?.precio ?? formatearMonto(principal.precioListaCentavos, principal.moneda)) : null;
   const filas: Array<{ etiqueta: string; valor: string }> = [];
   if (principal && precio) {
-    filas.push({ etiqueta: "Producto", valor: principal.nombre }, { etiqueta: "Precio de lista", valor: precio });
+    filas.push({ etiqueta: servicios ? "Servicio" : "Producto", valor: principal.nombre }, { etiqueta: "Precio de lista", valor: precio });
   }
   if (analisis.presupuesto) filas.push({ etiqueta: "Presupuesto que dijo", valor: analisis.presupuesto });
   if (financiacion) filas.push({ etiqueta: "Financiación", valor: financiacion });
