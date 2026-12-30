@@ -336,11 +336,11 @@ function Confirmando({
   sinConfirmar,
   onReintentar,
   onVolverAlPlan,
-}: {
+}: Readonly<{
   sinConfirmar: boolean;
   onReintentar: () => void;
   onVolverAlPlan: () => void;
-}) {
+}>) {
   return (
     <div className="w-full max-w-[520px] rounded-lg border border-line bg-card p-6 text-center shadow-md">
       <h1 className="mb-2 font-display text-[22px] leading-[1.2] font-bold tracking-[-0.02em] text-ink">
