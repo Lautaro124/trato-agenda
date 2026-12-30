@@ -19,6 +19,7 @@ import {
   type EtapaVenta,
   type ListaChats as Lista,
   MOTIVOS,
+  motivoVisible,
   type MotivoChat,
   TEMPERATURAS,
   type Temperatura,
@@ -26,6 +27,8 @@ import {
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import type { EtiquetaChat, EtiquetaTrato } from "@/lib/etiquetas";
+import { vendeServicios } from "@/lib/rubro";
+import { useSession } from "@/lib/session";
 
 /**
  * De Trato van siempre Todos, Vos y Bot; el resto de lo automático (Necesitan
@@ -168,6 +171,7 @@ export function ListaChats({
   onElegir: (id: string) => void;
 }>) {
   const [conTodos, setConTodos] = useState(false);
+  const servicios = vendeServicios(useSession().user);
   const cuenta = (id: Filtro): number =>
     id === "todos"
       ? lista.cuenta.todos
@@ -235,7 +239,9 @@ export function ListaChats({
               {label} {cuenta(id)}
             </ChipFiltro>
           ))}
-          {FILTROS_MOTIVO.filter(({ id, motivo }) => motivo !== "soporte" || filtro === id || cuenta(id) > 0).map(({ id, motivo }) => (
+          {FILTROS_MOTIVO.filter(
+            ({ id, motivo }) => filtro === id || (motivo === "soporte" ? cuenta(id) > 0 : motivoVisible(motivo, servicios) !== null),
+          ).map(({ id, motivo }) => (
             <ChipFiltro
               key={id}
               elegido={filtro === id}
@@ -395,7 +401,8 @@ function FilaChat({
   const temperatura = activas.has("temperatura") ? chat.temperatura : null;
   const tema = activas.has("tema") ? chat.tema : null;
   const accion = accionVisible(chat, activas);
-  const motivo = MOTIVOS[chat.motivo];
+  const visible = motivoVisible(chat.motivo, vendeServicios(useSession().user));
+  const motivo = visible ? MOTIVOS[visible] : null;
   return (
     <li>
       <button
@@ -409,7 +416,7 @@ function FilaChat({
       >
         <AvatarChat
           chat={chat}
-          motivo={chat.motivo}
+          motivo={visible ?? undefined}
           className="size-[50px] text-[17px] md:max-lg:size-10 md:max-lg:text-[15px]"
           marca="size-5 md:max-lg:size-4"
         />
@@ -441,11 +448,11 @@ function FilaChat({
           </span>
           {/* Siempre hay tercera línea: arranca con para qué vino y, pegado, de qué habla. */}
           <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-ink-secondary">
-            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5" title={motivo.descripcion}>
-              <span className={cn("font-bold", motivo.texto)}>{motivo.label}</span>
+            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5" title={motivo?.descripcion}>
+              {motivo && <span className={cn("font-bold", motivo.texto)}>{motivo.label}</span>}
               {tema && (
                 <>
-                  <span aria-hidden>·</span>
+                  {motivo && <span aria-hidden>·</span>}
                   <span className="truncate">{tema.texto}</span>
                 </>
               )}
