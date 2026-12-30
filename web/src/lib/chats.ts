@@ -93,6 +93,14 @@ export const MOTIVOS: Record<MotivoChat, { label: string; filtro: string; descri
   },
 };
 
+/**
+ * Nuevo y Retener (un cliente para ganar o para cuidar) son de las cuentas de
+ * servicios; en las de productos no se muestran. Soporte se ve en todas.
+ */
+export function motivoVisible(motivo: MotivoChat, servicios: boolean): MotivoChat | null {
+  return servicios || motivo === "soporte" ? motivo : null;
+}
+
 /** Copia de Temperatura y AccionChat en api/src/chats/analisis.rules.ts. */
 export type Temperatura = "caliente" | "tibio" | "frio";
 export type AccionChat = "te_espera" | "para_cerrar";
