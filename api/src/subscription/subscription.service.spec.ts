@@ -140,19 +140,34 @@ describe('SubscriptionService', () => {
     expect(vi.mocked(mercadoPago.crearPreapproval).mock.calls[0][0]).toMatchObject({ payerEmail: 'nuevo@ejemplo.com' });
   });
 
-  it('no deja usar para pagar el email de otra cuenta', async () => {
-    const { service, mercadoPago } = crearServicio({ creadoHaceDias: 2, emailsTomados: ['ajeno@ejemplo.com'] });
+  it('una cuenta sin email paga con uno que ya es de otra cuenta, pero no lo adopta', async () => {
+    const { service, prisma, mercadoPago } = crearServicio({ creadoHaceDias: 2, emailsTomados: ['ajeno@ejemplo.com'] });
 
-    await expect(service.crearCheckout({ ...USUARIO, email: null }, 'ajeno@ejemplo.com')).rejects.toThrow('otra cuenta');
-    expect(mercadoPago.crearPreapproval).not.toHaveBeenCalled();
+    await service.crearCheckout({ ...USUARIO, email: null }, 'ajeno@ejemplo.com');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(vi.mocked(mercadoPago.crearPreapproval).mock.calls[0][0]).toMatchObject({ payerEmail: 'ajeno@ejemplo.com' });
   });
 
-  it('con email propio ignora el que venga en el body', async () => {
-    const { service, prisma, mercadoPago } = crearServicio({ creadoHaceDias: 2 });
+  it('paga con el email de Mercado Pago que elige, sin pisar el de la cuenta, y lo recuerda', async () => {
+    const { service, prisma, mercadoPago, filas } = crearServicio({ creadoHaceDias: 2 });
 
-    await service.crearCheckout(USUARIO, 'otro@ejemplo.com');
+    await service.crearCheckout(USUARIO, 'mp@ejemplo.com');
     expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(vi.mocked(mercadoPago.crearPreapproval).mock.calls[0][0]).toMatchObject({ payerEmail: 'mp@ejemplo.com' });
+    expect(filas.get('user-1')).toMatchObject({ emailPago: 'mp@ejemplo.com' });
+
+    // Sin elegir uno, el próximo intento usa el último, no el de la cuenta.
+    await service.crearCheckout(USUARIO);
+    expect(vi.mocked(mercadoPago.crearPreapproval).mock.calls[1][0]).toMatchObject({ payerEmail: 'mp@ejemplo.com' });
+    expect((await service.estadoPublico('user-1')).emailPago).toBe('mp@ejemplo.com');
+  });
+
+  it('sin elegir email ni intento previo paga con el de la cuenta', async () => {
+    const { service, mercadoPago, filas } = crearServicio({ creadoHaceDias: 2 });
+
+    await service.crearCheckout(USUARIO);
     expect(vi.mocked(mercadoPago.crearPreapproval).mock.calls[0][0]).toMatchObject({ payerEmail: 'dueño@ejemplo.com' });
+    expect(filas.get('user-1')).toMatchObject({ emailPago: 'dueño@ejemplo.com' });
   });
 
   it('el webhook nunca lee el estado del payload: lo vuelve a pedir a Mercado Pago', async () => {

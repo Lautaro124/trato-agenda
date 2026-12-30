@@ -21,6 +21,8 @@ export type Suscripcion = {
   plan: PlanId | null;
   monto: number;
   moneda: string;
+  /** Email con el que se pagó o se intentó pagar la última vez; null = el de la cuenta. */
+  emailPago: string | null;
   /** Chats (clientes distintos) del mes en curso contra el tope del plan. */
   uso: { chats: number; limite: number };
 };

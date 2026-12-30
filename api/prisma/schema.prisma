@@ -468,6 +468,11 @@ model Subscription {
   montoCentavos Int
   moneda        String @default("ARS")
 
+  /// Email con el que se paga: Mercado Pago sólo deja autorizar el débito
+  /// entrando con la cuenta de Mercado Pago de ese email, que puede no ser el
+  /// de la cuenta de Trato. Es el del último checkout; null = `User.email`.
+  emailPago String?
+
   ultimoPagoAt   DateTime?
   proximoCobroAt DateTime?
   canceladaAt    DateTime?
