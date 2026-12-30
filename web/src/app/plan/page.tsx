@@ -61,6 +61,8 @@ function PlanContenido() {
   // Mercado Pago nos devuelve a /plan?volviendo=1 con el pago recién hecho.
   const volviendo = useSearchParams().has("volviendo");
   const [vista, setVista] = useState<Vista>(volviendo ? "confirmando" : "plan");
+  // Se acabaron los reintentos sin que Mercado Pago confirme el pago.
+  const [sinConfirmar, setSinConfirmar] = useState(false);
   const [enviando, setEnviando] = useState(false);
   // Ni mientras confirma un pago ni en la pantalla de éxito.
   useTutorial("plan", status === "authenticated" && vista === "plan");
@@ -85,6 +87,7 @@ function PlanContenido() {
           }
           intentos += 1;
           if (intentos < INTENTOS_CONFIRMACION) setTimeout(chequear, ESPERA_MS);
+          else setSinConfirmar(true);
         })
         .catch(() => {});
     };
@@ -101,7 +104,13 @@ function PlanContenido() {
       .catch(() => {});
   }
 
-  async function suscribirme(email: string | null) {
+  function volverAlPlan() {
+    setVista("plan");
+    setSinConfirmar(false);
+    router.replace("/plan");
+  }
+
+  async function suscribirme(email: string) {
     setEnviando(true);
     setError(null);
 
@@ -109,13 +118,8 @@ function PlanContenido() {
       const res = await apiFetch("/suscripcion/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(email ? { email } : {}),
+        body: JSON.stringify({ email }),
       });
-      if (res.status === 409) {
-        setError("Ese email ya es de otra cuenta de Trato. Usá otro.");
-        setEnviando(false);
-        return;
-      }
       if (!res.ok) throw new Error("checkout falló");
       const { initPoint } = (await res.json()) as { initPoint: string };
       // Mercado Pago es otro origen: router.push no puede salir del origen del front.
@@ -147,7 +151,11 @@ function PlanContenido() {
         {vista === "listo" ? (
           <Exito suscripcion={suscripcion} onVolver={() => router.push("/inicio")} />
         ) : vista === "confirmando" ? (
-          <Confirmando onReintentar={reintentarConfirmacion} />
+          <Confirmando
+            sinConfirmar={sinConfirmar}
+            onReintentar={reintentarConfirmacion}
+            onVolverAlPlan={volverAlPlan}
+          />
         ) : suscripcion?.estado === "activa" ? (
           <PlanVigente
             suscripcion={suscripcion}
@@ -158,7 +166,7 @@ function PlanContenido() {
           <Checkout
             suscripcion={suscripcion}
             enviando={enviando}
-            pideEmail={!user.email}
+            emailSugerido={suscripcion?.emailPago ?? user.email ?? ""}
             onSuscribirme={(email) => void suscribirme(email)}
           />
         )}
@@ -174,16 +182,18 @@ function PlanContenido() {
 function Checkout({
   suscripcion,
   enviando,
-  pideEmail,
+  emailSugerido,
   onSuscribirme,
 }: {
   suscripcion: Suscripcion | null;
   enviando: boolean;
-  /** Las cuentas creadas con WhatsApp no tienen email, y Mercado Pago lo exige. */
-  pideEmail: boolean;
-  onSuscribirme: (email: string | null) => void;
+  /** El del último intento o el de la cuenta; vacío en las cuentas creadas con WhatsApp. */
+  emailSugerido: string;
+  onSuscribirme: (email: string) => void;
 }) {
-  const [email, setEmail] = useState("");
+  // Null mientras no lo toca: así toma el sugerido aunque la suscripción llegue después.
+  const [editado, setEditado] = useState<string | null>(null);
+  const email = editado ?? emailSugerido;
   const emailValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   // Sin la respuesta de la API no inventamos un número: el precio es el de env.
   const precios = usePrecioPlan();
@@ -213,25 +223,24 @@ function Checkout({
           </span>
         </div>
 
-        {pideEmail && (
-          <div className="mb-5">
-            <label htmlFor="email-pago" className="mb-1.5 block text-[12.5px] font-semibold text-ink-secondary">
-              Tu email
-            </label>
-            <input
-              id="email-pago"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(evento) => setEmail(evento.target.value)}
-              placeholder="vos@ejemplo.com"
-              className="w-full rounded-md border border-line bg-card px-3.5 py-[10px] text-[14px] text-ink outline-none focus:border-[var(--color-semantic-border-focus)]"
-            />
-            <p className="mt-1.5 text-[12px] leading-[1.5] text-muted">
-              Mercado Pago lo pide para el débito. Lo guardamos en tu cuenta.
-            </p>
-          </div>
-        )}
+        <div className="mb-5">
+          <label htmlFor="email-pago" className="mb-1.5 block text-[12.5px] font-semibold text-ink-secondary">
+            Email de tu cuenta de Mercado Pago
+          </label>
+          <input
+            id="email-pago"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(evento) => setEditado(evento.target.value)}
+            placeholder="vos@ejemplo.com"
+            className="w-full rounded-md border border-line bg-card px-3.5 py-[10px] text-[14px] text-ink outline-none focus:border-[var(--color-semantic-border-focus)]"
+          />
+          <p className="mt-1.5 text-[12px] leading-[1.5] text-muted">
+            Tiene que ser el mismo con el que entrás a Mercado Pago: si no coincide, Mercado Pago rechaza
+            el pago. Puede ser distinto del de tu cuenta de Trato.
+          </p>
+        </div>
 
         <p className="rounded-md border border-line bg-sunken p-3.5 text-[13px] leading-[1.55] text-ink-secondary">
           Te llevamos a Mercado Pago para autorizar el débito automático. Volvés acá cuando termines.
@@ -256,8 +265,8 @@ function Checkout({
           <Button
             size="lg"
             fullWidth
-            disabled={enviando || !plan || (pideEmail && !emailValido)}
-            onClick={() => onSuscribirme(pideEmail ? email.trim() : null)}
+            disabled={enviando || !plan || !emailValido}
+            onClick={() => onSuscribirme(email.trim())}
           >
             {enviando ? "Abriendo Mercado Pago…" : "Suscribirme"}
           </Button>
@@ -323,7 +332,15 @@ function Exito({ suscripcion, onVolver }: { suscripcion: Suscripcion | null; onV
 }
 
 /** Volvimos de Mercado Pago pero el webhook todavía no llegó. */
-function Confirmando({ onReintentar }: { onReintentar: () => void }) {
+function Confirmando({
+  sinConfirmar,
+  onReintentar,
+  onVolverAlPlan,
+}: {
+  sinConfirmar: boolean;
+  onReintentar: () => void;
+  onVolverAlPlan: () => void;
+}) {
   return (
     <div className="w-full max-w-[520px] rounded-lg border border-line bg-card p-6 text-center shadow-md">
       <h1 className="mb-2 font-display text-[22px] leading-[1.2] font-bold tracking-[-0.02em] text-ink">
@@ -332,9 +349,22 @@ function Confirmando({ onReintentar }: { onReintentar: () => void }) {
       <p className="mb-5 text-sm leading-[1.6] text-ink-secondary text-pretty">
         Mercado Pago puede tardar un ratito en avisarnos. No hace falta que pagues de nuevo.
       </p>
-      <Button variant="secondary" onClick={onReintentar}>
-        Volver a chequear
-      </Button>
+      {sinConfirmar && (
+        <p className="mb-5 rounded-md border border-line bg-sunken p-3.5 text-left text-[13px] leading-[1.55] text-ink-secondary">
+          ¿Mercado Pago te dijo que tu email no coincide con el de la suscripción? Volvé al plan y
+          poné el email con el que entrás a Mercado Pago.
+        </p>
+      )}
+      <div className="flex flex-wrap justify-center gap-2.5">
+        <Button variant="secondary" onClick={onReintentar}>
+          Volver a chequear
+        </Button>
+        {sinConfirmar && (
+          <Button variant="ghost" onClick={onVolverAlPlan}>
+            Volver al plan
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

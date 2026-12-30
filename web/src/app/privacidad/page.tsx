@@ -53,7 +53,7 @@ export default function PrivacidadPage() {
         <h1 className="mt-4 mb-1 font-display text-[24px] font-bold tracking-[-0.02em] text-ink">
           Política de privacidad
         </h1>
-        <p className="text-[12.5px] text-muted">Última actualización: 26 de diciembre de 2026</p>
+        <p className="text-[12.5px] text-muted">Última actualización: 30 de diciembre de 2026</p>
 
         <Seccion titulo="Quiénes somos y cómo contactarnos">
           <p>
@@ -151,7 +151,9 @@ export default function PrivacidadPage() {
           </p>
           <p>
             <Fuerte>De pagos.</Fuerte> Si activás la suscripción, el cobro lo procesa Mercado Pago.
-            Guardamos el identificador de la suscripción y su estado. <Fuerte>Ningún dato de tarjeta
+            Guardamos el identificador de la suscripción, su estado y el email de la cuenta de
+            Mercado Pago con la que pagás (Mercado Pago lo exige, y puede no ser el de tu cuenta de
+            Trato). <Fuerte>Ningún dato de tarjeta
             pasa por nuestros sistemas</Fuerte>: no lo recibimos ni lo almacenamos.
           </p>
           <p>

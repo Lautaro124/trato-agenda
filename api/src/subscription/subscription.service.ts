@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import type { Subscription, User } from '../generated/prisma/client.js';
@@ -106,16 +106,24 @@ export class SubscriptionService {
    * Único booleano que mira el runtime conversacional: false apaga al asistente
    * sin tocar la sesión de WhatsApp ni los datos del dueño.
    */
-  private async emailDelPagador(user: User, email?: string): Promise<string> {
-    if (user.email) return user.email;
-    if (!email) throw new BadRequestException('Falta el email para Mercado Pago.');
+  /**
+   * Mercado Pago sólo deja autorizar el débito entrando con la cuenta de
+   * Mercado Pago cuyo email es el `payer_email`; con otra rechaza el pago
+   * ("Tu e-mail no coincide con el de la suscripción"). Por eso se paga con el
+   * email que elige la persona, que puede no ser el de su cuenta de Trato, y
+   * se recuerda para el próximo intento. Sin elegir uno, el último usado o el
+   * de la cuenta. Una cuenta sin email (alta por WhatsApp) adopta el elegido
+   * si ninguna otra lo usa; si lo usa otra, igual se paga con él.
+   */
+  private async emailDelPagador(user: User, emailPagoAnterior: string | null | undefined, email?: string): Promise<string> {
+    const elegido = email ?? emailPagoAnterior ?? user.email;
+    if (!elegido) throw new BadRequestException('Falta el email para Mercado Pago.');
 
-    const otro = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
-    if (otro && otro.id !== user.id) {
-      throw new ConflictException('Ese email ya es de otra cuenta de Trato.');
+    if (!user.email) {
+      const otro = await this.prisma.user.findUnique({ where: { email: elegido }, select: { id: true } });
+      if (!otro) await this.prisma.user.update({ where: { id: user.id }, data: { email: elegido } });
     }
-    await this.prisma.user.update({ where: { id: user.id }, data: { email } });
-    return email;
+    return elegido;
   }
 
   async asistenteActivo(userId: string): Promise<boolean> {
@@ -128,13 +136,14 @@ export class SubscriptionService {
    * mandar el browser. El cobro es inmediato: quien se suscribe antes de que
    * termine la prueba resigna los días que le quedaban.
    *
-   * Mercado Pago exige el email de quien paga: una cuenta creada sólo con
-   * WhatsApp no lo tiene, así que /plan lo pide y acá queda guardado.
+   * Mercado Pago exige el email de quien paga, y tiene que ser el de su
+   * cuenta de Mercado Pago: /plan lo muestra y deja cambiarlo (ver emailDelPagador).
    */
   async crearCheckout(user: User, email?: string): Promise<{ initPoint: string }> {
     const frontendUrl = this.config.get('FRONTEND_URL', { infer: true });
     const monto = this.precio();
-    const payerEmail = await this.emailDelPagador(user, email);
+    const anterior = await this.prisma.subscription.findUnique({ where: { userId: user.id } });
+    const payerEmail = await this.emailDelPagador(user, anterior?.emailPago, email);
 
     const preapproval = await this.mercadoPago.crearPreapproval({
       reason: RAZON_DEL_PLAN,
@@ -153,14 +162,13 @@ export class SubscriptionService {
     // nada: el preapproval nuevo queda pendiente y recién cuando Mercado Pago
     // confirma que se autorizó (sincronizarDesdeMp) se adopta y se cancela el
     // anterior. Así abandonar el pago no deja a nadie sin servicio.
-    const anterior = await this.prisma.subscription.findUnique({ where: { userId: user.id } });
     if (anterior?.estado === 'activa' && anterior.mpPreapprovalId) {
       // Un cambio ya pendiente que la persona abandonó y repite: el anterior
       // se cancela para que, si lo autoriza después, no cobre por duplicado.
       await this.cancelarSinFrenar(anterior.mpPreapprovalPendienteId, user.id);
       await this.prisma.subscription.update({
         where: { userId: user.id },
-        data: { mpPreapprovalPendienteId: preapproval.id, planPendiente: PLAN.id },
+        data: { mpPreapprovalPendienteId: preapproval.id, planPendiente: PLAN.id, emailPago: payerEmail },
       });
       return { initPoint: preapproval.init_point };
     }
@@ -177,6 +185,7 @@ export class SubscriptionService {
       mpStatus: preapproval.status,
       montoCentavos: Math.round(monto * 100),
       moneda: 'ARS',
+      emailPago: payerEmail,
       canceladaAt: null,
       mpPreapprovalPendienteId: null,
       planPendiente: null,
