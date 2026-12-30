@@ -62,8 +62,12 @@ export class PreguntasService {
 
     const productos = productosUsados(preguntas);
     if (productos.length > 0) {
-      const propios = await this.prisma.producto.count({ where: { userId, activo: true, id: { in: productos } } });
-      if (propios !== productos.length) {
+      // Uno dado de baja que ya estaba en las preguntas no traba el guardado
+      // (si no, ninguna se podría editar ni borrar); sí se rechaza agregarlo de nuevo.
+      const yaEstaban = new Set(productosUsados(await this.obtener(userId)));
+      const propios = await this.prisma.producto.findMany({ where: { userId, id: { in: productos } }, select: { id: true, activo: true } });
+      const validos = propios.filter((producto) => producto.activo || yaEstaban.has(producto.id));
+      if (validos.length !== productos.length) {
         throw new UnprocessableEntityException('Alguno de los productos elegidos ya no está en el catálogo. Revisá las preguntas.');
       }
     }

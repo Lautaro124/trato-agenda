@@ -23,6 +23,7 @@ import {
   type SuscripcionProducto,
 } from './suscripcion-producto.rules.js';
 import { ORDEN_FOTOS } from './imagenes.service.js';
+import { leerPreguntas, sinProducto } from './preguntas-pedido.rules.js';
 import { IndexadorService } from './indexador.service.js';
 import {
   aProductoPublico,
@@ -254,14 +255,27 @@ export class ProductosService {
 
   /**
    * Baja lógica: deja de venderse, pero las ventas que lo nombran siguen
-   * intactas. Las fotos sí se borran, para que no ocupen lugar ni cupo.
+   * intactas. Las fotos sí se borran, para que no ocupen lugar ni cupo, y sale
+   * de las preguntas que lo nombran (sinProducto).
    */
   async eliminar(userId: string, id: string): Promise<void> {
     await this.buscarPropio(userId, id);
-    await this.prisma.$transaction([
-      this.prisma.producto.update({ where: { id }, data: { activo: false } }),
-      this.prisma.imagenProducto.deleteMany({ where: { productoId: id, userId } }),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.producto.update({ where: { id }, data: { activo: false } });
+      await tx.imagenProducto.deleteMany({ where: { productoId: id, userId } });
+      // Bloquea la fila para no pisar un guardado de preguntas que pase a la vez.
+      const [fila] = await tx.$queryRaw<Array<{ preguntas: unknown }>>`
+        SELECT "preguntas" FROM "ConfiguracionPreguntas" WHERE "userId" = ${userId} FOR UPDATE
+      `;
+      if (!fila) return;
+      const preguntas = leerPreguntas(fila.preguntas);
+      const limpias = sinProducto(preguntas, id);
+      if (limpias.every((pregunta, indice) => pregunta === preguntas[indice])) return;
+      await tx.configuracionPreguntas.update({
+        where: { userId },
+        data: { preguntas: limpias as unknown as Prisma.InputJsonValue },
+      });
+    });
   }
 
   async obtener(userId: string, id: string): Promise<ProductoPublico> {

@@ -9,6 +9,7 @@ import {
   normalizarPreguntas,
   preguntasSinHacer,
   resolverReaccion,
+  sinProducto,
   textoDeNota,
   type PreguntaPedido,
   type RespuestasEvaluadas,
@@ -536,5 +537,33 @@ describe('preguntasSinHacer', () => {
 
   it('las de producto sólo cuentan si ese producto está en el pedido', () => {
     expect(preguntasSinHacer(preguntas(), ['mesa'], []).map((pregunta) => pregunta.id)).toEqual(['entrega', 'aclaracion']);
+  });
+});
+
+describe('sinProducto', () => {
+  const con = (tela: string[]) =>
+    leerPreguntas([
+      { id: 'tela', texto: '¿Qué tela?', tipo: 'opciones', alcance: 'producto', productos: tela, opciones: [{ id: 'lino', texto: 'Lino' }] },
+      { id: 'color', texto: '¿Qué color?', tipo: 'texto', dependeDe: { preguntaId: 'tela', siRespuestas: [] } },
+      { id: 'zona', texto: '¿De qué zona sos?', tipo: 'texto', alcance: 'global' },
+    ]);
+
+  it('saca el producto de la pregunta y de las que dependen de ella', () => {
+    const [tela, color, zona] = sinProducto(con(['sillon', 'puff']), 'puff');
+    expect(tela.productos).toEqual(['sillon']);
+    expect(color.productos).toEqual(['sillon']);
+    expect(zona.productos).toEqual([]);
+  });
+
+  it('si era el único producto lo conserva: una pregunta por producto no puede quedar vacía', () => {
+    const antes = con(['sillon']);
+    expect(sinProducto(antes, 'sillon')).toEqual(antes);
+    expect(leerPreguntas(sinProducto(antes, 'sillon'))).toHaveLength(3);
+  });
+
+  it('no toca las preguntas que no lo nombran', () => {
+    const antes = con(['sillon']);
+    const despues = sinProducto(antes, 'mesa');
+    despues.forEach((pregunta, indice) => expect(pregunta).toBe(antes[indice]));
   });
 });
