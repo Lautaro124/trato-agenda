@@ -156,8 +156,51 @@ describe('zonas y radios', () => {
   it('valida nombre, estado y forma', () => {
     expect(validarZonas([radio]).ok).toBe(true);
     expect(validarZonas([{ ...radio, nombre: '  ' }]).ok).toBe(false);
-    expect(validarZonas([{ ...radio, forma: { tipo: 'radio', centro: [-64, -31], radioMetros: 500 } }]).ok).toBe(false);
+    expect(validarZonas([{ ...radio, forma: { tipo: 'radio', centro: [-64, -31], radioMetros: 500 } }]).ok).toBe(true);
+    expect(validarZonas([{ ...radio, forma: { tipo: 'radio', centro: [-47, -15], radioMetros: 500 } }]).ok).toBe(false);
     const limpia = validarZonas([{ ...radio, nombre: '  Mi   base ', forma: { tipo: 'poligono', puntos: [[-58.42, -34.58], [-58.41, -34.58], [-58.41, -34.59]] } }]);
     expect(limpia.ok && limpia.zonas[0]).toMatchObject({ nombre: 'Mi base', base: null });
+  });
+});
+
+describe('partidos y el resto del país', () => {
+  const localidad = (localidadId: string, estado: EstadoCobertura): LugarRegla => ({
+    nivel: 'localidad',
+    provinciaId: BUENOS_AIRES,
+    localidadId,
+    cp: null,
+    estado,
+  });
+  // Tres de Febrero: la localidad censal (8 dígitos) y sus localidades, todas con el prefijo 06840.
+  const TRES_DE_FEBRERO = ['06840010', '0684001001', '0684001002', '0684001003', '0684001004', '0684001005', '0684001006',
+    '0684001007', '0684001008', '0684001009', '0684001010', '0684001011', '0684001012', '0684001013', '0684001014', '0684001015'];
+
+  it('reconoce un partido por su nombre si todas sus localidades responden igual', () => {
+    const lugares = TRES_DE_FEBRERO.map((id) => localidad(id, 'atiende'));
+    const r = resolverCobertura(derivar, lugares, { localidad: 'Partido de Tres de Febrero', provincia: 'Buenos Aires' });
+    expect(r.estado).toBe('atiende');
+    expect(r.destino.localidad).toBe('Tres de Febrero');
+  });
+
+  it('un partido con respuestas distintas pide la localidad', () => {
+    const lugares = [localidad('0684001001', 'atiende'), localidad('0684001004', 'no_llega')];
+    const r = resolverCobertura(derivar, lugares, { localidad: 'partido de tres de febrero' });
+    expect(r.estado).toBe('falta_dato');
+    expect(r.faltante).toBe('localidad');
+    expect(r.candidatos).toContain('Caseros');
+  });
+
+  it('un radio en Córdoba pide la dirección en Córdoba y con ella la resuelve', () => {
+    const CORDOBA_CAPITAL = '14014010';
+    const lugares: LugarRegla[] = [{ nivel: 'localidad', provinciaId: CORDOBA, localidadId: CORDOBA_CAPITAL, cp: null, estado: 'atiende' }];
+    const centro: Punto = [-64.1888, -31.4201];
+    const zona: ZonaCoberturaRegla = { nombre: 'Centro', estado: 'no_llega', forma: { tipo: 'radio', centro, radioMetros: 1000 }, base: null };
+    const sinDireccion = resolverCobertura(derivar, lugares, { localidad: 'Córdoba', provincia: 'Córdoba' }, [zona]);
+    expect(sinDireccion.faltante).toBe('direccion');
+    expect(resolverCobertura(derivar, lugares, { localidad: 'Córdoba', provincia: 'Córdoba' }, [zona], centro).estado).toBe('no_llega');
+    const lejos = resolverCobertura(derivar, lugares, { localidad: 'Córdoba', provincia: 'Córdoba' }, [zona], [-64.2, -31.37]);
+    expect(lejos.estado).toBe('atiende');
+    // Un radio en Córdoba no toca la Ciudad.
+    expect(resolverCobertura(derivar, [barrio(PALERMO, 'atiende')], { localidad: 'Palermo' }, [zona]).estado).toBe('atiende');
   });
 });

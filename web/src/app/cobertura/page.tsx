@@ -5,14 +5,12 @@ import { useEffect, useMemo, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { BuscadorLugares } from "@/components/cobertura/BuscadorLugares";
 import { ESTADOS, IconoEstado, TONO } from "@/components/cobertura/estados";
-import { EditorMapa } from "@/components/cobertura/EditorMapa";
+import { EditorMapa, type Prueba } from "@/components/cobertura/EditorMapa";
 import { useAvisos } from "@/components/ui/Avisos";
 import { Button } from "@/components/ui/Button";
 import { tiene } from "@/lib/asistentes";
 import { cn } from "@/lib/cn";
 import {
-  BARRIOS_CABA,
-  CABA,
   LARGO_MAX_PROXIMAMENTE,
   claveDeLugar,
   guardarCobertura,
@@ -25,6 +23,7 @@ import {
   type Lugar,
 } from "@/lib/cobertura";
 import type { Ubicacion } from "@/lib/envios";
+import { cargarProvincias, type ProvinciaMapa } from "@/lib/mapa-argentina";
 import { ErrorDeApi } from "@/lib/productos";
 import { vendeServicios } from "@/lib/rubro";
 import { useRequireSession } from "@/lib/session";
@@ -57,9 +56,6 @@ export default function CoberturaPage() {
   );
 }
 
-const IDS_BARRIOS = new Set(BARRIOS_CABA.map((b) => b.id));
-const esBarrioDelMapa = (l: Pick<Lugar, "nivel" | "localidadId">) => l.nivel === "localidad" && l.localidadId !== null && IDS_BARRIOS.has(l.localidadId);
-
 /** Lo que respondería el asistente: el mismo sentido que formatearResolucionCobertura en la API. */
 function respuestaDe(nombre: string, estado: EstadoCobertura | null, sinMarcar: AccionSinMarcar, desde: string | null): string {
   if (estado === "atiende") return `¡Sí! Trabajamos en ${nombre}. ¿Querés que coordinemos?`;
@@ -76,14 +72,15 @@ function EditorCobertura() {
   const [borrador, setBorrador] = useState<Cobertura | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pincel, setPincel] = useState<EstadoCobertura>("atiende");
-  const [ultimo, setUltimo] = useState<string | null>(null);
+  const [prueba, setPrueba] = useState<Prueba | null>(null);
   const [guardando, setGuardando] = useState(false);
-  const [barrios, setBarrios] = useState<BarrioMapa[] | null>(null);
+  const [mapa, setMapa] = useState<{ provincias: ProvinciaMapa[]; barrios: BarrioMapa[] } | null>(null);
   const [errorMapa, setErrorMapa] = useState(false);
+  const [provinciaId, setProvinciaId] = useState<string | null>(null);
 
   useEffect(() => {
-    obtenerBarrios()
-      .then(setBarrios)
+    Promise.all([cargarProvincias(), obtenerBarrios()])
+      .then(([provincias, barrios]) => setMapa({ provincias, barrios }))
       .catch(() => setErrorMapa(true));
   }, []);
 
@@ -92,15 +89,13 @@ function EditorCobertura() {
       .then((c) => {
         setGuardada(c);
         setBorrador(c);
+        // El mapa arranca en la provincia de lo que ya marcaste.
+        setProvinciaId(c.lugares.find((l) => l.nivel !== "cp")?.provinciaId ?? null);
       })
       .catch((err) => setError(err instanceof ErrorDeApi ? err.message : "No pudimos cargar tu cobertura."));
   }, []);
 
   const porClave = useMemo(() => new Map((borrador?.lugares ?? []).map((l) => [claveDeLugar(l), l])), [borrador]);
-  const estadosBarrios = useMemo(
-    () => new Map((borrador?.lugares ?? []).filter(esBarrioDelMapa).map((l) => [l.localidadId!, l.estado] as const)),
-    [borrador],
-  );
   const cambios = useMemo(() => JSON.stringify(guardada) !== JSON.stringify(borrador), [guardada, borrador]);
 
   // Con cambios sin guardar, el navegador pregunta antes de salir.
@@ -125,36 +120,13 @@ function EditorCobertura() {
   const cambiar = (cambio: Partial<Cobertura>) => setBorrador((actual) => (actual ? { ...actual, ...cambio } : actual));
   const conLugares = (lugares: Lugar[]) => cambiar({ lugares });
 
-  const tocarBarrio = (id: string, nombre: string) => {
-    const clave = `localidad:${id}`;
-    const actual = porClave.get(clave);
-    const resto = borrador.lugares.filter((l) => claveDeLugar(l) !== clave);
-    conLugares(
-      actual?.estado === pincel
-        ? resto
-        : [...resto, { nivel: "localidad", provinciaId: CABA, localidadId: id, cp: null, estado: pincel, etiqueta: `${nombre} (Ciudad Autónoma de Buenos Aires)` }],
-    );
-    setUltimo(clave);
-  };
-
-  const marcarTodos = () => {
-    const resto = borrador.lugares.filter((l) => !esBarrioDelMapa(l));
-    const barrios: Lugar[] = BARRIOS_CABA.map((b) => ({
-      nivel: "localidad",
-      provinciaId: CABA,
-      localidadId: b.id,
-      cp: null,
-      estado: pincel,
-      etiqueta: `${b.nombre} (Ciudad Autónoma de Buenos Aires)`,
-    }));
-    conLugares([...resto, ...barrios]);
-  };
-
   const elegirLugar = (u: Ubicacion) => {
     const lugar: Lugar = { nivel: u.nivel, provinciaId: u.provinciaId, localidadId: u.localidadId, cp: u.cp, estado: pincel, etiqueta: u.etiqueta };
     const clave = claveDeLugar(lugar);
     conLugares([...borrador.lugares.filter((l) => claveDeLugar(l) !== clave), lugar]);
-    setUltimo(clave);
+    setPrueba({ nombre: u.etiqueta.replace(/\s*\(.*\)$/, ""), claves: [clave] });
+    // Así se ve en el mapa y en el detalle de su provincia.
+    setProvinciaId(u.provinciaId);
   };
 
   const guardar = () => {
@@ -173,17 +145,19 @@ function EditorCobertura() {
       .finally(() => setGuardando(false));
   };
 
-  const fueraDelMapa = borrador.lugares.filter((l) => !esBarrioDelMapa(l));
+  // Las provincias enteras y los CP no tienen un lugar propio en el detalle del mapa: van como etiquetas.
+  const fueraDelMapa = borrador.lugares.filter((l) => l.nivel !== "localidad");
   const cuenta = { atiende: 0, proximamente: 0, no_llega: 0 };
   for (const l of borrador.lugares) cuenta[l.estado] += 1;
-  const sinMarcarEnMapa = BARRIOS_CABA.length - estadosBarrios.size;
+  const provinciasMarcadas = new Set(borrador.lugares.map((l) => l.provinciaId)).size;
 
-  const lugarDePrueba = ultimo ? porClave.get(ultimo) : undefined;
-  const nombreDePrueba = lugarDePrueba
-    ? lugarDePrueba.etiqueta.replace(/\s*\(.*\)$/, "")
-    : ultimo
-      ? (BARRIOS_CABA.find((b) => `localidad:${b.id}` === ultimo)?.nombre ?? "tu zona")
-      : "Palermo";
+  const estadosDePrueba = prueba ? prueba.claves.map((c) => porClave.get(c)?.estado ?? null) : [];
+  const estadoDePrueba: EstadoCobertura | null = prueba
+    ? estadosDePrueba.every((e) => e === estadosDePrueba[0])
+      ? (estadosDePrueba[0] ?? null)
+      : null
+    : "atiende";
+  const nombreDePrueba = prueba?.nombre ?? "Palermo";
 
   return (
     <main className="flex-1 bg-page p-5 pb-28 md:pb-8">
@@ -232,40 +206,34 @@ function EditorCobertura() {
           <section aria-labelledby="t-mapa" className="flex min-w-0 flex-[999_1_520px] flex-col gap-4 rounded-lg border border-line bg-card p-5 md:p-6">
             <div className="flex flex-col gap-0.5">
               <h2 id="t-mapa" className="text-[14px] font-bold text-ink-secondary">
-                2. Marcá en el mapa de la Ciudad
+                2. Marcá en el mapa
               </h2>
-              <p className="text-[13px] text-ink-secondary">Barrios enteros, una zona que dibujás o un radio desde tu base.</p>
+              <p className="text-[13px] text-ink-secondary">
+                Elegí la provincia y marcá partidos, localidades o barrios enteros, una zona que dibujás o un radio desde tu base.
+              </p>
             </div>
-            {barrios ? (
+            {mapa ? (
               <EditorMapa
-                barrios={barrios}
-                estados={estadosBarrios}
+                provincias={mapa.provincias}
+                barrios={mapa.barrios}
+                provinciaId={provinciaId}
+                lugares={borrador.lugares}
                 zonas={borrador.zonas}
                 pincel={pincel}
-                onTocarBarrio={tocarBarrio}
+                onProvincia={setProvinciaId}
+                onLugares={conLugares}
                 onZonas={(zonas) => cambiar({ zonas })}
+                onPrueba={setPrueba}
               />
             ) : (
               <p role={errorMapa ? "alert" : undefined} className="grid min-h-60 place-items-center rounded-md bg-sunken px-4 text-center text-[14px] text-ink-secondary">
                 {errorMapa ? "No pudimos cargar el mapa. Recargá la página para intentar de nuevo." : "Cargando el mapa…"}
               </p>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[12px] text-ink-secondary">Barrios: Buenos Aires Data (GCBA). Norte arriba.</p>
-              <div className="flex gap-2">
-                <Button variant="secondary" size="sm" onClick={marcarTodos}>
-                  Marcar todos
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => conLugares(fueraDelMapa)}>
-                  Desmarcar todos
-                </Button>
-              </div>
-            </div>
-
             <div className="flex flex-col gap-3 border-t border-line pt-4">
               <BuscadorLugares marcados={new Set(porClave.keys())} onElegir={elegirLugar} />
               {fueraDelMapa.length > 0 && (
-                <ul aria-label="Lugares fuera del mapa" className="flex flex-wrap gap-2">
+                <ul aria-label="Provincias enteras y códigos postales" className="flex flex-wrap gap-2">
                   {fueraDelMapa.map((l) => {
                     const clave = claveDeLugar(l);
                     return (
@@ -329,7 +297,11 @@ function EditorCobertura() {
                 ))}
               </dl>
               <p className="text-[13px] text-ink-secondary">
-                {sinMarcarEnMapa === 1 ? "1 barrio de la Ciudad sin marcar." : `${sinMarcarEnMapa} barrios de la Ciudad sin marcar.`}
+                {provinciasMarcadas === 0
+                  ? "Todavía no marcaste ningún lugar."
+                  : provinciasMarcadas === 1
+                    ? "Lugares marcados en 1 provincia."
+                    : `Lugares marcados en ${provinciasMarcadas} provincias.`}
                 {borrador.zonas.length > 0 &&
                   (borrador.zonas.length === 1 ? " 1 zona o radio." : ` ${borrador.zonas.length} zonas y radios.`)}
               </p>
@@ -372,7 +344,7 @@ function EditorCobertura() {
                   ¿Llegan a {nombreDePrueba}?
                 </p>
                 <p className="max-w-[85%] self-start rounded-[12px_12px_12px_4px] bg-card px-3 py-2 text-[14px] leading-snug text-ink shadow-sm">
-                  {respuestaDe(nombreDePrueba, lugarDePrueba?.estado ?? (ultimo ? null : "atiende"), borrador.sinMarcar, borrador.proximamenteDesde)}
+                  {respuestaDe(nombreDePrueba, estadoDePrueba, borrador.sinMarcar, borrador.proximamenteDesde)}
                 </p>
               </div>
               <p className="text-[12px] text-ink-secondary">Es un ejemplo: tu asistente lo dice con sus palabras.</p>

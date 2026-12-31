@@ -1,15 +1,14 @@
 /**
- * Ubica una dirección de la Ciudad (calle y altura, o una esquina) con la API
- * de direcciones de Georef (datos.gob.ar). Sólo sale la dirección, con la
- * provincia fija en la Ciudad: nunca el teléfono ni el nombre del cliente.
- * No se guarda ni se registra la dirección (ver /privacidad).
+ * Ubica una dirección (calle y altura, o una esquina) con la API de
+ * direcciones de Georef (datos.gob.ar). Sólo sale la dirección y, si se sabe,
+ * el id de la provincia: nunca el teléfono ni el nombre del cliente. No se
+ * guarda ni se registra la dirección (ver /privacidad).
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../../config/env.js';
 import type { Punto } from './zonas.js';
 
-const CABA = '02';
 const ESPERA_MS = 4_000;
 export const LARGO_MAX_DIRECCION = 120;
 /** Dos resultados más lejos que esto son lugares distintos. */
@@ -59,12 +58,12 @@ export class GeorefDirecciones {
   constructor(private readonly config: ConfigService<Env, true>) {}
 
   /** Nunca tira: una falla de red o de Georef es `error`. */
-  async ubicar(texto: string, distancia: (a: Punto, b: Punto) => number): Promise<Geocodificacion> {
+  async ubicar(texto: string, provinciaId: string | null, distancia: (a: Punto, b: Punto) => number): Promise<Geocodificacion> {
     const direccion = limpiarDireccion(texto);
     if (direccion.length < 3) return { estado: 'no_encontrada' };
     const url = new URL(`${this.config.get('GEOREF_API_URL', { infer: true })}/direcciones`);
     url.searchParams.set('direccion', direccion);
-    url.searchParams.set('provincia', CABA);
+    if (provinciaId) url.searchParams.set('provincia', provinciaId);
     url.searchParams.set('max', '5');
     url.searchParams.set('campos', 'nomenclatura,ubicacion.lat,ubicacion.lon');
     try {

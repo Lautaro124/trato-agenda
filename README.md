@@ -80,6 +80,7 @@ Hay dos archivos, ninguno versionado:
 | `POSTGRES_DB` | Nombre de la base. Por defecto `trato`. |
 | `NEXT_PUBLIC_API_URL` | Origen desde el que **el browser** ve la API. Por defecto `http://localhost:4000`. Se inlinea en el bundle durante el build, no es una variable de runtime. |
 | `NEXT_PUBLIC_SENTRY_DSN` | Opcional. DSN del proyecto de Sentry de la web. Vacío (el default) = sin Sentry. También se inlinea en el build. |
+| `NEXT_PUBLIC_MAPA_PMTILES_URL` | Opcional. URL del archivo PMTiles con las calles del mapa de cobertura, alojado en un bucket propio con CORS y `Range`. Vacío (el default) = el mapa muestra sólo los contornos. Se inlinea en el build. Ver [cobertura](docs/cobertura.md). |
 
 Las tres primeras arman a la vez las credenciales del servicio `db` y la
 `DATABASE_URL` que recibe la API, así que no pueden desincronizarse.

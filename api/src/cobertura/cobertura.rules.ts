@@ -6,10 +6,14 @@
  * (CP > localidad > provincia), un destino parcial alcanza sólo si todo lo
  * que hay adentro recibe la misma respuesta y los homónimos piden provincia.
  *
- * Adentro de la Ciudad, además, el dueño puede dibujar zonas o poner radios
- * desde un punto (geo/zonas.ts). Una zona gana sobre el barrio donde está, y
- * si un barrio tiene una zona con otra respuesta, el barrio solo no alcanza:
- * se pide la calle y la altura, que la API ubica con Georef.
+ * Un partido se marca entero marcando sus localidades, y el cliente puede
+ * nombrarlo («¿llegan a Tres de Febrero?»): si todas sus localidades tienen la
+ * misma respuesta, ésa es; si no, se pide la localidad.
+ *
+ * En todo el país, además, el dueño puede dibujar zonas o poner radios desde
+ * un punto (geo/zonas.ts). Una zona gana sobre el lugar donde está, y si un
+ * lugar tiene una zona con otra respuesta, el lugar solo no alcanza: se pide
+ * la calle y la altura, que la API ubica con Georef.
  *
  * Copiado en web/src/lib/cobertura.ts (tipos y topes): mantener los dos iguales.
  */
@@ -24,15 +28,20 @@ import {
   type ResolucionEnvio,
   type ZonaRegla,
 } from '../envios/envios.rules.js';
-import { provinciaPorIdOrNull } from '../envios/geo/catalogo.js';
+import { interpretarLocalidad, interpretarProvincia, localidadPorIdOrNull, provinciaPorIdOrNull } from '../envios/geo/catalogo.js';
+import { partidosConNombre, type Partido } from './geo/partidos.js';
 import {
   MAX_ZONAS,
   areaMetros,
   barrioDePunto,
   barrioGeoPorId,
+  cajaDeDepartamentoDeLocalidad,
+  cajaDeProvincia,
   dentroDeZona,
   validarForma,
   zonaTocaBarrio,
+  zonaTocaCaja,
+  type Caja,
   type FormaZona,
   type Punto,
 } from './geo/zonas.js';
@@ -76,7 +85,7 @@ export type ZonaCoberturaRegla = {
   base: string | null;
 };
 
-/** Valida las zonas que manda el panel: forma adentro de la Ciudad, nombre y estado. */
+/** Valida las zonas que manda el panel: forma adentro del país, nombre y estado. */
 export function validarZonas(
   zonas: readonly ZonaCoberturaRegla[],
 ): { ok: true; zonas: ZonaCoberturaRegla[] } | { ok: false; problema: string } {
@@ -208,8 +217,9 @@ function zonasDe(lugares: readonly LugarRegla[]): ZonaRegla[] {
  * marcado sigue lo que eligió el dueño (derivar o "no llego").
  *
  * Con `punto` (la dirección del cliente ya ubicada) manda la zona más chica
- * que lo contiene y, si no cae en ninguna, el barrio donde está. Sin punto,
- * un lugar de la Ciudad que toca una zona con otra respuesta pide la dirección.
+ * que lo contiene y, si no cae en ninguna, el barrio de la Ciudad donde está
+ * o el lugar que dijo el cliente. Sin punto, un lugar que toca una zona con
+ * otra respuesta pide la dirección.
  */
 export function resolverCobertura(
   config: ConfigCobertura | null,
@@ -219,14 +229,25 @@ export function resolverCobertura(
   punto: Punto | null = null,
 ): ResolucionCobertura {
   const cfg = config ?? CONFIG_POR_DEFECTO;
-  if (punto) return resolverPunto(cfg, lugares, consulta, zonas, punto);
-  const porLugar = resolverLugares(cfg, lugares, consulta);
-  if (zonas.length === 0 || porLugar.destino.provinciaId !== CABA) return porLugar;
-  if (!['atiende', 'proximamente', 'no_llega', 'sin_marcar'].includes(porLugar.estado)) return porLugar;
-  const barrio = barrioGeoPorId(porLugar.destino.localidadId);
-  const distinta = zonas.some((z) => z.estado !== porLugar.estado && (!barrio || zonaTocaBarrio(z.forma, barrio)));
-  if (!distinta) return porLugar;
-  return { ...porLugar, estado: 'falta_dato', faltante: 'direccion', desde: null, siguienteAccion: 'pedir_dato' };
+  const porLugar = resolverLugarOPartido(cfg, lugares, consulta);
+  if (punto) return resolverPunto(cfg, lugares, consulta, zonas, punto, porLugar.resolucion);
+  const r = porLugar.resolucion;
+  if (zonas.length === 0) return r;
+  if (!['atiende', 'proximamente', 'no_llega', 'sin_marcar'].includes(r.estado)) return r;
+  const distinta = zonas.some((z) => z.estado !== r.estado && zonaTocaLugar(z.forma, r.destino, porLugar.cajaPartido));
+  if (!distinta) return r;
+  return { ...r, estado: 'falta_dato', faltante: 'direccion', desde: null, siguienteAccion: 'pedir_dato' };
+}
+
+/** Si la zona puede tener una parte en el lugar: el contorno del barrio en la Ciudad, la caja del partido o la provincia afuera. */
+function zonaTocaLugar(forma: FormaZona, destino: DestinoNormalizado, cajaPartido: Caja | null): boolean {
+  if (destino.provinciaId === CABA) {
+    const barrio = barrioGeoPorId(destino.localidadId);
+    if (barrio) return zonaTocaBarrio(forma, barrio);
+  }
+  const caja = cajaPartido ?? cajaDeDepartamentoDeLocalidad(destino.localidadId) ?? cajaDeProvincia(destino.provinciaId);
+  // Sin lugar conocido, cualquier zona con otra respuesta puede ser la del cliente.
+  return caja ? zonaTocaCaja(forma, caja) : true;
 }
 
 function resolverPunto(
@@ -235,6 +256,7 @@ function resolverPunto(
   consulta: ConsultaCobertura,
   zonas: readonly ZonaCoberturaRegla[],
   punto: Punto,
+  porLugar: ResolucionCobertura,
 ): ResolucionCobertura {
   const barrio = barrioDePunto(punto);
   const zona = zonas
@@ -244,7 +266,9 @@ function resolverPunto(
   if (zona) {
     return {
       estado: zona.estado,
-      destino: { provinciaId: CABA, provincia: ciudad, localidadId: barrio?.id ?? null, localidad: barrio?.nombre ?? null, cp: null },
+      destino: barrio
+        ? { provinciaId: CABA, provincia: ciudad, localidadId: barrio.id, localidad: barrio.nombre, cp: null }
+        : porLugar.destino,
       faltante: null,
       candidatos: [],
       detalle: null,
@@ -252,12 +276,76 @@ function resolverPunto(
       siguienteAccion: 'informar',
     };
   }
-  // Fuera de las zonas responde el barrio donde cae la dirección, no el que dijo el cliente.
-  return resolverLugares(cfg, lugares, {
-    provincia: ciudad,
-    ...(barrio ? { localidad: barrio.nombre } : {}),
-    ...(consulta.codigoPostal ? { codigoPostal: consulta.codigoPostal } : {}),
-  });
+  // Fuera de las zonas, en la Ciudad responde el barrio donde cae la dirección (no el que dijo el cliente).
+  if (barrio) {
+    return resolverLugares(cfg, lugares, {
+      provincia: ciudad,
+      localidad: barrio.nombre,
+      ...(consulta.codigoPostal ? { codigoPostal: consulta.codigoPostal } : {}),
+    });
+  }
+  // En el resto del país no hay contornos de localidades: responde el lugar que dijo el cliente.
+  return porLugar;
+}
+
+/** El estado marcado de una localidad: el suyo o el de su provincia. Los CP no entran (ver resolverPartido). */
+function estadoDeLocalidad(lugares: readonly LugarRegla[], provinciaId: string, localidadId: string): EstadoCobertura | null {
+  return (
+    lugares.find((l) => l.nivel === 'localidad' && l.localidadId === localidadId)?.estado ??
+    lugares.find((l) => l.nivel === 'provincia' && l.provinciaId === provinciaId)?.estado ??
+    null
+  );
+}
+
+/**
+ * El cliente nombró algo que no es una localidad: si es un partido (uno solo
+ * con ese nombre) y todas sus localidades tienen la misma respuesta, ésa es.
+ * Con respuestas distintas se pide la localidad. Si la provincia tiene CPs
+ * marcados no se arriesga: sigue el resolvedor común.
+ */
+function resolverLugarOPartido(
+  cfg: ConfigCobertura,
+  lugares: readonly LugarRegla[],
+  consulta: ConsultaCobertura,
+): { resolucion: ResolucionCobertura; cajaPartido: Caja | null } {
+  const directa = { resolucion: resolverLugares(cfg, lugares, consulta), cajaPartido: null };
+  const texto = consulta.localidad?.trim();
+  if (!texto) return directa;
+  const provincias = consulta.provincia ? interpretarProvincia(consulta.provincia).exactas.map((p) => p.id) : undefined;
+  if (provincias && provincias.length === 0) return directa;
+  const localidad = interpretarLocalidad(texto, provincias);
+  if (localidad.exactas.length > 0 || localidad.enOtraProvincia.length > 0) return directa;
+  const encontrados = partidosConNombre(texto, provincias);
+  if (encontrados.length !== 1) return directa;
+  const partido = encontrados[0];
+  if (lugares.some((l) => l.nivel === 'cp' && l.provinciaId === partido.provinciaId)) return directa;
+  return { resolucion: resolverPartido(cfg, lugares, partido), cajaPartido: cajaDeDepartamentoDeLocalidad(partido.localidadIds[0]) };
+}
+
+function resolverPartido(cfg: ConfigCobertura, lugares: readonly LugarRegla[], partido: Partido): ResolucionCobertura {
+  const destino: DestinoNormalizado = {
+    provinciaId: partido.provinciaId,
+    provincia: provinciaPorIdOrNull(partido.provinciaId)?.nombre ?? null,
+    localidadId: null,
+    localidad: partido.nombre,
+    cp: null,
+  };
+  const base = { destino, faltante: null, candidatos: [], detalle: null, desde: null };
+  const estados = partido.localidadIds.map((id) => estadoDeLocalidad(lugares, partido.provinciaId, id));
+  if (estados.some((e) => e !== estados[0])) {
+    const candidatos = partido.localidadIds
+      .slice(0, 8)
+      .map((id) => localidadPorIdOrNull(id)?.nombre)
+      .filter((n): n is string => Boolean(n));
+    return { ...base, estado: 'falta_dato', faltante: 'localidad', candidatos, siguienteAccion: 'pedir_dato' };
+  }
+  const estado = estados[0];
+  if (estado === null) {
+    return cfg.sinMarcar === 'no_llega'
+      ? { ...base, estado: 'no_llega', siguienteAccion: 'informar' }
+      : { ...base, estado: 'sin_marcar', siguienteAccion: 'derivar' };
+  }
+  return { ...base, estado, desde: estado === 'proximamente' ? cfg.proximamenteDesde : null, siguienteAccion: 'informar' };
 }
 
 function resolverLugares(cfg: ConfigCobertura, lugares: readonly LugarRegla[], consulta: ConsultaCobertura): ResolucionCobertura {

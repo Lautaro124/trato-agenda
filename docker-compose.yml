@@ -62,6 +62,7 @@ services:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
         NEXT_PUBLIC_SENTRY_ENVIRONMENT: local
+        NEXT_PUBLIC_MAPA_PMTILES_URL: ${NEXT_PUBLIC_MAPA_PMTILES_URL:-}
     environment:
       # El browser habla con la API por el puerto publicado en el host, no por
       # el nombre del servicio: "api" no resuelve fuera de la red de compose.
@@ -69,6 +70,8 @@ services:
       # Vacío (el default) = sin Sentry en local.
       NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
       NEXT_PUBLIC_SENTRY_ENVIRONMENT: local
+      # El mapa con calles de /cobertura (un .pmtiles); vacío = sólo los contornos.
+      NEXT_PUBLIC_MAPA_PMTILES_URL: ${NEXT_PUBLIC_MAPA_PMTILES_URL:-}
       NEXT_TELEMETRY_DISABLED: "1"
       # En Windows el bind mount no propaga eventos de archivos: sin polling,
       # next dev no regenera el CSS de Tailwind y el layout se rompe.

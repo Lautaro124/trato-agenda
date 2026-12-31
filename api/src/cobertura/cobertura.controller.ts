@@ -178,9 +178,15 @@ export class CoberturaController {
     return this.cobertura.barrios();
   }
 
-  /** Ubica una dirección o una esquina de la Ciudad (la base de un radio, un punto de una zona). */
+  /** Ubica una dirección o una esquina (la base de un radio, un punto de una zona), en la provincia elegida si viene. */
   @Get('direcciones')
-  direcciones(@CurrentUser() user: User, @Query('q') q: unknown): Promise<DireccionEncontrada[]> {
-    return this.cobertura.direcciones(user.id, typeof q === 'string' ? q : '');
+  async direcciones(@CurrentUser() user: User, @Query('q') q: unknown, @Query('provincia') provincia: unknown): Promise<DireccionEncontrada[]> {
+    const provinciaId = typeof provincia === 'string' && /^\d{2}$/.test(provincia) ? provincia : null;
+    try {
+      return await this.cobertura.direcciones(user.id, typeof q === 'string' ? q : '', provinciaId);
+    } catch (error) {
+      if (error instanceof CoberturaInvalidaError) throw new BadRequestException(error.message);
+      throw error;
+    }
   }
 }

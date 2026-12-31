@@ -18,6 +18,9 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # imagen de producción queda apuntando al fallback http://localhost:4000.
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# El mapa con calles de /cobertura (un .pmtiles en un bucket); vacío = sólo los contornos.
+ARG NEXT_PUBLIC_MAPA_PMTILES_URL=
+ENV NEXT_PUBLIC_MAPA_PMTILES_URL=$NEXT_PUBLIC_MAPA_PMTILES_URL
 # Sentry: el DSN se inlinea igual que la URL de la API (vacío = sin Sentry). El
 # token sólo sirve para subir los source maps durante el build; vive en este
 # stage y no llega a la imagen de producción.

@@ -35,6 +35,13 @@ describe('zonas', () => {
     expect(distanciaMetros(CABILDO_2000, SANTA_FE_Y_SCALABRINI)).toBeGreaterThan(4000);
   });
 
+  it('mide con la latitud de la zona: un grado de longitud en Ushuaia es más corto', () => {
+    const enLaCiudad = distanciaMetros([-58, -34.6], [-59, -34.6]);
+    const enUshuaia = distanciaMetros([-68, -54.8], [-69, -54.8]);
+    expect(enLaCiudad).toBeGreaterThan(91_000);
+    expect(enUshuaia).toBeLessThan(65_000);
+  });
+
   it('sabe qué barrios toca una zona', () => {
     expect(zonaTocaBarrio(radio, barrioGeoPorId(BELGRANO)!)).toBe(true);
     expect(zonaTocaBarrio(radio, barrioGeoPorId(PALERMO)!)).toBe(false);
@@ -52,9 +59,10 @@ describe('zonas', () => {
     expect(zonaTocaBarrio(cuadrado, barrioGeoPorId(BELGRANO)!)).toBe(false);
   });
 
-  it('valida que la forma esté en la Ciudad y con sus topes', () => {
-    expect(validarForma({ tipo: 'radio', centro: [-60, -31], radioMetros: 1000 })).toBeTypeOf('string');
-    expect(validarForma({ tipo: 'radio', centro: CABILDO_2000, radioMetros: 50_000 })).toBeTypeOf('string');
+  it('valida que la forma esté en el país y con sus topes', () => {
+    expect(validarForma({ tipo: 'radio', centro: [-60, -31], radioMetros: 1000 })).toMatchObject({ radioMetros: 1000 });
+    expect(validarForma({ tipo: 'radio', centro: [-47, -15], radioMetros: 1000 })).toBeTypeOf('string');
+    expect(validarForma({ tipo: 'radio', centro: CABILDO_2000, radioMetros: 60_000 })).toBeTypeOf('string');
     expect(validarForma({ tipo: 'radio', centro: CABILDO_2000, radioMetros: 1500 })).toMatchObject({ radioMetros: 1500 });
     expect(validarForma({ tipo: 'poligono', puntos: [CABILDO_2000, OBELISCO] })).toBeTypeOf('string');
     expect(validarForma({ tipo: 'poligono', puntos: [CABILDO_2000, OBELISCO, [Number.NaN, -34.6]] })).toBeTypeOf('string');
