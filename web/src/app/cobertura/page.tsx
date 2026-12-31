@@ -124,7 +124,9 @@ function EditorCobertura() {
     const lugar: Lugar = { nivel: u.nivel, provinciaId: u.provinciaId, localidadId: u.localidadId, cp: u.cp, estado: pincel, etiqueta: u.etiqueta };
     const clave = claveDeLugar(lugar);
     conLugares([...borrador.lugares.filter((l) => claveDeLugar(l) !== clave), lugar]);
-    setPrueba({ nombre: u.etiqueta.replace(/\s*\(.*\)$/, ""), claves: [clave] });
+    // «Caseros (Tres de Febrero)» → «Caseros»: sin regex, para no recorrer la etiqueta de más.
+    const parentesis = u.etiqueta.endsWith(")") ? u.etiqueta.lastIndexOf(" (") : -1;
+    setPrueba({ nombre: parentesis > 0 ? u.etiqueta.slice(0, parentesis).trimEnd() : u.etiqueta, claves: [clave] });
     // Así se ve en el mapa y en el detalle de su provincia.
     setProvinciaId(u.provinciaId);
   };

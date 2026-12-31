@@ -108,7 +108,7 @@ export function EditorMapa({
   }, [provinciaId]);
 
   const marcas = useMemo(() => marcasDe(lugares), [lugares]);
-  const datos = detalle && detalle.id === provinciaId ? detalle.datos : null;
+  const datos = detalle?.id === provinciaId ? detalle.datos : null;
 
   // Lo que se ve y se marca de la provincia: barrios en la Ciudad, partidos y localidades en el resto.
   const { areas, localidades, grupos, nombres } = useMemo(() => {
@@ -367,7 +367,7 @@ export function EditorMapa({
             })}
           </select>
         </label>
-        <div role="group" aria-label="Cómo marcar" className="inline-flex flex-wrap gap-1 rounded-md border border-line bg-sunken p-1">
+        <fieldset aria-label="Cómo marcar" className="m-0 inline-flex min-w-0 flex-wrap gap-1 rounded-md border border-line bg-sunken p-1">
           {modos.map((m) => (
             <button
               key={m.valor}
@@ -383,7 +383,7 @@ export function EditorMapa({
               {m.titulo}
             </button>
           ))}
-        </div>
+        </fieldset>
       </div>
 
       <div aria-live="polite" className="flex flex-col gap-2.5">

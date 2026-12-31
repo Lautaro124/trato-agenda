@@ -49,7 +49,7 @@ function idDe(valor: ConId | undefined): string | null {
 
 export function limpiarDireccion(texto: string): string {
   return texto
-    .replace(/[\p{Cc}]/gu, ' ')
+    .replace(/\p{Cc}/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, LARGO_MAX_DIRECCION);

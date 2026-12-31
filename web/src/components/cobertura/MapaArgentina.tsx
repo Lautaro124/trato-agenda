@@ -147,7 +147,7 @@ function poligonoDeZona(z: Pick<Zona, "forma">): Punto[] {
  * lista de al lado: el mapa no es la única forma.
  */
 export function MapaArgentina(props: Props) {
-  const contenedor = useRef<HTMLDivElement>(null);
+  const contenedor = useRef<HTMLElement>(null);
   const mapa = useRef<MapaGL | null>(null);
   const ultimas = useRef(props);
   const [listo, setListo] = useState(false);
@@ -484,8 +484,10 @@ export function MapaArgentina(props: Props) {
     if (!listo || !m) return;
     const features: GeoJSON.Feature[] = [];
     if (radio) {
-      features.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [circuloDe(radio.centro, radio.radioMetros) as [number, number][]] }, properties: {} });
-      features.push({ type: "Feature", geometry: { type: "Point", coordinates: [...radio.centro] }, properties: { primero: true } });
+      features.push(
+        { type: "Feature", geometry: { type: "Polygon", coordinates: [circuloDe(radio.centro, radio.radioMetros) as [number, number][]] }, properties: {} },
+        { type: "Feature", geometry: { type: "Point", coordinates: [...radio.centro] }, properties: { primero: true } },
+      );
     } else if (dibujo.length > 0) {
       const anillo = dibujo.map((p) => [...p]);
       features.push(
@@ -533,15 +535,15 @@ export function MapaArgentina(props: Props) {
 
   if (falla) {
     return (
-      <p role="status" className="grid min-h-40 place-items-center rounded-md bg-sunken px-4 text-center text-[14px] text-ink-secondary">
+      <output className="grid min-h-40 place-items-center rounded-md bg-sunken px-4 text-center text-[14px] text-ink-secondary">
         Tu navegador no puede mostrar el mapa. Podés marcar igual con la lista de lugares.
-      </p>
+      </output>
     );
   }
 
   return (
     <div className="relative overflow-hidden rounded-md border border-line">
-      <div ref={contenedor} role="region" aria-label="Mapa de cobertura" className="h-[540px] w-full bg-sunken max-md:h-[420px]" />
+      <section ref={contenedor} aria-label="Mapa de cobertura" className="h-[540px] w-full bg-sunken max-md:h-[420px]" />
       {!listo && <p className="absolute inset-0 grid place-items-center text-[14px] text-ink-secondary">Cargando el mapa…</p>}
       {encima && (
         <p aria-hidden className="pointer-events-none absolute top-2 left-2 rounded-sm bg-card/95 px-2.5 py-1 text-[13px] font-semibold text-ink shadow-sm">

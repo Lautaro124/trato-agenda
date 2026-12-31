@@ -399,7 +399,7 @@ function resolverUbicacion(
 
 function grupoDeUbicacion(u: UbicacionDeDireccion): Omit<Grupo, 'faltante'> | null {
   const censal = localidadPorIdOrNull(u.localidadCensalId);
-  if (censal && censal.provinciaId === u.provinciaId) {
+  if (censal?.provinciaId === u.provinciaId) {
     const adentro = localidadesDentroDe(censal.id);
     return {
       nombre: censal.nombre,
@@ -410,7 +410,7 @@ function grupoDeUbicacion(u: UbicacionDeDireccion): Omit<Grupo, 'faltante'> | nu
     };
   }
   const partido = partidoPorId(u.departamentoId);
-  if (partido && partido.provinciaId === u.provinciaId) {
+  if (partido?.provinciaId === u.provinciaId) {
     return { nombre: partido.nombre, provinciaId: partido.provinciaId, localidadId: null, localidadIds: partido.localidadIds, opciones: nombresDe(partido.localidadIds) };
   }
   return null;
@@ -463,7 +463,7 @@ function resolverLugarOPartido(
   const texto = consulta.localidad?.trim();
   if (!texto) return directa();
   const provincias = consulta.provincia ? interpretarProvincia(consulta.provincia).exactas.map((p) => p.id) : undefined;
-  if (provincias && provincias.length === 0) return directa();
+  if (provincias?.length === 0) return directa();
 
   let oficial: { variante: string; exactas: Localidad[]; enOtraProvincia: boolean } | null = null;
   for (const variante of variantesDeNombre(texto)) {
@@ -688,7 +688,7 @@ function resolverGrupo(cfg: ConfigCobertura, lugares: readonly LugarRegla[], gru
  */
 export function separarLugarDeDireccion(consulta: ConsultaCobertura): ConsultaCobertura {
   const direccion = consulta.direccion?.trim();
-  if (!direccion || !direccion.includes(',')) return consulta;
+  if (!direccion?.includes(',')) return consulta;
   const [calle, ...partes] = direccion.split(',').map((p) => p.trim());
   const separada: ConsultaCobertura = { ...consulta };
   const quedan = [calle];
