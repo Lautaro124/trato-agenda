@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { BuscadorLugares } from "@/components/cobertura/BuscadorLugares";
 import { ESTADOS, IconoEstado, TONO } from "@/components/cobertura/estados";
-import { MapaBarrios } from "@/components/cobertura/MapaBarrios";
+import { EditorMapa } from "@/components/cobertura/EditorMapa";
 import { useAvisos } from "@/components/ui/Avisos";
 import { Button } from "@/components/ui/Button";
 import { tiene } from "@/lib/asistentes";
@@ -16,8 +16,10 @@ import {
   LARGO_MAX_PROXIMAMENTE,
   claveDeLugar,
   guardarCobertura,
+  obtenerBarrios,
   obtenerCobertura,
   type AccionSinMarcar,
+  type BarrioMapa,
   type Cobertura,
   type EstadoCobertura,
   type Lugar,
@@ -76,6 +78,14 @@ function EditorCobertura() {
   const [pincel, setPincel] = useState<EstadoCobertura>("atiende");
   const [ultimo, setUltimo] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const [barrios, setBarrios] = useState<BarrioMapa[] | null>(null);
+  const [errorMapa, setErrorMapa] = useState(false);
+
+  useEffect(() => {
+    obtenerBarrios()
+      .then(setBarrios)
+      .catch(() => setErrorMapa(true));
+  }, []);
 
   useEffect(() => {
     obtenerCobertura()
@@ -148,6 +158,10 @@ function EditorCobertura() {
   };
 
   const guardar = () => {
+    if (borrador.zonas.some((z) => !z.nombre.trim())) {
+      avisar("Ponele un nombre a cada zona antes de guardar.", "error");
+      return;
+    }
     setGuardando(true);
     guardarCobertura(borrador)
       .then((c) => {
@@ -218,13 +232,26 @@ function EditorCobertura() {
           <section aria-labelledby="t-mapa" className="flex min-w-0 flex-[999_1_520px] flex-col gap-4 rounded-lg border border-line bg-card p-5 md:p-6">
             <div className="flex flex-col gap-0.5">
               <h2 id="t-mapa" className="text-[14px] font-bold text-ink-secondary">
-                2. Tocá los barrios de la Ciudad
+                2. Marcá en el mapa de la Ciudad
               </h2>
-              <p className="text-[13px] text-ink-secondary">Cada toque lo marca con lo que elegiste arriba. Tocalo de nuevo para desmarcarlo.</p>
+              <p className="text-[13px] text-ink-secondary">Barrios enteros, una zona que dibujás o un radio desde tu base.</p>
             </div>
-            <MapaBarrios estados={estadosBarrios} onTocar={tocarBarrio} />
+            {barrios ? (
+              <EditorMapa
+                barrios={barrios}
+                estados={estadosBarrios}
+                zonas={borrador.zonas}
+                pincel={pincel}
+                onTocarBarrio={tocarBarrio}
+                onZonas={(zonas) => cambiar({ zonas })}
+              />
+            ) : (
+              <p role={errorMapa ? "alert" : undefined} className="grid min-h-60 place-items-center rounded-md bg-sunken px-4 text-center text-[14px] text-ink-secondary">
+                {errorMapa ? "No pudimos cargar el mapa. Recargá la página para intentar de nuevo." : "Cargando el mapa…"}
+              </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[12px] text-ink-secondary">Esquema por barrio, no a escala. Norte arriba.</p>
+              <p className="text-[12px] text-ink-secondary">Barrios: Buenos Aires Data (GCBA). Norte arriba.</p>
               <div className="flex gap-2">
                 <Button variant="secondary" size="sm" onClick={marcarTodos}>
                   Marcar todos
@@ -303,6 +330,8 @@ function EditorCobertura() {
               </dl>
               <p className="text-[13px] text-ink-secondary">
                 {sinMarcarEnMapa === 1 ? "1 barrio de la Ciudad sin marcar." : `${sinMarcarEnMapa} barrios de la Ciudad sin marcar.`}
+                {borrador.zonas.length > 0 &&
+                  (borrador.zonas.length === 1 ? " 1 zona o radio." : ` ${borrador.zonas.length} zonas y radios.`)}
               </p>
             </section>
 

@@ -16,6 +16,7 @@ import {
 } from '../../comercio/recomendaciones.rules.js';
 import { LARGOS_PREGUNTA } from '../../comercio/preguntas-pedido.rules.js';
 import { LARGO_MAX_MENSAJE } from '../../seguimientos/seguimiento.rules.js';
+import { LARGO_MAX_DIRECCION } from '../../cobertura/geo/georef-direcciones.js';
 
 export const esquemaBuscarProductos = z.object({
   consulta: z
@@ -304,6 +305,14 @@ export const esquemaConsultarCobertura = z.object({
     .optional()
     .describe('La localidad, ciudad o barrio que dijo el cliente, tal cual ("Palermo", "Villa María"). Sólo si lo dijo.'),
   codigoPostal: esquemaConsultarEnvio.shape.codigoPostal,
+  direccion: z
+    .string()
+    .max(LARGO_MAX_DIRECCION)
+    .optional()
+    .describe(
+      'Calle y altura, o una esquina, donde el cliente necesita el servicio, tal cual la dijo ("Av. Cabildo 2000", ' +
+        '"Santa Fe y Scalabrini Ortiz"). Sólo si la dijo o si consultar_cobertura te pidió la dirección.',
+    ),
 });
 
 export const ESQUEMA_COBERTURA: EsquemaHerramienta = {
@@ -312,7 +321,7 @@ export const ESQUEMA_COBERTURA: EsquemaHerramienta = {
     'Devuelve si el negocio presta sus servicios en un lugar, con la cobertura que cargó el dueño: atiende, ' +
     'próximamente o no llega. Usala SIEMPRE que el cliente pregunte si llegan, trabajan o atienden en su zona, o ' +
     'antes de agendar o vender un servicio a domicilio si dijo dónde, con lo que te dijo de la ubicación ' +
-    '(provincia, localidad o barrio y/o código postal). Si dice que falta un dato, preguntáselo y volvé a ' +
+    '(provincia, localidad o barrio, código postal y, si la dijo, la dirección). Si dice que falta un dato, preguntáselo y volvé a ' +
     'llamarla. Nunca afirmes ni niegues la cobertura vos.',
   schema: esquemaConsultarCobertura,
 };

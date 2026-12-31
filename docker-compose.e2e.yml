@@ -90,6 +90,8 @@ services:
       MERCADOLIBRE_CLIENT_ID: e2e-ml-app
       MERCADOLIBRE_CLIENT_SECRET: e2e-ml-secret
       IMPORTACION_HOSTS_DE_PRUEBA: importacion-stub
+      # Georef falso (en el mismo stub): las direcciones de la cobertura no salen a internet.
+      GEOREF_API_URL: http://importacion-stub:4030/georef
       # Sin Linear: api/.env puede traer la API key real, y los specs de
       # sugerencias crearían issues de verdad en cada corrida. Vacías, las
       # sugerencias se guardan en la base del stack y quedan pendientes.

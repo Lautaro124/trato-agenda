@@ -118,6 +118,7 @@ model User {
   zonasEnvio            ZonaEnvio[]
   configCobertura       ConfiguracionCobertura?
   lugaresCobertura      LugarCobertura[]
+  zonasCobertura        ZonaCobertura[]
   consultasEnvio        ConsultaEnvioSinResolver[]
   anuncios              Anuncio[]
   mensajesRecibidos     MensajeRecibido[]
@@ -1492,6 +1493,31 @@ model LugarCobertura {
   createdAt DateTime @default(now())
 
   @@unique([userId, clave])
+}
+
+/// Una zona que una cuenta de servicios dibujó en el mapa de la Ciudad, o un
+/// radio desde un punto. Gana sobre el barrio donde está (cobertura.rules.ts).
+model ZonaCobertura {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  nombre      String
+  /// "atiende" | "proximamente" | "no_llega"
+  estado      String
+  /// "poligono" | "radio"
+  tipo        String
+  /// Polígono: [[lon, lat], …]. Null en un radio.
+  puntos      Json?
+  centroLon   Float?
+  centroLat   Float?
+  radioMetros Int?
+  /// La dirección de la base de un radio, si el dueño la escribió.
+  base        String?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 /// Un anuncio de Meta (Click-to-WhatsApp) desde el que escribieron clientes

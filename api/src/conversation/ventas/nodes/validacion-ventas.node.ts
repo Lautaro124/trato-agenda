@@ -327,7 +327,7 @@ export function validarLlamadaVentas(
 
   if (llamada.nombre === HERRAMIENTA_COBERTURA) {
     const ubicacion: Record<string, string> = {};
-    for (const campo of ['provincia', 'localidad', 'codigoPostal'] as const) {
+    for (const campo of ['provincia', 'localidad', 'codigoPostal', 'direccion'] as const) {
       const valor = typeof args[campo] === 'string' ? args[campo].trim() : '';
       if (valor) ubicacion[campo] = valor;
     }

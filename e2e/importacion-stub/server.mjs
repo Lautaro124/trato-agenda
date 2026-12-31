@@ -91,6 +91,13 @@ function pagina(dato) {
 <script type="application/ld+json">${JSON.stringify(dato)}</script></head><body><h1>Tienda de prueba</h1></body></html>`;
 }
 
+/** Las direcciones que conoce el Georef falso: una en Belgrano y una en Palermo. */
+const DIRECCIONES = {
+  'cabildo 2000': { nomenclatura: 'AV CABILDO 2000, Comuna 13, Ciudad Autónoma de Buenos Aires', ubicacion: { lat: -34.56299, lon: -58.45587 } },
+  'libertador 6000': { nomenclatura: 'AV DEL LIBERTADOR 6000, Comuna 13, Ciudad Autónoma de Buenos Aires', ubicacion: { lat: -34.5615, lon: -58.4395 } },
+  'santa fe 3800': { nomenclatura: 'AV SANTA FE 3800, Comuna 14, Ciudad Autónoma de Buenos Aires', ubicacion: { lat: -34.58515, lon: -58.41595 } },
+};
+
 const servidor = http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://localhost:${PUERTO}`);
   const ruta = url.pathname;
@@ -116,6 +123,13 @@ const servidor = http.createServer((req, res) => {
     return responder(res, 200, ids.map((id) => (id === ITEM_ML.id ? { code: 200, body: ITEM_ML } : { code: 404, body: {} })));
   }
   if (ruta === '/ml/sites/MLA/search') return responder(res, 200, { results: [{ id: ITEM_ML.id }], paging: { total: 1 } });
+
+  // --- Georef (direcciones de la cobertura) ---
+  if (ruta === '/georef/direcciones') {
+    const pedida = (url.searchParams.get('direccion') ?? '').toLowerCase();
+    const encontrada = Object.entries(DIRECCIONES).find(([clave]) => pedida.includes(clave));
+    return responder(res, 200, { cantidad: encontrada ? 1 : 0, direcciones: encontrada ? [encontrada[1]] : [] });
+  }
 
   return responder(res, 404, { message: `Ruta desconocida: ${req.method} ${ruta}` });
 });

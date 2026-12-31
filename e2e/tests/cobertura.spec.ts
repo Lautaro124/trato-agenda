@@ -7,6 +7,14 @@ async function elegirPincel(page: Page, nombre: RegExp) {
   await page.locator('label').filter({ has: page.getByRole('radio', { name: nombre }) }).click();
 }
 
+/**
+ * Un barrio del mapa es un botón con la forma del barrio: se lo activa con el
+ * teclado, porque el centro de un barrio con forma de "L" puede caer en otro.
+ */
+async function tocarBarrio(page: Page, nombre: string) {
+  await page.getByRole('button', { name: nombre }).press('Enter');
+}
+
 test.describe('cobertura de servicios', () => {
   test('el dueño marca barrios, los guarda y el asistente responde con lo marcado', async ({ page, context, usuarioDev }) => {
     expect(usuarioDev.email).toBeTruthy();
@@ -18,17 +26,17 @@ test.describe('cobertura de servicios', () => {
     await expect(page.getByRole('button', { name: 'Guardar cambios' }).first()).toBeDisabled();
 
     // Con «Atiendo acá» (el pincel por defecto) cada toque marca el barrio; un segundo toque lo desmarca.
-    await page.getByRole('button', { name: 'Palermo: sin marcar' }).click();
-    await page.getByRole('button', { name: 'Belgrano: sin marcar' }).click();
-    await page.getByRole('button', { name: 'Belgrano: atendés' }).click();
+    await tocarBarrio(page, 'Palermo: sin marcar');
+    await tocarBarrio(page, 'Belgrano: sin marcar');
+    await tocarBarrio(page, 'Belgrano: atendés');
     await expect(page.getByRole('button', { name: 'Belgrano: sin marcar' })).toBeVisible();
 
     await elegirPincel(page, /^Próximamente/);
-    await page.getByRole('button', { name: 'Caballito: sin marcar' }).click();
+    await tocarBarrio(page, 'Caballito: sin marcar');
     await page.getByLabel('Desde cuándo (opcional)').fill('marzo');
 
     await elegirPincel(page, /^No llego/);
-    await page.getByRole('button', { name: 'Villa Lugano: sin marcar' }).click();
+    await tocarBarrio(page, 'Villa Lugano: sin marcar');
 
     await page.getByRole('button', { name: 'Guardar cambios' }).filter({ visible: true }).click();
     await expect(page.getByText('Guardamos tu cobertura.')).toBeVisible();
@@ -50,9 +58,9 @@ test.describe('cobertura de servicios', () => {
     await crearAgenteVentasPorApi(context.request, { rubro: 'servicios' });
 
     await page.goto('/cobertura');
-    await expect(page.getByText('Deslizá el mapa para ver los barrios del este.')).toBeVisible();
-    // Puerto Madero está al este, fuera de la pantalla: el clic lo trae a la vista.
-    await page.getByRole('button', { name: 'Puerto Madero: sin marcar' }).click();
+    // El mapa entra entero en la pantalla y se acerca con los botones.
+    await expect(page.getByRole('button', { name: 'Acercar' })).toBeVisible();
+    await tocarBarrio(page, 'Puerto Madero: sin marcar');
 
     const barra = page.getByText('Cambios sin guardar', { exact: true }).locator('..');
     await barra.getByRole('button', { name: 'Guardar cambios' }).click();
@@ -61,6 +69,36 @@ test.describe('cobertura de servicios', () => {
 
     await page.reload();
     await expect(page.getByRole('button', { name: 'Puerto Madero: atendés' })).toBeAttached();
+  });
+
+  test('el dueño fija un radio desde su base y el asistente pide la dirección en ese barrio', async ({ page, context, usuarioDev }) => {
+    expect(usuarioDev.email).toBeTruthy();
+    await crearAgenteVentasPorApi(context.request, { rubro: 'servicios' });
+
+    await page.goto('/cobertura');
+    await tocarBarrio(page, 'Belgrano: sin marcar');
+
+    // Un radio «No llego» de 1 km alrededor de Av. Cabildo 2000: el resto de Belgrano sigue atendido.
+    await elegirPincel(page, /^No llego/);
+    await page.getByRole('button', { name: 'Radio desde un punto' }).click();
+    await expect(page.getByText('Paso 1 de 2.')).toBeVisible();
+    await page.getByLabel('Dirección de tu base').fill('Av. Cabildo 2000');
+    await page.getByRole('button', { name: 'Ubicar' }).click();
+    await expect(page.getByText('Paso 2 de 2.')).toBeVisible();
+    await page.getByRole('button', { name: '1 km' }).click();
+    await page.getByRole('button', { name: 'Listo, dejarlo fijo' }).click();
+    await expect(page.getByText('Radio de 1 km desde Av. Cabildo 2000')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Radio desde un punto' })).toHaveAttribute('aria-pressed', 'false');
+
+    await page.getByRole('button', { name: 'Guardar cambios' }).filter({ visible: true }).click();
+    await expect(page.getByText('Guardamos tu cobertura.')).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('Radio de 1 km desde Av. Cabildo 2000')).toBeVisible();
+
+    // Con el barrio solo no alcanza: pide la dirección. Con la dirección, manda el radio.
+    expect((await hablarConAgente(context.request, '¿Llegan a Belgrano?')).reply).toContain('la respuesta depende de la cuadra');
+    expect((await hablarConAgente(context.request, '¿Llegan a Cabildo 2000?')).reply).toContain('no presta servicios en Belgrano');
+    expect((await hablarConAgente(context.request, '¿Llegan a Libertador 6000?')).reply).toContain('presta servicios en Belgrano');
   });
 
   test('una cuenta que vende productos no ve la cobertura', async ({ page, context, usuarioDev }) => {

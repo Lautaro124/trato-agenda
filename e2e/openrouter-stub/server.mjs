@@ -254,7 +254,7 @@ function conversarVentas(body, res, { mensajes, sistema, indiceUsuario, ultimoUs
       return responder(res, 200, completion(body.model, { content: `Estos son los descuentos que tenemos:\n${lineas.join('\n')}` }));
     }
     // consultar_cobertura: repite la primera oración del resultado (sí, todavía no o no, con el lugar y el "desde").
-    if (/^(Sí: el negocio presta|Todavía no: el negocio planea|No: el negocio no presta)/.test(resultado)) {
+    if (/^(Sí: el negocio presta|Todavía no: el negocio planea|No: el negocio no presta|En .+ la respuesta depende de la cuadra)/.test(resultado)) {
       return responder(res, 200, completion(body.model, { content: `Te cuento: ${resultado.split(/\.\s/)[0]}.` }));
     }
     // consultar_envio: repite la primera modalidad tal cual (con sus montos) o pregunta lo que falta.
@@ -310,7 +310,9 @@ function conversarVentas(body, res, { mensajes, sistema, indiceUsuario, ultimoUs
   // Cobertura de servicios: "¿llegan a <lugar>?" consulta el lugar que sigue a "a".
   if (!esCompra && /\b(llegan|trabajan|atienden)\b/.test(ultimoUsuario) && tieneTool('consultar_cobertura')) {
     const lugar = textoDe(mensajes[indiceUsuario]).match(/\ba ([^?¿!.,]+)/i)?.[1]?.trim();
-    return responder(res, 200, llamadaATool(body.model, 'consultar_cobertura', { localidad: lugar ?? textoDe(mensajes[indiceUsuario]) }));
+    // Con altura ("Cabildo 2000") es una dirección: la ubica la API con Georef.
+    const args = lugar && /\d{2,5}/.test(lugar) ? { direccion: lugar } : { localidad: lugar ?? textoDe(mensajes[indiceUsuario]) };
+    return responder(res, 200, llamadaATool(body.model, 'consultar_cobertura', args));
   }
   if (!esCompra && (ultimoUsuario.includes('envio') || ultimoUsuario.includes('envian'))) {
     // Con el módulo de envíos (LAU-102) consulta las tarifas: el CP si lo dijo, si no lo que sigue a "a".

@@ -126,6 +126,8 @@ describe('validateEnv', () => {
       /IMPORTACION_HOSTS_DE_PRUEBA/,
     );
     expect(validateEnv({ ...BASE, NODE_ENV: 'production' }).MERCADOLIBRE_API_URL).toBe('https://api.mercadolibre.com');
+    expect(validateEnv({ ...BASE, NODE_ENV: 'production' }).GEOREF_API_URL).toBe('https://apis.datos.gob.ar/georef/api');
+    expect(() => validateEnv({ ...BASE, NODE_ENV: 'production', GEOREF_API_URL: 'http://georef.test' })).toThrow('GEOREF_API_URL');
     expect(() => validateEnv({ ...BASE, NODE_ENV: 'production', MERCADOLIBRE_API_URL: 'http://ml.test' })).toThrow(
       /MERCADOLIBRE_API_URL/,
     );

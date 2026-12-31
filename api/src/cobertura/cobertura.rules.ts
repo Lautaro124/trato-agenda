@@ -6,6 +6,11 @@
  * (CP > localidad > provincia), un destino parcial alcanza sólo si todo lo
  * que hay adentro recibe la misma respuesta y los homónimos piden provincia.
  *
+ * Adentro de la Ciudad, además, el dueño puede dibujar zonas o poner radios
+ * desde un punto (geo/zonas.ts). Una zona gana sobre el barrio donde está, y
+ * si un barrio tiene una zona con otra respuesta, el barrio solo no alcanza:
+ * se pide la calle y la altura, que la API ubica con Georef.
+ *
  * Copiado en web/src/lib/cobertura.ts (tipos y topes): mantener los dos iguales.
  */
 import {
@@ -19,6 +24,18 @@ import {
   type ResolucionEnvio,
   type ZonaRegla,
 } from '../envios/envios.rules.js';
+import { provinciaPorIdOrNull } from '../envios/geo/catalogo.js';
+import {
+  MAX_ZONAS,
+  areaMetros,
+  barrioDePunto,
+  barrioGeoPorId,
+  dentroDeZona,
+  validarForma,
+  zonaTocaBarrio,
+  type FormaZona,
+  type Punto,
+} from './geo/zonas.js';
 
 export const ESTADOS_COBERTURA = ['atiende', 'proximamente', 'no_llega'] as const;
 export type EstadoCobertura = (typeof ESTADOS_COBERTURA)[number];
@@ -30,6 +47,9 @@ export type AccionSinMarcar = (typeof ACCIONES_SIN_MARCAR)[number];
 
 export const MAX_LUGARES = 2_000;
 export const LARGO_MAX_PROXIMAMENTE = 40;
+export const LARGO_MAX_NOMBRE_ZONA = 40;
+export const LARGO_MAX_BASE = 120;
+export const CABA = '02';
 
 export type LugarRegla = {
   nivel: NivelCobertura;
@@ -47,6 +67,35 @@ export type ConfigCobertura = {
 export const CONFIG_POR_DEFECTO: ConfigCobertura = { sinMarcar: 'derivar', proximamenteDesde: null };
 
 export type LugarNormalizado = LugarRegla & { clave: string };
+
+/** Una zona dibujada o un radio, con su respuesta. `base` es la dirección que escribió el dueño para un radio. */
+export type ZonaCoberturaRegla = {
+  nombre: string;
+  estado: EstadoCobertura;
+  forma: FormaZona;
+  base: string | null;
+};
+
+/** Valida las zonas que manda el panel: forma adentro de la Ciudad, nombre y estado. */
+export function validarZonas(
+  zonas: readonly ZonaCoberturaRegla[],
+): { ok: true; zonas: ZonaCoberturaRegla[] } | { ok: false; problema: string } {
+  if (zonas.length > MAX_ZONAS) return { ok: false, problema: `Podés tener hasta ${MAX_ZONAS} zonas y radios.` };
+  const limpias: ZonaCoberturaRegla[] = [];
+  for (const zona of zonas) {
+    if (!ESTADOS_COBERTURA.includes(zona.estado)) return { ok: false, problema: 'Hay una zona con un estado desconocido.' };
+    const nombre = zona.nombre?.replace(/\s+/g, ' ').trim() ?? '';
+    if (!nombre) return { ok: false, problema: 'Cada zona necesita un nombre.' };
+    if (nombre.length > LARGO_MAX_NOMBRE_ZONA) {
+      return { ok: false, problema: `El nombre de una zona puede tener hasta ${LARGO_MAX_NOMBRE_ZONA} caracteres.` };
+    }
+    const forma = validarForma(zona.forma);
+    if (typeof forma === 'string') return { ok: false, problema: `«${nombre}»: ${forma}` };
+    const base = forma.tipo === 'radio' ? zona.base?.replace(/\s+/g, ' ').trim().slice(0, LARGO_MAX_BASE) || null : null;
+    limpias.push({ nombre, estado: zona.estado, forma, base });
+  }
+  return { ok: true, zonas: limpias };
+}
 
 /**
  * Valida y normaliza lo que manda el panel. Un lugar repetido es un error:
@@ -95,7 +144,10 @@ export function etiquetaDeLugar(lugar: Pick<LugarRegla, 'nivel' | 'provinciaId' 
 
 // ---------------------------------------------------------------- resolución
 
-export type ConsultaCobertura = Pick<ConsultaEnvio, 'provincia' | 'localidad' | 'codigoPostal'>;
+export type ConsultaCobertura = Pick<ConsultaEnvio, 'provincia' | 'localidad' | 'codigoPostal'> & {
+  /** Calle y altura o una esquina: sólo se ubica si la cuenta tiene zonas. */
+  direccion?: string;
+};
 
 export type EstadoResolucionCobertura =
   | EstadoCobertura
@@ -109,7 +161,7 @@ export type ResolucionCobertura = {
   estado: EstadoResolucionCobertura;
   destino: DestinoNormalizado;
   /** Con falta_dato: qué preguntarle al cliente. */
-  faltante: ResolucionEnvio['faltante'];
+  faltante: ResolucionEnvio['faltante'] | 'direccion';
   /** Lugares para elegir o que tienen respuestas distintas. */
   candidatos: string[];
   detalle: string | null;
@@ -154,13 +206,61 @@ function zonasDe(lugares: readonly LugarRegla[]): ZonaRegla[] {
  * Si el negocio presta servicios en el lugar que dijo el cliente. Nunca
  * elige un lugar dudoso: si el dato no alcanza dice cuál falta, y lo no
  * marcado sigue lo que eligió el dueño (derivar o "no llego").
+ *
+ * Con `punto` (la dirección del cliente ya ubicada) manda la zona más chica
+ * que lo contiene y, si no cae en ninguna, el barrio donde está. Sin punto,
+ * un lugar de la Ciudad que toca una zona con otra respuesta pide la dirección.
  */
 export function resolverCobertura(
   config: ConfigCobertura | null,
   lugares: readonly LugarRegla[],
   consulta: ConsultaCobertura,
+  zonas: readonly ZonaCoberturaRegla[] = [],
+  punto: Punto | null = null,
 ): ResolucionCobertura {
   const cfg = config ?? CONFIG_POR_DEFECTO;
+  if (punto) return resolverPunto(cfg, lugares, consulta, zonas, punto);
+  const porLugar = resolverLugares(cfg, lugares, consulta);
+  if (zonas.length === 0 || porLugar.destino.provinciaId !== CABA) return porLugar;
+  if (!['atiende', 'proximamente', 'no_llega', 'sin_marcar'].includes(porLugar.estado)) return porLugar;
+  const barrio = barrioGeoPorId(porLugar.destino.localidadId);
+  const distinta = zonas.some((z) => z.estado !== porLugar.estado && (!barrio || zonaTocaBarrio(z.forma, barrio)));
+  if (!distinta) return porLugar;
+  return { ...porLugar, estado: 'falta_dato', faltante: 'direccion', desde: null, siguienteAccion: 'pedir_dato' };
+}
+
+function resolverPunto(
+  cfg: ConfigCobertura,
+  lugares: readonly LugarRegla[],
+  consulta: ConsultaCobertura,
+  zonas: readonly ZonaCoberturaRegla[],
+  punto: Punto,
+): ResolucionCobertura {
+  const barrio = barrioDePunto(punto);
+  const zona = zonas
+    .filter((z) => dentroDeZona(punto, z.forma))
+    .sort((a, b) => areaMetros(a.forma) - areaMetros(b.forma))[0];
+  const ciudad = provinciaPorIdOrNull(CABA)?.nombre ?? 'Ciudad Autónoma de Buenos Aires';
+  if (zona) {
+    return {
+      estado: zona.estado,
+      destino: { provinciaId: CABA, provincia: ciudad, localidadId: barrio?.id ?? null, localidad: barrio?.nombre ?? null, cp: null },
+      faltante: null,
+      candidatos: [],
+      detalle: null,
+      desde: zona.estado === 'proximamente' ? cfg.proximamenteDesde : null,
+      siguienteAccion: 'informar',
+    };
+  }
+  // Fuera de las zonas responde el barrio donde cae la dirección, no el que dijo el cliente.
+  return resolverLugares(cfg, lugares, {
+    provincia: ciudad,
+    ...(barrio ? { localidad: barrio.nombre } : {}),
+    ...(consulta.codigoPostal ? { codigoPostal: consulta.codigoPostal } : {}),
+  });
+}
+
+function resolverLugares(cfg: ConfigCobertura, lugares: readonly LugarRegla[], consulta: ConsultaCobertura): ResolucionCobertura {
   const envio = resolverEnvio({ activo: true, pais: 'AR', moneda: 'ARS', sinTarifa: 'derivar' }, zonasDe(lugares), consulta, {
     retiroEnLocal: false,
   });
@@ -227,6 +327,12 @@ export function formatearResolucionCobertura(r: ResolucionCobertura): string {
     case 'sin_marcar':
       return `El negocio no cargó si atiende en ${lugar}: no lo afirmes ni lo niegues. Pasáselo al equipo con derivar_consulta.`;
     case 'falta_dato': {
+      if (r.faltante === 'direccion') {
+        return (
+          `En ${lugar} la respuesta depende de la cuadra: preguntale al cliente la calle y la altura (o la esquina) ` +
+          'donde necesita el servicio y volvé a llamar consultar_cobertura con la dirección.'
+        );
+      }
       const dato = r.faltante === 'codigo_postal' ? 'el código postal' : r.faltante === 'provincia' ? 'la provincia' : 'la localidad o el barrio';
       return `Falta un dato para saberlo: preguntale al cliente ${dato} y volvé a llamar consultar_cobertura.${opciones}`;
     }
