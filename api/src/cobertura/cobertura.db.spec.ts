@@ -17,7 +17,10 @@ const georef = {
   llamadas: 0,
   async ubicar() {
     georef.llamadas++;
-    return { estado: 'encontrada' as const, direccion: { nomenclatura: 'AV CABILDO 2000', punto: CABILDO_2000 } };
+    return {
+      estado: 'encontrada' as const,
+      direccion: { nomenclatura: 'AV CABILDO 2000', punto: CABILDO_2000, provinciaId: '02', departamentoId: '02091', localidadCensalId: '02000010' },
+    };
   },
 };
 
@@ -91,12 +94,12 @@ describe.skipIf(!hayBaseDePrueba)('cobertura (Postgres real)', () => {
     expect((await cobertura.obtener(dueno.id)).lugares).toHaveLength(1);
   });
 
-  it('guarda zonas y radios, y ubica la dirección sólo si hay zonas', async () => {
+  it('guarda zonas y radios, y ubica la dirección del cliente aunque no haya zonas', async () => {
     const barrio = { nivel: 'localidad', provinciaId: '02', localidadId: '0209101001', cp: null, estado: 'atiende' } as const;
     await cobertura.guardar(dueno.id, derivar, [barrio], []);
     georef.llamadas = 0;
-    expect((await cobertura.resolver(dueno.id, { localidad: 'Belgrano', direccion: 'Av. Cabildo 2000' })).estado).toBe('atiende');
-    expect(georef.llamadas).toBe(0);
+    expect((await cobertura.resolver(dueno.id, { direccion: 'Av. Cabildo 2000' })).estado).toBe('atiende');
+    expect(georef.llamadas).toBe(1);
 
     await cobertura.guardar(dueno.id, derivar, [barrio], [
       { nombre: 'Radio', estado: 'no_llega', forma: { tipo: 'radio', centro: [-58.45587, -34.56299], radioMetros: 500 }, base: 'Cabildo 2000' },
@@ -109,7 +112,7 @@ describe.skipIf(!hayBaseDePrueba)('cobertura (Postgres real)', () => {
     ]);
     expect((await cobertura.resolver(dueno.id, { localidad: 'Belgrano' })).faltante).toBe('direccion');
     expect((await cobertura.resolver(dueno.id, { localidad: 'Belgrano', direccion: 'Av. Cabildo 2000' })).estado).toBe('no_llega');
-    expect(georef.llamadas).toBe(1);
+    expect(georef.llamadas).toBe(2);
     expect((await cobertura.resolver(otroDueno.id, { localidad: 'Belgrano', direccion: 'Av. Cabildo 2000' })).estado).toBe('sin_marcar');
   });
 

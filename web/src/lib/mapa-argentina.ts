@@ -133,9 +133,15 @@ export function marcasDe(lugares: readonly Lugar[]): Marcas {
   return { provincia, localidad };
 }
 
-/** El estado con el que responde el asistente por una localidad: el suyo o, si no tiene, el de su provincia. */
+/**
+ * El estado con el que responde el asistente por una localidad: el suyo, el
+ * de la localidad censal que la contiene (Caseros, 0684001001, está en Tres de
+ * Febrero, 06840010) o el de su provincia. Igual que estadoHeredado en
+ * api/src/cobertura/cobertura.rules.ts: mantener los dos iguales.
+ */
 export function estadoDeLocalidad(m: Marcas, provinciaId: string, localidadId: string): EstadoCobertura | null {
-  return m.localidad.get(localidadId) ?? m.provincia.get(provinciaId) ?? null;
+  const censal = localidadId.length === 10 ? m.localidad.get(localidadId.slice(0, 8)) : undefined;
+  return m.localidad.get(localidadId) ?? censal ?? m.provincia.get(provinciaId) ?? null;
 }
 
 /** Junta los estados: uno si todos coinciden, «parcial» si hay distintos o algunos sin marcar, null si nada. */

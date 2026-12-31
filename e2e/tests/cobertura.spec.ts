@@ -64,6 +64,9 @@ test.describe('cobertura de servicios', () => {
     expect((await hablarConAgente(context.request, '¿Llegan a Palermo?')).reply).toContain('presta servicios en Palermo');
     expect((await hablarConAgente(context.request, '¿Trabajan a Caballito?')).reply).toContain('(desde marzo)');
     expect((await hablarConAgente(context.request, '¿Atienden a Villa Lugano?')).reply).toContain('no presta servicios en Villa Lugano');
+    // Sin zonas dibujadas, la dirección igual se ubica y responde el barrio donde cae; un nombre informal es su barrio oficial.
+    expect((await hablarConAgente(context.request, '¿Llegan a Santa Fe 3800?')).reply).toContain('presta servicios en Palermo');
+    expect((await hablarConAgente(context.request, '¿Llegan a Palermo Soho?')).reply).toContain('presta servicios en Palermo');
   });
 
   test('en el celular se marca desde la lista y se guarda desde la barra de abajo @movil', async ({ page, context, usuarioDev }) => {

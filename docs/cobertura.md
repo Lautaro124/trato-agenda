@@ -26,11 +26,29 @@ Se guarda todo junto (`PUT /cobertura`): lo que no viene deja de estar marcado.
   - **Prioridad:** gana lo más específico (CP > barrio o localidad > provincia).
   - **Destino parcial:** si la provincia no alcanza, pide la localidad o el barrio.
   - **Homónimos:** si las respuestas difieren, pide la provincia.
-- **Partidos por nombre**: si el cliente nombra algo que no es una localidad pero sí un partido («¿llegan al partido de Tres de Febrero?»), responde lo de sus localidades si todas coinciden; si no, pide la localidad. Si la provincia tiene CPs marcados, sigue el resolvedor común.
+- **Cómo nombra el cliente un lugar** (`resolverLugarOPartido`), en este orden:
+  1. **Nombre oficial** del catálogo, también con abreviaturas («Villa Gral. Mitre», «V. Devoto») o «barrio» adelante.
+  2. **Nombre alternativo** (`api/src/cobertura/geo/nombres-alternativos.ts`): tabla fija de barrios informales y nombres de siempre («Palermo Soho» → Palermo, «Once» → Balvanera, «La Boca» → Boca, «Capital Federal» → la Ciudad), partidos que se dividieron («General Sarmiento» → San Miguel, José C. Paz y Malvinas Argentinas) y nombres cortos («Bariloche»). Nunca se elige por parecido: un nombre nuevo se suma a la tabla, y un test comprueba que todos existen en el catálogo.
+     - Si abarca varios lugares («Barrio Norte» → Recoleta y Retiro), responde si coinciden. Si no, pide la dirección en la Ciudad y la localidad en el resto del país.
+  3. **Partido por nombre** («¿llegan al partido de Tres de Febrero?»): responde lo de sus localidades si todas coinciden; si no, pide la localidad.
+- **Localidades censales**: en el conurbano y otras ciudades grandes, una localidad censal de 8 dígitos (Tres de Febrero, La Plata) contiene localidades de 10 dígitos cuyo id empieza con el suyo (Caseros, Abasto).
+  - Lo marcado en la censal vale para las de adentro que no tienen marca propia; el panel muestra lo mismo (`estadoDeLocalidad` en `web/src/lib/mapa-argentina.ts`).
+  - Nombrar la censal es nombrar todo lo que contiene: si adentro hay respuestas distintas, pide la localidad.
+- **Homónimos**: sin provincia, se prefieren los lugares de las provincias donde trabaja la cuenta (las de sus lugares y la del centro de cada zona).
+  - Si el nombre oficial y uno alternativo están los dos donde trabaja la cuenta («Devoto» en Córdoba y Villa Devoto), pide la provincia.
+  - Si el nombre sólo existe donde la cuenta no marcó nada, da `ubicacion_incierta` para confirmar antes de derivar o negar: «Barrio Norte» existe en Río Negro, pero para una cuenta de la Ciudad es el de acá.
 - **Zonas y radios** (`api/src/cobertura/geo/zonas.ts`): ganan sobre el lugar donde están; con dos encima gana la más chica. Las distancias se miden en un plano centrado en la latitud de la zona.
-  - Si el cliente dice un lugar que toca una zona con otra respuesta, devuelve `falta_dato` con `faltante: 'direccion'`: el asistente pide calle y altura o una esquina y vuelve a consultar con `direccion`. En la Ciudad se usa el contorno del barrio; en el resto del país, la caja del partido de la localidad (o de la provincia), así que ante la duda pregunta de más.
-  - La dirección la ubica Georef (`/direcciones`) sólo si la cuenta tiene zonas, en la provincia del lugar que dijo el cliente (sin lugar: la Ciudad si todas las zonas están ahí, si no todo el país). Fuera de las zonas responde el barrio donde cae el punto en la Ciudad, o el lugar que dijo el cliente en el resto. Varias ubicaciones lejanas dan `ubicacion_incierta` con las opciones; si Georef no responde y la respuesta dependía de la dirección, `error` (deriva).
-  - Sólo salen la dirección y el id de la provincia (sin teléfono ni nombre); no se guarda ni se registra. `GEOREF_API_URL` la cambia sólo el stub de los e2e.
+  - Si el cliente dice un lugar que toca una zona con otra respuesta, devuelve `falta_dato` con `faltante: 'direccion'`: el asistente pide calle y altura o una esquina y vuelve a consultar con `direccion`.
+  - En la Ciudad se usa el contorno del barrio; en el resto del país, la caja del partido de la localidad (o de la provincia), así que ante la duda pregunta de más.
+- **Direcciones**: si el cliente da una dirección, la ubica siempre Georef (`/direcciones`), haya zonas o no.
+  - Lo que viene después de una coma («Av. San Martín 2500, Caseros») se separa como localidad, provincia o CP si el catálogo lo reconoce.
+  - **Dónde la busca**: en la provincia del lugar que dijo el cliente (o en la única de la cuenta), con su localidad fuera de la Ciudad. Si no la encuentra ahí, la busca en toda la provincia. Sin provincia, en todo el país, prefiriendo los resultados de las provincias de la cuenta.
+  - **Qué responde**: manda dónde cae.
+    - Una zona.
+    - En la Ciudad, el barrio por su contorno.
+    - En el resto del país, la localidad censal que da Georef con las que contiene, o su partido. Si el cliente nombró una localidad de ahí, vale la suya. Si las respuestas difieren y no la nombró, pide la localidad con las opciones.
+  - **Si falla**: varias ubicaciones lejanas o una dirección que no existe dan `ubicacion_incierta`, salvo que el lugar que dijo ya alcanzara. Si Georef no responde y la respuesta dependía de la dirección, `error` (deriva).
+  - Sólo salen la dirección, la provincia y la localidad (sin teléfono ni nombre); no se guarda ni se registra. `GEOREF_API_URL` la cambia sólo el stub de los e2e.
 - Un lugar dudoso da `ubicacion_incierta`: el asistente pide que el cliente lo confirme y nunca elige uno por similitud.
 - Lo no marcado sigue la configuración: `sin_marcar` deriva y `no_llega` lo niega.
 - La herramienta sólo se ofrece si la cuenta marcó algún lugar o alguna zona (`ContextoVentas.coberturaActiva`). Sin lugares, el asistente se comporta como antes.

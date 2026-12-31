@@ -10,9 +10,12 @@ import {
   CONFIG_POR_DEFECTO,
   ESTADOS_COBERTURA,
   NIVELES_COBERTURA,
+  busquedaDeDireccion,
+  esDefinitiva,
   etiquetaDeLugar,
   resolucionCoberturaConError,
   resolverCobertura,
+  separarLugarDeDireccion,
   validarCobertura,
   validarZonas,
   type AccionSinMarcar,
@@ -25,20 +28,19 @@ import {
   type ZonaCoberturaRegla,
 } from './cobertura.rules.js';
 import { GeorefDirecciones, type DireccionEncontrada } from './geo/georef-direcciones.js';
-import { BARRIOS_GEO, dentroDeArgentina, dentroDeLaCiudad, distanciaMetros, type FormaZona, type Punto } from './geo/zonas.js';
+import { BARRIOS_GEO, dentroDeArgentina, distanciaMetros, type FormaZona, type Punto } from './geo/zonas.js';
 
 export class CoberturaInvalidaError extends Error {}
 
 export type LugarVista = LugarRegla & { etiqueta: string };
 export type CoberturaVista = ConfigCobertura & { lugares: LugarVista[]; zonas: ZonaCoberturaRegla[] };
+/** Lo que ve el panel de una dirección: el texto y el punto. */
+export type DireccionDelPanel = Pick<DireccionEncontrada, 'nomenclatura' | 'punto'>;
 export type BarrioMapa = { id: string; nombre: string; comuna: number; anillos: Punto[][] };
 
 /** Lo que el dueño puede buscar por minuto para ubicar una base o una esquina. */
 const BUSQUEDAS_POR_MINUTO = 30;
 
-function formaEnLaCiudad(forma: FormaZona): boolean {
-  return forma.tipo === 'radio' ? dentroDeLaCiudad(forma.centro) : forma.puntos.every(dentroDeLaCiudad);
-}
 
 function configDeFila(fila: { sinMarcar: string; proximamenteDesde: string | null } | null): ConfigCobertura {
   if (!fila) return CONFIG_POR_DEFECTO;
@@ -152,13 +154,14 @@ export class CoberturaService {
   }
 
   /** Ubica la base de un radio o una esquina que escribió el dueño, en la provincia que eligió en el mapa. */
-  async direcciones(userId: string, texto: string, provinciaId: string | null): Promise<DireccionEncontrada[]> {
+  async direcciones(userId: string, texto: string, provinciaId: string | null): Promise<DireccionDelPanel[]> {
     await this.exigirServicios(userId);
     if (provinciaId && !provinciaPorIdOrNull(provinciaId)) throw new CoberturaInvalidaError('Esa provincia no existe.');
     this.limitarBusquedas(userId);
-    const geo = await this.georef.ubicar(texto, provinciaId, distanciaMetros);
-    if (geo.estado === 'encontrada') return [geo.direccion];
-    if (geo.estado === 'ambigua') return geo.opciones;
+    const geo = await this.georef.ubicar(texto, { provinciaId }, distanciaMetros);
+    const delPanel = ({ nomenclatura, punto }: DireccionEncontrada): DireccionDelPanel => ({ nomenclatura, punto });
+    if (geo.estado === 'encontrada') return [delPanel(geo.direccion)];
+    if (geo.estado === 'ambigua') return geo.opciones.map(delPanel);
     if (geo.estado === 'error') throw new HttpException('No pudimos buscar la dirección. Probá de nuevo en un rato.', HttpStatus.BAD_GATEWAY);
     return [];
   }
@@ -174,24 +177,28 @@ export class CoberturaService {
 
   /**
    * Nunca tira: si algo falla devuelve `error`, que el asistente deriva sin
-   * afirmar nada. La dirección del cliente sólo se ubica (con Georef) si la
-   * cuenta tiene zonas, en la provincia del lugar que dijo; sin lugar, en la
-   * Ciudad si todas las zonas están ahí y en todo el país si no.
+   * afirmar nada. Si el cliente dio una dirección, la ubica Georef (en la
+   * provincia del lugar que dijo, o en la de la cuenta) y manda donde cae:
+   * una zona, el barrio de la Ciudad o la localidad del resto del país.
    */
-  async resolver(userId: string, consulta: ConsultaCobertura): Promise<ResolucionCobertura> {
+  async resolver(userId: string, consultaDelCliente: ConsultaCobertura): Promise<ResolucionCobertura> {
     try {
       const [config, lugares, zonas] = await this.leer(userId);
+      const consulta = separarLugarDeDireccion(consultaDelCliente);
       const sinPunto = resolverCobertura(config, lugares, consulta, zonas);
       const direccion = consulta.direccion?.trim();
-      if (!direccion || zonas.length === 0) return sinPunto;
-      const provinciaId = sinPunto.destino.provinciaId ?? (zonas.every((z) => formaEnLaCiudad(z.forma)) ? CABA : null);
-      const geo = await this.georef.ubicar(direccion, provinciaId, distanciaMetros);
-      const dondeBuscamos = provinciaId === CABA ? 'la Ciudad' : (provinciaPorIdOrNull(provinciaId)?.nombre ?? 'el país');
+      if (!direccion) return sinPunto;
+      const busqueda = busquedaDeDireccion(consulta, sinPunto, lugares, zonas);
+      const geo = await this.georef.ubicar(direccion, busqueda, distanciaMetros);
+      const dondeBuscamos =
+        busqueda.provinciaId === CABA ? 'la Ciudad' : (provinciaPorIdOrNull(busqueda.provinciaId)?.nombre ?? 'el país');
       switch (geo.estado) {
         case 'encontrada':
           if (!dentroDeArgentina(geo.direccion.punto)) return sinPunto;
-          return resolverCobertura(config, lugares, consulta, zonas, geo.direccion.punto);
+          return resolverCobertura(config, lugares, consulta, zonas, geo.direccion.punto, geo.direccion);
         case 'ambigua':
+          // Si el lugar que dijo ya alcanzaba, no hace falta elegir entre calles iguales.
+          if (esDefinitiva(sinPunto)) return sinPunto;
           return {
             ...sinPunto,
             estado: 'ubicacion_incierta',
@@ -202,6 +209,7 @@ export class CoberturaService {
             siguienteAccion: 'confirmar_ubicacion',
           };
         case 'no_encontrada':
+          if (esDefinitiva(sinPunto)) return sinPunto;
           return {
             ...sinPunto,
             estado: 'ubicacion_incierta',
@@ -212,7 +220,7 @@ export class CoberturaService {
             siguienteAccion: 'confirmar_ubicacion',
           };
         case 'error':
-          // Si el barrio ya alcanzaba se responde igual; si dependía de la dirección, no se adivina.
+          // Si el lugar ya alcanzaba se responde igual; si dependía de la dirección, no se adivina.
           return sinPunto.faltante === 'direccion' ? resolucionCoberturaConError() : sinPunto;
       }
     } catch (error) {

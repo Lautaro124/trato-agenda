@@ -559,10 +559,11 @@ export default function PrivacidadPage() {
             </Punto>
             <Punto>
               <Fuerte>Georef (Secretaría de Innovación Pública, Argentina)</Fuerte>: si tu cuenta de
-              servicios dibujó zonas o radios en su cobertura, le mandamos la calle y la altura (o la
-              esquina) que dijo un cliente para ubicarla en el mapa, y las direcciones que escribís vos
-              para ubicar tu base. Va sólo la dirección, con la provincia si se sabe: nunca el teléfono,
-              el nombre ni la conversación, y no la guardamos.
+              servicios cargó su cobertura y un cliente le dice a tu asistente una calle y altura (o una
+              esquina), se la mandamos para saber en qué barrio o localidad queda; también las
+              direcciones que escribís vos para ubicar tu base. Va sólo la dirección, con la provincia y
+              la localidad si se saben: nunca el teléfono, el nombre ni la conversación, y no la
+              guardamos.
             </Punto>
             <Punto>
               <Fuerte>Google Workspace (Gmail)</Fuerte>: el envío de los emails de tu cuenta, sólo si

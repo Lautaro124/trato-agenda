@@ -303,7 +303,10 @@ export const esquemaConsultarCobertura = z.object({
     .string()
     .max(LARGO_MAX_UBICACION)
     .optional()
-    .describe('La localidad, ciudad o barrio que dijo el cliente, tal cual ("Palermo", "Villa María"). Sólo si lo dijo.'),
+    .describe(
+      'La localidad, ciudad, partido o barrio que dijo el cliente, tal cual, aunque sea un nombre informal o viejo ' +
+        '("Palermo Soho", "Barrio Norte", "General Sarmiento", "Villa María"). Sólo si lo dijo.',
+    ),
   codigoPostal: esquemaConsultarEnvio.shape.codigoPostal,
   direccion: z
     .string()
@@ -311,7 +314,8 @@ export const esquemaConsultarCobertura = z.object({
     .optional()
     .describe(
       'Calle y altura, o una esquina, donde el cliente necesita el servicio, tal cual la dijo ("Av. Cabildo 2000", ' +
-        '"Santa Fe y Scalabrini Ortiz"). Sólo si la dijo o si consultar_cobertura te pidió la dirección.',
+        '"Santa Fe y Scalabrini Ortiz"). Si la dijo, mandala siempre: con ella la respuesta es exacta. Sólo si la dijo ' +
+        'o si consultar_cobertura te pidió la dirección.',
     ),
 });
 

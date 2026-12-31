@@ -94,6 +94,34 @@ describe('Georef', () => {
     expect(interpretarRespuesta({ direcciones: [] }, distanciaMetros).estado).toBe('no_encontrada');
     expect(interpretarRespuesta({ direcciones: [{ ubicacion: { lat: null, lon: null } }] }, distanciaMetros).estado).toBe('no_encontrada');
   });
+
+  it('guarda dónde cae y prefiere las provincias de la cuenta', () => {
+    const cuerpo = {
+      direcciones: [
+        {
+          nomenclatura: 'CABILDO 2000, Escobar, Buenos Aires',
+          ubicacion: { lat: -34.35, lon: -58.79 },
+          provincia: { id: '06' },
+          departamento: { id: '06252' },
+          localidad_censal: { id: '06252050' },
+        },
+        {
+          nomenclatura: 'AV CABILDO 2000, Comuna 13, Ciudad Autónoma de Buenos Aires',
+          ubicacion: { lat: CABILDO_2000[1], lon: CABILDO_2000[0] },
+          provincia: { id: '02' },
+          departamento: { id: '02091' },
+          localidad_censal: { id: 'no es un id' },
+        },
+      ],
+    };
+    expect(interpretarRespuesta(cuerpo, distanciaMetros).estado).toBe('ambigua');
+    expect(interpretarRespuesta(cuerpo, distanciaMetros, ['02'])).toMatchObject({
+      estado: 'encontrada',
+      direccion: { provinciaId: '02', departamentoId: '02091', localidadCensalId: null },
+    });
+    // Si ninguna cae donde trabaja la cuenta, cuentan todas.
+    expect(interpretarRespuesta(cuerpo, distanciaMetros, ['14']).estado).toBe('ambigua');
+  });
 });
 
 describe('ZonaDto', () => {

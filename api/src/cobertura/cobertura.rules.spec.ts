@@ -1,6 +1,9 @@
+import { interpretarLocalidad } from '../envios/geo/catalogo.js';
 import {
+  busquedaDeDireccion,
   formatearResolucionCobertura,
   resolverCobertura,
+  separarLugarDeDireccion,
   validarCobertura,
   validarZonas,
   type ConfigCobertura,
@@ -202,5 +205,139 @@ describe('partidos y el resto del país', () => {
     expect(lejos.estado).toBe('atiende');
     // Un radio en Córdoba no toca la Ciudad.
     expect(resolverCobertura(derivar, [barrio(PALERMO, 'atiende')], { localidad: 'Palermo' }, [zona]).estado).toBe('atiende');
+  });
+});
+
+describe('nombres que dice la gente, homónimos y direcciones', () => {
+  const marcar = (nombre: string, provinciaId: string, estado: EstadoCobertura): LugarRegla => {
+    const [l] = interpretarLocalidad(nombre, [provinciaId]).exactas;
+    if (!l) throw new Error(`${nombre} no está en el catálogo`);
+    return { nivel: 'localidad', provinciaId, localidadId: l.id, cp: null, estado };
+  };
+  const noLlego: ConfigCobertura = { sinMarcar: 'no_llega', proximamenteDesde: null };
+
+  it('reconoce los barrios informales de la Ciudad por su barrio oficial', () => {
+    const lugares = [marcar('Palermo', CABA, 'atiende'), marcar('Boca', CABA, 'no_llega')];
+    for (const dicho of ['Palermo Soho', 'Palermo Hollywood', 'Las Cañitas', 'barrio de Palermo']) {
+      const r = resolverCobertura(derivar, lugares, { localidad: dicho });
+      expect([dicho, r.estado, r.destino.localidad]).toEqual([dicho, 'atiende', 'Palermo']);
+    }
+    expect(resolverCobertura(derivar, lugares, { localidad: 'La Boca' }).estado).toBe('no_llega');
+    expect(resolverCobertura(derivar, [marcar('Villa General Mitre', CABA, 'atiende')], { localidad: 'Villa Gral. Mitre' }).estado).toBe('atiende');
+  });
+
+  it('un nombre que abarca varios barrios responde si coinciden y, si no, pide la dirección', () => {
+    const iguales = [marcar('Recoleta', CABA, 'atiende'), marcar('Retiro', CABA, 'atiende')];
+    expect(resolverCobertura(derivar, iguales, { localidad: 'Barrio Norte' })).toMatchObject({ estado: 'atiende', destino: { localidad: 'Barrio Norte' } });
+    const distintos = resolverCobertura(derivar, [marcar('Recoleta', CABA, 'atiende')], { localidad: 'Barrio Norte' });
+    expect(distintos).toMatchObject({ estado: 'falta_dato', faltante: 'direccion' });
+    // Con la dirección ubicada manda el barrio donde cae.
+    const santaFe2500: Punto = [-58.4015, -34.5958];
+    expect(resolverCobertura(derivar, [marcar('Recoleta', CABA, 'atiende')], { localidad: 'Barrio Norte' }, [], santaFe2500).estado).toBe('atiende');
+  });
+
+  it('«Capital Federal» es la Ciudad entera', () => {
+    const r = resolverCobertura(derivar, [provincia(CABA, 'atiende')], { localidad: 'Capital Federal' });
+    expect(r).toMatchObject({ estado: 'atiende', destino: { provinciaId: CABA } });
+  });
+
+  it('no toma un homónimo de otra provincia en vez del barrio de la Ciudad', () => {
+    // Barrio Norte también existe en Río Negro: para una cuenta de la Ciudad es el de acá, aunque lo no marcado sea «no llego».
+    const lugares = [marcar('Recoleta', CABA, 'atiende'), marcar('Retiro', CABA, 'atiende')];
+    expect(resolverCobertura(noLlego, lugares, { localidad: 'Barrio Norte' }).estado).toBe('atiende');
+    expect(resolverCobertura(noLlego, lugares, { localidad: 'Barrio Norte', provincia: 'Río Negro' })).toMatchObject({
+      estado: 'no_llega',
+      destino: { provincia: 'Río Negro' },
+    });
+    // Si la cuenta también trabaja en Córdoba, «Devoto» puede ser de los dos lados: pregunta.
+    const enDos = [marcar('Palermo', CABA, 'atiende'), provincia(CORDOBA, 'atiende')];
+    const devoto = resolverCobertura(derivar, enDos, { localidad: 'Devoto' });
+    expect(devoto).toMatchObject({ estado: 'falta_dato', faltante: 'provincia' });
+    expect(devoto.candidatos.join(' ')).toContain('Villa Devoto');
+  });
+
+  it('prefiere las provincias de la cuenta y confirma un lugar que sólo existe lejos', () => {
+    const lugares = [marcar('Caseros', BUENOS_AIRES, 'atiende')];
+    expect(resolverCobertura(derivar, lugares, { localidad: 'Caseros' })).toMatchObject({ estado: 'atiende', destino: { provincia: 'Buenos Aires' } });
+    // Villa Carlos Paz está sólo en Córdoba, donde la cuenta no marcó nada: no la niega sin confirmar.
+    const lejos = resolverCobertura(noLlego, lugares, { localidad: 'Villa Carlos Paz' });
+    expect(lejos.estado).toBe('ubicacion_incierta');
+    expect(lejos.candidatos[0]).toContain('Córdoba');
+    expect(resolverCobertura(noLlego, lugares, { localidad: 'Carlos Paz', provincia: 'Córdoba' }).estado).toBe('no_llega');
+    // Villa María está en Córdoba y en Buenos Aires: vale la de la provincia de la cuenta.
+    expect(resolverCobertura(noLlego, lugares, { localidad: 'Villa María' }).destino.provincia).toBe('Buenos Aires');
+  });
+
+  it('una censal es su partido entero y sus localidades heredan lo marcado en ella', () => {
+    const censal = [marcar('Tres de Febrero', BUENOS_AIRES, 'atiende')];
+    expect(resolverCobertura(derivar, censal, { localidad: 'Caseros', provincia: 'Buenos Aires' }).estado).toBe('atiende');
+    expect(resolverCobertura(derivar, censal, { localidad: 'Tres de Febrero' }).estado).toBe('atiende');
+    // Una localidad marcada distinto gana adentro y hace que el partido pida la localidad.
+    const conExcepcion = [...censal, marcar('Caseros', BUENOS_AIRES, 'no_llega')];
+    expect(resolverCobertura(derivar, conExcepcion, { localidad: 'Caseros', provincia: 'Buenos Aires' }).estado).toBe('no_llega');
+    expect(resolverCobertura(derivar, conExcepcion, { localidad: 'Tres de Febrero' })).toMatchObject({ estado: 'falta_dato', faltante: 'localidad' });
+    expect(resolverCobertura(derivar, conExcepcion, { localidad: '3 de Febrero' }).candidatos).toContain('Caseros');
+  });
+
+  it('reconoce los partidos que se dividieron', () => {
+    // Las censales de San Miguel, José C. Paz y Malvinas Argentinas (hay otra Malvinas Argentinas en Almirante Brown).
+    const lugares = ['06760010', '06412010', '06515010'].map((localidadId) => ({ ...provincia(BUENOS_AIRES, 'atiende'), nivel: 'localidad' as const, localidadId }));
+    expect(resolverCobertura(derivar, lugares, { localidad: 'General Sarmiento' }).estado).toBe('atiende');
+    const enParte = resolverCobertura(derivar, lugares.slice(0, 1), { localidad: 'Gral. Sarmiento' });
+    expect(enParte).toMatchObject({ estado: 'falta_dato', faltante: 'localidad' });
+  });
+
+  it('separa la localidad, la provincia y el CP que vienen dentro de la dirección', () => {
+    expect(separarLugarDeDireccion({ direccion: 'Av. San Martín 2500, Caseros' })).toEqual({ direccion: 'Av. San Martín 2500', localidad: 'Caseros' });
+    expect(separarLugarDeDireccion({ direccion: 'Honduras 5000, Palermo Soho, CABA' })).toEqual({
+      direccion: 'Honduras 5000',
+      localidad: 'Palermo Soho',
+      provincia: 'CABA',
+    });
+    expect(separarLugarDeDireccion({ direccion: 'Belgrano 300, Córdoba' })).toEqual({ direccion: 'Belgrano 300', provincia: 'Córdoba', localidad: 'Córdoba' });
+    expect(separarLugarDeDireccion({ direccion: 'Corrientes 1500, Buenos Aires, Argentina' })).toEqual({ direccion: 'Corrientes 1500' });
+    expect(separarLugarDeDireccion({ direccion: 'Cabildo 2000, C1428' })).toEqual({ direccion: 'Cabildo 2000', codigoPostal: 'C1428' });
+    // Lo que no reconoce queda en la dirección, y lo que ya dijo el cliente no se pisa.
+    expect(separarLugarDeDireccion({ direccion: 'Cabildo 2000, 3° B' })).toEqual({ direccion: 'Cabildo 2000, 3° B' });
+    expect(separarLugarDeDireccion({ direccion: 'San Martín 100, Caseros', localidad: 'Palermo' })).toEqual({
+      direccion: 'San Martín 100, Caseros',
+      localidad: 'Palermo',
+    });
+  });
+
+  it('fuera de la Ciudad, una dirección ubicada responde por la localidad donde cae', () => {
+    const lugares = [marcar('Caseros', BUENOS_AIRES, 'atiende'), marcar('Ciudadela', BUENOS_AIRES, 'no_llega'), marcar('Rosario', '82', 'no_llega')];
+    const enTresDeFebrero = { provinciaId: BUENOS_AIRES, departamentoId: '06840', localidadCensalId: '06840010' };
+    const punto: Punto = [-58.5617, -34.6007];
+    // Sin la localidad, en Tres de Febrero las respuestas difieren: la pide con sus opciones.
+    const sola = resolverCobertura(derivar, lugares, { direccion: 'Av. San Martín 2500' }, [], punto, enTresDeFebrero);
+    expect(sola).toMatchObject({ estado: 'falta_dato', faltante: 'localidad' });
+    expect(sola.candidatos).toContain('Caseros');
+    // Con una localidad de ahí vale la suya; con una de otro partido manda dónde cae.
+    expect(resolverCobertura(derivar, lugares, { localidad: 'Caseros', direccion: 'x' }, [], punto, enTresDeFebrero).estado).toBe('atiende');
+    expect(resolverCobertura(derivar, lugares, { localidad: 'Rosario', direccion: 'x' }, [], punto, enTresDeFebrero).estado).toBe('falta_dato');
+    // Una censal sin localidades adentro es la respuesta exacta.
+    const enRosario = { provinciaId: '82', departamentoId: '82084', localidadCensalId: '82084270' };
+    expect(resolverCobertura(derivar, lugares, { direccion: 'Pellegrini 1500' }, [], [-60.65, -32.95], enRosario)).toMatchObject({
+      estado: 'no_llega',
+      destino: { localidad: 'Rosario' },
+    });
+  });
+
+  it('busca la dirección en la provincia del lugar o en la única de la cuenta', () => {
+    const ciudad = [marcar('Palermo', CABA, 'atiende')];
+    const radio: ZonaCoberturaRegla = { nombre: 'Radio', estado: 'no_llega', forma: { tipo: 'radio', centro: [-58.4559, -34.563], radioMetros: 1000 }, base: null };
+    const sinLugar = resolverCobertura(derivar, ciudad, { direccion: 'Cabildo 2000' }, [radio]);
+    // El radio de la Ciudad no suma la provincia de Buenos Aires (su caja envuelve a la Ciudad).
+    expect(busquedaDeDireccion({ direccion: 'Cabildo 2000' }, sinLugar, ciudad, [radio])).toEqual({ provinciaId: CABA, localidad: null, preferidas: [CABA] });
+    const conurbano = [marcar('Caseros', BUENOS_AIRES, 'atiende'), ...ciudad];
+    const caseros = resolverCobertura(derivar, conurbano, { localidad: 'Caseros', direccion: 'San Martín 2500' });
+    expect(busquedaDeDireccion({ localidad: 'Caseros', direccion: 'San Martín 2500' }, caseros, conurbano, [])).toMatchObject({
+      provinciaId: BUENOS_AIRES,
+      localidad: 'Caseros',
+    });
+    // En dos provincias y sin lugar: todo el país, prefiriendo las de la cuenta.
+    const nada = resolverCobertura(derivar, conurbano, { direccion: 'Cabildo 2000' });
+    expect(busquedaDeDireccion({ direccion: 'Cabildo 2000' }, nada, conurbano, []).provinciaId).toBeNull();
   });
 });

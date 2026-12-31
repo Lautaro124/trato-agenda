@@ -31,8 +31,7 @@ import {
   type EstadoCobertura,
   type NivelCobertura,
 } from './cobertura.rules.js';
-import { CoberturaInvalidaError, CoberturaService, type BarrioMapa, type CoberturaVista } from './cobertura.service.js';
-import type { DireccionEncontrada } from './geo/georef-direcciones.js';
+import { CoberturaInvalidaError, CoberturaService, type BarrioMapa, type CoberturaVista, type DireccionDelPanel } from './cobertura.service.js';
 import { MAX_VERTICES, MAX_ZONAS, type FormaZona, type Punto } from './geo/zonas.js';
 
 const ID_GEOREF = /^\d{2,12}$/;
@@ -180,7 +179,7 @@ export class CoberturaController {
 
   /** Ubica una dirección o una esquina (la base de un radio, un punto de una zona), en la provincia elegida si viene. */
   @Get('direcciones')
-  async direcciones(@CurrentUser() user: User, @Query('q') q: unknown, @Query('provincia') provincia: unknown): Promise<DireccionEncontrada[]> {
+  async direcciones(@CurrentUser() user: User, @Query('q') q: unknown, @Query('provincia') provincia: unknown): Promise<DireccionDelPanel[]> {
     const provinciaId = typeof provincia === 'string' && /^\d{2}$/.test(provincia) ? provincia : null;
     try {
       return await this.cobertura.direcciones(user.id, typeof q === 'string' ? q : '', provinciaId);

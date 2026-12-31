@@ -30,3 +30,30 @@ export function partidosConNombre(texto: string, provinciaIds?: readonly string[
   const todos = porNombre.get(clave) ?? [];
   return provinciaIds && provinciaIds.length > 0 ? todos.filter((p) => provinciaIds.includes(p.provinciaId)) : todos;
 }
+
+export function partidoPorId(id: string | null | undefined): Partido | null {
+  return (id && partidos.get(id)) || null;
+}
+
+/**
+ * Las localidades de 10 dígitos están adentro de una localidad censal (8
+ * dígitos) cuando su id empieza con el de ella: Caseros (0684001001) está en
+ * Tres de Febrero (06840010), Abasto (0644103001) en La Plata (06441030).
+ */
+const ids = new Set(LOCALIDADES.map(([id]) => id));
+const hijas = new Map<string, string[]>();
+for (const [id] of LOCALIDADES) {
+  if (id.length !== 10 || !ids.has(id.slice(0, 8))) continue;
+  const censal = id.slice(0, 8);
+  hijas.set(censal, [...(hijas.get(censal) ?? []), id]);
+}
+
+/** La localidad censal que contiene a esta, si está en el catálogo. */
+export function censalDe(localidadId: string): string | null {
+  return localidadId.length === 10 && ids.has(localidadId.slice(0, 8)) ? localidadId.slice(0, 8) : null;
+}
+
+/** Las localidades que están adentro de una censal (vacío si no tiene). */
+export function localidadesDentroDe(censalId: string): readonly string[] {
+  return hijas.get(censalId) ?? [];
+}
