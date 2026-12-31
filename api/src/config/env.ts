@@ -85,6 +85,8 @@ export type Env = {
   LINEAR_API_URL: string;
   /** API de Mercado Libre para la importación rápida (LAU-31). Sólo la cambiaría un stub. */
   MERCADOLIBRE_API_URL: string;
+  /** API de Georef (datos.gob.ar) para ubicar direcciones de la cobertura. Sólo la cambiaría un stub. */
+  GEOREF_API_URL: string;
   /**
    * App de Mercado Libre (developers.mercadolibre.com.ar): con ellas la API
    * pide un token de aplicación, que Mercado Libre exige para leer
@@ -177,6 +179,7 @@ export const OPENROUTER_DECISIONS_URL_POR_DEFECTO = 'https://openrouter.ai/api/a
 export const MERCADOPAGO_BASE_URL_POR_DEFECTO = 'https://api.mercadopago.com';
 export const LINEAR_API_URL_POR_DEFECTO = 'https://api.linear.app/graphql';
 export const MERCADOLIBRE_API_URL_POR_DEFECTO = 'https://api.mercadolibre.com';
+export const GEOREF_API_URL_POR_DEFECTO = 'https://apis.datos.gob.ar/georef/api';
 export const META_GRAPH_URL_POR_DEFECTO = 'https://graph.facebook.com';
 export const META_GRAPH_VERSION_POR_DEFECTO = 'v27.0';
 export const SMTP_HOST_POR_DEFECTO = 'smtp.gmail.com';
@@ -272,6 +275,11 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   // El token de aplicación viaja en el header.
   if (nodeEnv === 'production' && !mercadoLibreApiUrl.startsWith('https://')) {
     throw new Error('MERCADOLIBRE_API_URL tiene que ser https en producción.');
+  }
+  const georefApiUrl = sinBarrasFinales(String(raw.GEOREF_API_URL || GEOREF_API_URL_POR_DEFECTO));
+  // Viaja la dirección del cliente: en producción, sólo cifrada.
+  if (nodeEnv === 'production' && !georefApiUrl.startsWith('https://')) {
+    throw new Error('GEOREF_API_URL tiene que ser https en producción.');
   }
   const mercadoLibreClientId = String(raw.MERCADOLIBRE_CLIENT_ID ?? '');
   const mercadoLibreClientSecret = String(raw.MERCADOLIBRE_CLIENT_SECRET ?? '');
@@ -399,6 +407,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     LINEAR_PROJECT_ID: String(raw.LINEAR_PROJECT_ID ?? ''),
     LINEAR_API_URL: linearApiUrl,
     MERCADOLIBRE_API_URL: mercadoLibreApiUrl,
+    GEOREF_API_URL: georefApiUrl,
     MERCADOLIBRE_CLIENT_ID: mercadoLibreClientId,
     MERCADOLIBRE_CLIENT_SECRET: mercadoLibreClientSecret,
     IMPORTACION_HOSTS_DE_PRUEBA: hostsDePrueba,
