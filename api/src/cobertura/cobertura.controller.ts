@@ -58,7 +58,7 @@ export class LugarDto {
   estado!: EstadoCobertura;
 }
 
-/** La forma la valida validarZonas (cobertura.rules.ts): adentro de la Ciudad, topes de puntos y radio. */
+/** La forma la valida validarZonas (cobertura.rules.ts): adentro de Argentina, topes de puntos y radio. */
 export class ZonaDto {
   @IsString()
   @MaxLength(LARGO_MAX_NOMBRE_ZONA * 2)
@@ -77,7 +77,7 @@ export class ZonaDto {
   @IsArray({ each: true })
   @ArrayMinSize(2, { each: true })
   @ArrayMaxSize(2, { each: true })
-  // Que cada par sea [lon, lat] numérico y adentro de la Ciudad lo revisa validarForma.
+  // Que cada par sea [lon, lat] numérico y adentro de Argentina lo revisa validarForma.
   puntos?: number[][];
 
   @ValidateIf((o: ZonaDto) => o.tipo === 'radio')
