@@ -558,6 +558,14 @@ export default function PrivacidadPage() {
               el link de pago y, si un cliente contrata una suscripción, también su email. Es quien maneja los datos de pago; nosotros no los vemos.
             </Punto>
             <Punto>
+              <Fuerte>Georef (Secretaría de Innovación Pública, Argentina)</Fuerte>: si tu cuenta de
+              servicios cargó su cobertura y un cliente le dice a tu asistente una calle y altura (o una
+              esquina), se la mandamos para saber en qué barrio o localidad queda; también las
+              direcciones que escribís vos para ubicar tu base. Va sólo la dirección, con la provincia y
+              la localidad si se saben: nunca el teléfono, el nombre ni la conversación, y no la
+              guardamos.
+            </Punto>
+            <Punto>
               <Fuerte>Google Workspace (Gmail)</Fuerte>: el envío de los emails de tu cuenta, sólo si
               sumás un email de recuperación, de los avisos por email que elijas y de los emails de novedades, sólo al email de tu
               cuenta de Google y al de las personas de tu equipo que ya entraron. Le llegan esa dirección y el texto del email (el código de acceso, el

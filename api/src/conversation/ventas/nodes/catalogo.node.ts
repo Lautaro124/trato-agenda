@@ -346,6 +346,7 @@ export function crearNodoCatalogo(deps: DepsCatalogo) {
       ...(typeof args.provincia === 'string' ? { provincia: args.provincia } : {}),
       ...(typeof args.localidad === 'string' ? { localidad: args.localidad } : {}),
       ...(typeof args.codigoPostal === 'string' ? { codigoPostal: args.codigoPostal } : {}),
+      ...(typeof args.direccion === 'string' ? { direccion: args.direccion } : {}),
     };
     return formatearResolucionCobertura(await deps.cobertura.resolver(state.ownerUserId, consulta));
   }
