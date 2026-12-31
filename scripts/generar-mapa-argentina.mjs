@@ -4,12 +4,12 @@
  * centros de sus localidades. Simplifica con Douglas-Peucker y redondea a
  * 4 decimales (~10 m), así el mapa pesa poco.
  *
- * Fuentes (bajarlas antes, no se versionan):
+ * Fuentes: bajarlas antes a scripts/fuentes-mapa/ (no se versionan).
  *   provincias.json    IGN, WFS ign:provincia (EPSG:4326)
  *   departamentos.json IGN, WFS ign:departamento (EPSG:4326)
  *   localidades.json   Georef, /localidades?max=5000&campos=id,centroide
  *
- *   node scripts/generar-mapa-argentina.mjs <carpeta-con-las-fuentes>
+ *   node scripts/generar-mapa-argentina.mjs
  *
  * Sólo entran las localidades del catálogo de envíos (georef-ar.data.ts):
  * son las que el resolvedor reconoce. También escribe la caja (oeste, sur,
@@ -22,16 +22,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const USO = 'Uso: node scripts/generar-mapa-argentina.mjs <carpeta-con-las-fuentes>';
-if (!process.argv[2]) throw new Error(USO);
-// La carpeta tiene que existir y ser una carpeta (sin seguir links), y sólo se leen estos tres archivos de ahí adentro.
-const fuentes = fs.realpathSync(path.resolve(process.argv[2]));
-if (!fs.statSync(fuentes).isDirectory()) throw new Error(`${USO}: no es una carpeta`);
-const FUENTES = new Set(['provincias.json', 'departamentos.json', 'localidades.json']);
+// Carpeta fija: el script no toma rutas de la línea de comandos.
+const fuentes = path.join(raiz, 'scripts', 'fuentes-mapa');
 const leer = (nombre) => {
-  if (!FUENTES.has(nombre)) throw new Error(`Fuente desconocida: ${nombre}`);
-  const archivo = fs.realpathSync(path.join(fuentes, nombre));
-  if (path.dirname(archivo) !== fuentes) throw new Error(`${nombre} tiene que estar dentro de ${fuentes}`);
+  const archivo = path.join(fuentes, nombre);
+  if (!fs.existsSync(archivo)) throw new Error(`Falta ${path.relative(raiz, archivo)}: bajala antes (ver el comentario del principio).`);
   return JSON.parse(fs.readFileSync(archivo, 'utf8'));
 };
 const salida = path.join(raiz, 'web', 'public', 'mapa');

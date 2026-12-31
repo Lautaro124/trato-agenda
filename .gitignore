@@ -45,3 +45,5 @@ Thumbs.db
 # y el mapa con calles (.pmtiles) pesa cientos de MB: va en un bucket, no en el repo.
 web/public/mapa/maplibre-gl-worker-*.mjs
 web/public/mapa/*.pmtiles
+# Fuentes del IGN y Georef para scripts/generar-mapa-argentina.mjs
+scripts/fuentes-mapa/
