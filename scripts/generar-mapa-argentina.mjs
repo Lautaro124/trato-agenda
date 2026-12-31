@@ -22,9 +22,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const fuentes = process.argv[2];
-if (!fuentes) throw new Error('Uso: node scripts/generar-mapa-argentina.mjs <carpeta-con-las-fuentes>');
-const leer = (n) => JSON.parse(fs.readFileSync(path.join(fuentes, n), 'utf8'));
+const USO = 'Uso: node scripts/generar-mapa-argentina.mjs <carpeta-con-las-fuentes>';
+if (!process.argv[2]) throw new Error(USO);
+// La carpeta tiene que existir y ser una carpeta (sin seguir links), y sólo se leen estos tres archivos de ahí adentro.
+const fuentes = fs.realpathSync(path.resolve(process.argv[2]));
+if (!fs.statSync(fuentes).isDirectory()) throw new Error(`${USO}: no es una carpeta`);
+const FUENTES = new Set(['provincias.json', 'departamentos.json', 'localidades.json']);
+const leer = (nombre) => {
+  if (!FUENTES.has(nombre)) throw new Error(`Fuente desconocida: ${nombre}`);
+  const archivo = fs.realpathSync(path.join(fuentes, nombre));
+  if (path.dirname(archivo) !== fuentes) throw new Error(`${nombre} tiene que estar dentro de ${fuentes}`);
+  return JSON.parse(fs.readFileSync(archivo, 'utf8'));
+};
 const salida = path.join(raiz, 'web', 'public', 'mapa');
 fs.mkdirSync(salida, { recursive: true });
 
